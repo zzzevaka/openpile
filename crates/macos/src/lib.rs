@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Instant;
 
 #[derive(Debug, thiserror::Error)]
@@ -11,6 +11,8 @@ pub enum MacError {
     NoScreenPermission,
     #[error("no input device (microphone)")]
     NoMicrophone,
+    #[error("no microphone permission")]
+    NoMicrophonePermission,
     #[error("audio: {0}")]
     Audio(String),
     #[error("already recording")]
@@ -79,25 +81,109 @@ pub fn make_thumbnail(src: &Path, dst: &Path, px: u32) -> Result<()> {
 
 const TARGET_RATE: u32 = 16_000;
 pub const MAX_RECORDING_SECS: u64 = 15 * 60;
-
-struct Shared {
-    samples: Vec<f32>, // mono, device rate
-}
+/// How often the recording thread drains the ring buffer.
+const DRAIN_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
 struct Active {
-    // cpal::Stream is !Send; it lives on its own thread, stopped by dropping the sender.
+    // cpal::Stream is !Send: it lives on its own thread, which returns the samples on stop.
     stop_tx: std::sync::mpsc::Sender<()>,
-    thread: std::thread::JoinHandle<()>,
-    shared: Arc<Mutex<Shared>>,
+    thread: std::thread::JoinHandle<Vec<f32>>,
     rate: u32,
     started: Instant,
     part_path: PathBuf,
 }
 
 /// Microphone recorder: mono, resampled to 16 kHz, saved as WAV.
+///
+/// The CoreAudio callback only downmixes and pushes into a lock-free ring buffer
+/// (no locks or allocations on the realtime thread); a normal thread drains it.
 #[derive(Default)]
 pub struct Recorder {
     active: Mutex<Option<Active>>,
+}
+
+fn input_stream<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    mut producer: rtrb::Producer<f32>,
+) -> std::result::Result<cpal::Stream, cpal::Error>
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    use cpal::traits::DeviceTrait;
+    let channels = config.channels.max(1) as usize;
+    device.build_input_stream::<T, _, _>(
+        config,
+        move |data: &[T], _| {
+            for frame in data.chunks(channels) {
+                let sum: f32 = frame.iter().map(|s| s.to_sample::<f32>()).sum();
+                // Ring full means the drain thread stalled: drop rather than block.
+                let _ = producer.push(sum / frame.len() as f32);
+            }
+        },
+        |e| tracing::error!("audio stream error: {e}"),
+        None,
+    )
+}
+
+/// Opens the default input and runs until `stop_rx` fires; returns mono samples.
+fn record_thread(
+    stop_rx: std::sync::mpsc::Receiver<()>,
+    ready_tx: std::sync::mpsc::Sender<Result<u32>>,
+) -> Vec<f32> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let fail = |e: MacError| {
+        let _ = ready_tx.send(Err(e));
+        Vec::new()
+    };
+    let audio_err = |e: cpal::Error| match e.kind() {
+        cpal::ErrorKind::PermissionDenied => MacError::NoMicrophonePermission,
+        _ => MacError::Audio(e.to_string()),
+    };
+    let Some(device) = cpal::default_host().default_input_device() else {
+        return fail(MacError::NoMicrophone);
+    };
+    let supported = match device.default_input_config() {
+        Ok(c) => c,
+        Err(e) => return fail(audio_err(e)),
+    };
+    let rate = supported.sample_rate();
+    let format = supported.sample_format();
+    let config: cpal::StreamConfig = supported.into();
+    let (producer, mut consumer) = rtrb::RingBuffer::<f32>::new(rate as usize * 2);
+    let stream = match format {
+        cpal::SampleFormat::F32 => input_stream::<f32>(&device, config, producer),
+        cpal::SampleFormat::I16 => input_stream::<i16>(&device, config, producer),
+        cpal::SampleFormat::I32 => input_stream::<i32>(&device, config, producer),
+        cpal::SampleFormat::U16 => input_stream::<u16>(&device, config, producer),
+        other => return fail(MacError::Audio(format!("unsupported sample format {other:?}"))),
+    };
+    let stream = match stream.and_then(|s| s.play().map(|_| s)) {
+        Ok(s) => s,
+        Err(e) => return fail(audio_err(e)),
+    };
+    let _ = ready_tx.send(Ok(rate));
+
+    let max = rate as usize * MAX_RECORDING_SECS as usize;
+    let mut samples = Vec::with_capacity(rate as usize * 60);
+    let mut drain = |samples: &mut Vec<f32>| {
+        let n = consumer.slots();
+        if let Ok(chunk) = consumer.read_chunk(n) {
+            let room = max.saturating_sub(samples.len());
+            samples.extend(chunk.into_iter().take(room));
+        }
+    };
+    loop {
+        drain(&mut samples);
+        match stop_rx.recv_timeout(DRAIN_EVERY) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            _ => break, // stop requested or recorder dropped
+        }
+    }
+    drop(stream);
+    drain(&mut samples);
+    samples
 }
 
 impl Recorder {
@@ -111,82 +197,24 @@ impl Recorder {
 
     /// `part_path`: where the WAV is written on stop (renamed by the caller after).
     pub fn start(&self, part_path: PathBuf) -> Result<()> {
-        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_some() {
             return Err(MacError::AlreadyRecording);
         }
-        let shared = Arc::new(Mutex::new(Shared { samples: Vec::with_capacity(48_000 * 60) }));
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<u32>>();
-        let sh = Arc::clone(&shared);
-        let thread = std::thread::spawn(move || {
-            let host = cpal::default_host();
-            let Some(device) = host.default_input_device() else {
-                let _ = ready_tx.send(Err(MacError::NoMicrophone));
-                return;
-            };
-            let config = match device.default_input_config() {
-                Ok(c) => c,
-                Err(e) => {
-                    let _ = ready_tx.send(Err(MacError::Audio(e.to_string())));
-                    return;
-                }
-            };
-            let channels = config.channels() as usize;
-            let rate = config.sample_rate().0;
-            let err_fn = |e| tracing::error!("audio stream error: {e}");
-            let max = rate as usize * MAX_RECORDING_SECS as usize;
-            let push = move |data: &[f32]| {
-                if let Ok(mut s) = sh.lock() {
-                    if s.samples.len() >= max {
-                        return;
-                    }
-                    for frame in data.chunks(channels) {
-                        s.samples.push(frame.iter().sum::<f32>() / channels as f32);
-                    }
-                }
-            };
-            let stream = match config.sample_format() {
-                cpal::SampleFormat::F32 => device.build_input_stream(
-                    &config.into(),
-                    move |d: &[f32], _| push(d),
-                    err_fn,
-                    None,
-                ),
-                cpal::SampleFormat::I16 => device.build_input_stream(
-                    &config.into(),
-                    move |d: &[i16], _| {
-                        let v: Vec<f32> = d.iter().map(|x| *x as f32 / i16::MAX as f32).collect();
-                        push(&v)
-                    },
-                    err_fn,
-                    None,
-                ),
-                other => {
-                    let _ = ready_tx.send(Err(MacError::Audio(format!("unsupported format {other:?}"))));
-                    return;
-                }
-            };
-            let stream = match stream {
-                Ok(s) => s,
-                Err(e) => {
-                    let _ = ready_tx.send(Err(MacError::Audio(e.to_string())));
-                    return;
-                }
-            };
-            if let Err(e) = stream.play() {
-                let _ = ready_tx.send(Err(MacError::Audio(e.to_string())));
-                return;
+        let thread = std::thread::Builder::new()
+            .name("audio-record".into())
+            .spawn(move || record_thread(stop_rx, ready_tx))?;
+        let rate = match ready_rx.recv() {
+            Ok(Ok(rate)) => rate,
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                return Err(e);
             }
-            let _ = ready_tx.send(Ok(rate));
-            let _ = stop_rx.recv(); // blocks until stop
-            drop(stream);
-        });
-        let rate = ready_rx
-            .recv()
-            .map_err(|_| MacError::Audio("audio thread died".into()))??;
-        *guard = Some(Active { stop_tx, thread, shared, rate, started: Instant::now(), part_path });
+            Err(_) => return Err(MacError::Audio("audio thread died".into())),
+        };
+        *guard = Some(Active { stop_tx, thread, rate, started: Instant::now(), part_path });
         Ok(())
     }
 
@@ -199,8 +227,10 @@ impl Recorder {
             .take()
             .ok_or(MacError::NotRecording)?;
         let _ = active.stop_tx.send(());
-        let _ = active.thread.join();
-        let samples = std::mem::take(&mut active.shared.lock().unwrap_or_else(|e| e.into_inner()).samples);
+        let samples = active
+            .thread
+            .join()
+            .map_err(|_| MacError::Audio("audio thread panicked".into()))?;
         let resampled = resample_linear(&samples, active.rate, TARGET_RATE);
         write_wav(&active.part_path, &resampled)?;
         Ok(Recording {
