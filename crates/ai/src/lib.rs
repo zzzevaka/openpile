@@ -28,7 +28,7 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(2 * STARTUP_TIMEOUT.as_secs() + 2 * REQUEST_TIMEOUT.as_secs());
 /// A model is unloaded this long after it finished its last request.
 const IDLE_UNLOAD: Duration = Duration::from_secs(30);
-/// Image long side sent to the VLM (limits visual tokens).
+/// Long side of the image sent to the VLM (limits visual tokens).
 const VLM_IMAGE_PX: u32 = 1600;
 const MAX_INPUT_CHARS: usize = 12_000;
 /// A server log is started over when it has grown past this.
@@ -566,7 +566,7 @@ impl Ai {
         known_tags: &[String],
         fallback_lang: &str,
     ) -> Result<AiOutput> {
-        let bytes = self.downscaled_png(png).await?;
+        let bytes = self.scaled_png(png).await?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         let messages = json!([
             {"role": "system", "content": system_prompt(known_tags, true, fallback_lang)},
@@ -578,13 +578,9 @@ impl Ai {
         self.chat(messages, true).await
     }
 
-    /// PNG bytes scaled down to VLM_IMAGE_PX on the long side.
-    async fn downscaled_png(&self, png: &Path) -> Result<Vec<u8>> {
-        let original = tokio::fs::read(png).await?;
-        // sips would enlarge a smaller image: more work for the model, no new detail.
-        if png_long_side(&original).is_some_and(|px| px <= VLM_IMAGE_PX) {
-            return Ok(original);
-        }
+    /// PNG bytes with VLM_IMAGE_PX on the long side. Smaller images are enlarged
+    /// on purpose: the model misreads small text at its original size.
+    async fn scaled_png(&self, png: &Path) -> Result<Vec<u8>> {
         std::fs::create_dir_all(&self.tmp_dir)?;
         let scaled = self.tmp_dir.join(format!("{}.vlm.png", uuid::Uuid::now_v7()));
         let ok = Command::new("/usr/bin/sips")
@@ -600,7 +596,10 @@ impl Ai {
             .unwrap_or(false);
         let bytes = tokio::fs::read(&scaled).await;
         let _ = tokio::fs::remove_file(&scaled).await;
-        Ok(bytes.ok().filter(|_| ok).unwrap_or(original))
+        match bytes {
+            Ok(b) if ok => Ok(b),
+            _ => Ok(tokio::fs::read(png).await?),
+        }
     }
 
     async fn chat(&self, messages: Value, image: bool) -> Result<AiOutput> {
@@ -644,13 +643,6 @@ impl Ai {
         }
         Ok(v["text"].as_str().unwrap_or_default().trim().to_string())
     }
-}
-
-/// Longer side in pixels, from the PNG header; None if it is not a PNG.
-fn png_long_side(bytes: &[u8]) -> Option<u32> {
-    let side = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-    (bytes.get(..8)? == b"\x89PNG\r\n\x1a\n").then_some(())?;
-    Some(side(16)?.max(side(20)?))
 }
 
 fn image_intro(comment: Option<&str>) -> String {
@@ -718,15 +710,6 @@ fn parse_chat_response(v: &Value) -> Result<AiOutput> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn png_size_comes_from_the_header() {
-        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-        png.extend([0, 0, 0x0C, 0x80, 0, 0, 0x04, 0]);
-        assert_eq!(png_long_side(&png), Some(3200));
-        assert_eq!(png_long_side(&png[..20]), None);
-        assert_eq!(png_long_side(b"GIF89a, not a PNG but long enough"), None);
-    }
 
     #[test]
     fn missing_model_message_keeps_its_prefix() {

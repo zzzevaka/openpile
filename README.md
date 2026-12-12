@@ -40,6 +40,8 @@ cargo test --workspace        # core, storage, ai (fake model server), macos, ap
 cargo clippy --workspace --all-targets
 cd app && npm test            # Vitest: formatting, Quick Add, Stack with mocked Tauri IPC
 ```
+With the real models: `cargo run -p putonstack-ai --example smoke -- <data dir> <text|image.png|audio.wav>`.
+
 Not covered by automated tests (check by hand): real screen capture and permission prompts,
 microphone recording, global shortcuts, tray menu, multi-monitor Quick Add placement.
 
