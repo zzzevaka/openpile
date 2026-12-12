@@ -6,6 +6,7 @@ mod i18n;
 mod pipeline;
 mod reminders;
 mod state;
+mod theme;
 mod tray;
 mod windows;
 mod worker;
@@ -71,6 +72,7 @@ fn main() {
             tauri::async_runtime::spawn(ai.idle_reaper());
             let state = AppState::new(storage, ai, data_dir);
             state.storage.name_first_profile(i18n::first_profile_name(state.lang()))?;
+            theme::apply(app.handle(), theme::stored(&state.storage));
             app.manage(state);
             let items = tray::build_tray(app.handle())?;
             *lock(&app.state::<AppState>().tray) = Some(items);
@@ -142,6 +144,8 @@ fn main() {
             commands::delete_profile,
             commands::get_language,
             commands::set_language,
+            commands::get_theme,
+            commands::set_theme,
             commands::hide_quick_add,
             commands::restart_app
         ])

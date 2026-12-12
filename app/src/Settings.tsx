@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, isUsed, Language, Profiles, Status } from "./api";
+import { api, isUsed, Language, Profiles, Status, Theme } from "./api";
 import { fmtSecs } from "./format";
-import { LANG_NAMES, LANGS, t } from "./i18n";
+import { Key, LANG_NAMES, LANGS, t } from "./i18n";
 import { Models } from "./Models";
 import { ProfileSettings } from "./Profiles";
 
@@ -14,6 +14,7 @@ export function Settings({ status, profiles, onClose }: { status: Status; profil
         <button onClick={onClose}>{t("close")}</button>
       </div>
       <LanguagePicker />
+      <ThemePicker />
       {profiles && (
         <>
           <h3 className="h3">{t("profiles")}</h3>
@@ -106,6 +107,38 @@ function LanguagePicker() {
           {LANGS.map((l) => (
             <option key={l} value={l}>
               {LANG_NAMES[l]}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+const THEMES: Record<Theme, Key> = { system: "themeSystem", light: "themeLight", dark: "themeDark" };
+
+/** The backend changes the appearance of every window, so nothing else reacts here. */
+function ThemePicker() {
+  const [theme, setTheme] = useState<Theme | null>(null);
+  useEffect(() => {
+    api.getTheme().then((v) => v && setTheme(v));
+  }, []);
+  if (!theme) return null;
+  return (
+    <div className="settings-row">
+      <label>
+        {t("theme")}{" "}
+        <select
+          value={theme}
+          onChange={(e) => {
+            const next = e.target.value as Theme;
+            setTheme(next);
+            api.setTheme(next);
+          }}
+        >
+          {(Object.keys(THEMES) as Theme[]).map((v) => (
+            <option key={v} value={v}>
+              {t(THEMES[v])}
             </option>
           ))}
         </select>

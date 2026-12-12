@@ -185,6 +185,18 @@ describe("Stack", () => {
     expect(screen.getByPlaceholderText("Buscar")).toBeTruthy();
   });
 
+  it("the theme follows the system until another is chosen", async () => {
+    handlers.get_theme = () => "system";
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    const select = (await screen.findByLabelText("Тема")) as HTMLSelectElement;
+    expect(select.selectedOptions[0].text).toBe("Как в системе");
+    fireEvent.change(select, { target: { value: "dark" } });
+    expect(cmds("set_theme")).toEqual([{ theme: "dark" }]);
+    expect(select.value).toBe("dark");
+  });
+
   it("trash button on a row deletes that item without opening it", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");

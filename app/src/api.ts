@@ -119,6 +119,8 @@ export interface RecordingState {
   level: number;
 }
 
+export type Theme = "system" | "light" | "dark";
+
 export interface Language {
   /** "system" or a language code. */
   setting: string;
@@ -171,6 +173,8 @@ export const api = {
   hideQuickAdd: () => invoke<void>("hide_quick_add"),
   getLanguage: () => invoke<Language>("get_language"),
   setLanguage: (setting: string) => invoke<void>("set_language", { setting }),
+  getTheme: () => invoke<Theme>("get_theme"),
+  setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
   restartApp: () => invoke<void>("restart_app"),
 };
 

@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::state::{lock, model_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
+use crate::theme::{self, Theme};
 use crate::{capture, pipeline, reminders, windows};
 
 type CmdResult<T> = Result<T, String>;
@@ -223,6 +224,18 @@ pub fn set_language(app: AppHandle, state: tauri::State<AppState>, setting: Stri
     refresh_tray(&app);
     refresh_profiles(&app);
     let _ = app.emit("language-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_theme(state: tauri::State<AppState>) -> Theme {
+    theme::stored(&state.storage)
+}
+
+#[tauri::command]
+pub fn set_theme(app: AppHandle, state: tauri::State<AppState>, theme: Theme) -> CmdResult<()> {
+    theme::store(&state.storage, theme).map_err(err)?;
+    theme::apply(&app, theme);
     Ok(())
 }
 
