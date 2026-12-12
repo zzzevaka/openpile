@@ -82,10 +82,7 @@ input, textarea { font: inherit; color: inherit; }
 .detail-inner { padding: 18px 26px 28px; display: flex; flex-direction: column; gap: 16px; max-width: 860px; }
 .d-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .d-fields { display: flex; flex-direction: column; gap: 6px; }
-.badge-row { display: flex; align-items: center; gap: 8px; }
-.badge { font-size: 11px; font-weight: 600; border-radius: 4px; padding: 2px 6px; background: var(--chip); color: var(--muted); }
-.badge.ai { background: var(--accent-bg); color: var(--accent); }
-.badge.user { background: #e7f2e6; color: #2e6b2f; }
+.d-fields .link { align-self: flex-start; }
 .d-title, .d-desc { border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; margin: 0 -6px; resize: none; background: transparent; outline: 0; field-sizing: content; }
 .d-title { font-size: 22px; font-weight: 700; line-height: 1.25; }
 .d-desc { font-size: 14px; line-height: 1.55; color: var(--ink-2); min-height: 3em; }

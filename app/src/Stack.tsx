@@ -407,11 +407,11 @@ function Detail({
       </div>
 
       <div className="d-fields">
-        <SourceBadge
-          source={item.title_source}
-          processing={processing}
-          onReset={() => api.setField(item.id, "title", null)}
-        />
+        {item.title_source === "user" && (
+          <button className="link small" onClick={() => api.setField(item.id, "title", null)}>
+            {t("resetAi")}
+          </button>
+        )}
         <textarea
           className="d-title"
           rows={1}
@@ -514,27 +514,6 @@ function Detail({
         </details>
       )}
 
-    </div>
-  );
-}
-
-function SourceBadge({ source, processing, onReset }: { source: Item["title_source"]; processing: boolean; onReset: () => void }) {
-  if (source === "ai")
-    return (
-      <div className="badge-row">
-        <span className="badge ai">AI</span>
-      </div>
-    );
-  if (source === "user")
-    return (
-      <div className="badge-row">
-        <span className="badge user">{t("editedByYou")}</span>
-        <button className="link small" onClick={onReset}>{t("resetAi")}</button>
-      </div>
-    );
-  return (
-    <div className="badge-row">
-      <span className="badge">{processing ? t("waitingAi") : t("noAi")}</span>
     </div>
   );
 }
