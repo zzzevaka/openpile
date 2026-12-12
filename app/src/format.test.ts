@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "./api";
-import { fmtSecs, kindLabel, plural, timeLabel, toMarkdown } from "./format";
+import { fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 
 const item = (over: Partial<Item> = {}): Item => ({
   id: "1",
@@ -23,20 +23,6 @@ const item = (over: Partial<Item> = {}): Item => ({
   model: null,
   processing_ms: null,
   ...over,
-});
-
-describe("plural", () => {
-  it.each([
-    [1, "запись"],
-    [2, "записи"],
-    [4, "записи"],
-    [5, "записей"],
-    [11, "записей"],
-    [12, "записей"],
-    [21, "запись"],
-    [22, "записи"],
-    [111, "записей"],
-  ])("%i → %s", (n, word) => expect(plural(n, "запись", "записи", "записей")).toBe(word));
 });
 
 describe("fmtSecs", () => {

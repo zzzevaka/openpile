@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, fileUrl, Item, Status, TagStat, thumbUrl } from "./api";
-import { fmtSecs, kindLabel, plural, timeLabel, toMarkdown } from "./format";
+import { fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 
 /** One stack of captures, newest first: list on the left, card on the right. */
 export function Stack() {
@@ -11,7 +11,7 @@ export function Stack() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [permission, setPermission] = useState<string | null>(null);
-  const [showModels, setShowModels] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
 
@@ -44,18 +44,18 @@ export function Stack() {
       listen("items-changed", () => load()),
       listen("status-changed", () => loadStatus()),
       listen<string>("permission-needed", (e) => setPermission(e.payload)),
+      listen("open-settings", () => setShowSettings(true)),
     ];
-    const t = setInterval(loadStatus, showModels ? 1500 : 5000);
+    const t = setInterval(loadStatus, showSettings ? 1500 : 5000);
     return () => {
       clearInterval(t);
       subs.forEach((p) => p.then((f) => f()));
     };
-  }, [load, loadStatus, showModels]);
+  }, [load, loadStatus, showSettings]);
 
   const visible = items;
 
   const selected = visible.find((i) => i.id === selectedId) ?? visible[0] ?? null;
-  const queued = items.filter((i) => i.job_status === "pending" || i.job_status === "running").length;
 
   const move = (delta: number) => {
     if (!visible.length) return;
@@ -90,6 +90,11 @@ export function Stack() {
       const target = e.target as HTMLElement;
       const typing = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
       // e.code, not e.key: shortcuts must work with the Russian layout too.
+      if (e.metaKey && e.code === "Comma") {
+        e.preventDefault();
+        setShowSettings((v) => !v);
+        return;
+      }
       if (e.metaKey && e.code === "KeyF") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -97,6 +102,10 @@ export function Stack() {
       }
       if (typing) {
         if (e.key === "Escape") target.blur();
+        return;
+      }
+      if (e.key === "Escape" && showSettings) {
+        setShowSettings(false);
         return;
       }
       if (e.key === "ArrowDown" || e.code === "KeyJ") {
@@ -124,30 +133,12 @@ export function Stack() {
     <div className="app">
       <header className="top">
         <h1>Stack</h1>
-        <span className="muted">
-          {visible.length} {plural(visible.length, "запись", "записи", "записей")}
-          {queued > 0 && ` · ${queued} в обработке`}
-        </span>
-        <div className="grow" />
-        <button className="models-toggle" onClick={() => setShowModels(!showModels)} title="Модели и настройки">
-          <RuntimeDots status={status} /> Модели
-        </button>
-        <div className="capture-buttons">
-          <button onClick={() => api.captureScreenshot()} title="Ctrl+Option+S">Скриншот</button>
-          <button
-            className={status?.recording_secs != null ? "rec" : ""}
-            onClick={() => api.toggleRecording()}
-            title="Ctrl+Option+R"
-          >
-            {status?.recording_secs != null ? `● Стоп ${fmtSecs(status.recording_secs)}` : "Запись"}
-          </button>
-        </div>
         <label className="search">
           <SearchIcon />
           <input
             ref={searchRef}
             type="search"
-            placeholder="Поиск по записям, тексту и расшифровкам"
+            placeholder="Поиск"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -176,6 +167,7 @@ export function Stack() {
 
       <div className="cols">
 
+        <div className="side-col">
         <div className="list" role="listbox" aria-label="Записи">
           {visible.length === 0 && (
             <div className="empty">
@@ -187,15 +179,27 @@ export function Stack() {
               key={it.id}
               item={it}
               active={selected?.id === it.id}
-              onClick={() => setSelectedId(it.id)}
+              onClick={() => {
+                setSelectedId(it.id);
+                setShowSettings(false);
+              }}
               onDelete={() => removeItem(it.id)}
             />
           ))}
         </div>
+        <button
+          className={"settings-link" + (showSettings ? " active" : "")}
+          onClick={() => setShowSettings((v) => !v)}
+          title="⌘,"
+        >
+          <GearIcon /> Настройки
+          {status?.runtimes.some((r) => r.last_error || !r.binary || !r.model_present) && <span className="dot red" />}
+        </button>
+        </div>
 
         <section className="detail" aria-label="Карточка записи">
-          {showModels && status ? (
-            <ModelsPanel status={status} onClose={() => setShowModels(false)} />
+          {showSettings && status ? (
+            <SettingsPanel status={status} onClose={() => setShowSettings(false)} />
           ) : selected ? (
             <Detail
               key={selected.id}
@@ -211,13 +215,6 @@ export function Stack() {
         </section>
       </div>
 
-      <footer className="keys">
-        <span>↑ ↓ выбор</span>
-        <span>T теги</span>
-        <span>⌘C Markdown</span>
-        <span>⌘⌫ удалить</span>
-        <span>⌘F поиск</span>
-      </footer>
     </div>
   );
 }
@@ -514,15 +511,16 @@ function Original({ item }: { item: Item }) {
   return null;
 }
 
-function ModelsPanel({ status, onClose }: { status: Status; onClose: () => void }) {
+function SettingsPanel({ status, onClose }: { status: Status; onClose: () => void }) {
   const [idle, setIdle] = useState(status.idle_minutes);
   return (
     <div className="detail-inner">
       <div className="d-actions">
-        <h2 className="h2">Модели</h2>
+        <h2 className="h2">Настройки</h2>
         <div className="grow" />
         <button onClick={onClose}>Закрыть</button>
       </div>
+      <h3 className="h3">Модели</h3>
       <table className="models">
         <thead>
           <tr>
@@ -578,25 +576,20 @@ function ModelsPanel({ status, onClose }: { status: Status; onClose: () => void 
         <span className="muted small">Данные: {status.data_dir}</span>
         <button onClick={() => api.revealDataDir()}>Показать в Finder</button>
       </div>
-      <p className="muted small">
-        Хоткеи: Ctrl+Option+Space — Stack, Ctrl+Option+T — заметка, Ctrl+Option+S — скриншот, Ctrl+Option+R — запись голоса.
-      </p>
+      <h3 className="h3">Клавиши</h3>
+      <dl className="hotkeys">
+        <dt>Ctrl+Option+Space</dt><dd>открыть Stack</dd>
+        <dt>Ctrl+Option+T</dt><dd>заметка</dd>
+        <dt>Ctrl+Option+S</dt><dd>скриншот</dd>
+        <dt>Ctrl+Option+R</dt><dd>запись голоса</dd>
+        <dt>↑ ↓ или J K</dt><dd>выбор записи</dd>
+        <dt>T</dt><dd>теги</dd>
+        <dt>⌘C</dt><dd>копировать как Markdown</dd>
+        <dt>⌘⌫</dt><dd>удалить</dd>
+        <dt>⌘F</dt><dd>поиск</dd>
+        <dt>⌘,</dt><dd>настройки</dd>
+      </dl>
     </div>
-  );
-}
-
-function RuntimeDots({ status }: { status: Status | null }) {
-  if (!status) return null;
-  return (
-    <span className="rt-dots">
-      {status.runtimes.map((r) => (
-        <span
-          key={r.name}
-          title={`${r.name}: ${r.state}`}
-          className={"dot " + (r.state === "running" ? "green" : r.state === "starting" ? "amber" : "gray")}
-        />
-      ))}
-    </span>
   );
 }
 
@@ -628,6 +621,20 @@ function TrashIcon() {
         fill="none"
         strokeLinecap="round"
         strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function GearIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.3" fill="none" />
+      <path
+        d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
       />
     </svg>
   );

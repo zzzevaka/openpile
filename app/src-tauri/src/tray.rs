@@ -51,6 +51,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
     let shot = MenuItem::with_id(app, "shot", "Capture Screenshot", true, Some("Ctrl+Alt+S"))?;
     let record = MenuItem::with_id(app, "record", "Record Audio", true, Some("Ctrl+Alt+R"))?;
     let queue = MenuItem::with_id(app, "queue", "В очереди: 0", false, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("Cmd+,"))?;
     let quit = MenuItem::with_id(app, "quit", "Quit putonstack", true, Some("Cmd+Q"))?;
     let menu = Menu::with_items(
         app,
@@ -62,6 +63,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
             &PredefinedMenuItem::separator(app)?,
             &queue,
             &PredefinedMenuItem::separator(app)?,
+            &settings,
             &quit,
         ],
     )?;
@@ -74,6 +76,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
             "add" => windows::show_quick_add(app),
             "shot" => capture::start_screenshot(app),
             "record" => capture::toggle_recording(app),
+            "settings" => windows::show_settings(app),
             "quit" => app.exit(0),
             _ => {}
         })

@@ -60,7 +60,22 @@ describe("Stack", () => {
     await screen.findAllByText("Заметка a");
     expect(screen.getByText("Не удалось обработать: timeout")).toBeTruthy();
     expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка a");
-    expect(screen.getByText("3 записи")).toBeTruthy();
+  });
+
+  it("minimal header; settings open from the list column, Cmd+, and Esc", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    expect(screen.queryByText("Скриншот")).toBeNull();
+    expect(screen.queryByText("Модели")).toBeNull();
+    fireEvent.click(screen.getByText("Настройки"));
+    await screen.findByRole("heading", { name: "Настройки" });
+    expect(screen.getByText("Выгрузить сейчас")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByText("Выгрузить сейчас")).toBeNull());
+    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    await screen.findByText("Выгрузить сейчас");
+    fireEvent.click(screen.getAllByText("Заметка b")[0]);
+    await waitFor(() => expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка b"));
   });
 
   it("keyboard triage: arrows move, Cmd+Backspace deletes, no archive", async () => {

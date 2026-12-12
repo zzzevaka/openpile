@@ -22,6 +22,12 @@ fn place_on_active_screen(app: &AppHandle, w: &tauri::WebviewWindow) {
     let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
 }
 
+/// Opens the Stack window on the settings view.
+pub fn show_settings(app: &AppHandle) {
+    show_stack(app);
+    let _ = app.emit_to("stack", "open-settings", ());
+}
+
 pub fn show_quick_add(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("quickadd") {
         place_on_active_screen(app, &w);
