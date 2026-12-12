@@ -11,6 +11,7 @@ putonstack-core.workspace = true
 putonstack-storage.workspace = true
 putonstack-ai.workspace = true
 putonstack-macos.workspace = true
+putonstack-mcp.workspace = true
 serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true

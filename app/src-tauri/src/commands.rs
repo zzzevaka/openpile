@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter};
 use crate::state::{lock, model_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
 use crate::theme::{self, Theme};
-use crate::{capture, pipeline, reminders, windows};
+use crate::{agents, capture, pipeline, reminders, windows};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -237,6 +237,16 @@ pub fn set_theme(app: AppHandle, state: tauri::State<AppState>, theme: Theme) ->
     theme::store(&state.storage, theme).map_err(err)?;
     theme::apply(&app, theme);
     Ok(())
+}
+
+#[tauri::command]
+pub fn agent_access(state: tauri::State<AppState>) -> agents::Access {
+    agents::access(&state)
+}
+
+#[tauri::command]
+pub fn set_agent_access(state: tauri::State<AppState>, on: bool) -> CmdResult<()> {
+    putonstack_mcp::set_enabled(&state.storage, on).map_err(err)
 }
 
 #[derive(Serialize)]

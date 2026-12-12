@@ -7,6 +7,7 @@ Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, pr
 - `crates/core` — domain types, tag normalization, field priority (user > AI > placeholder)
 - `crates/storage` — SQLite (WAL) + FTS5 trigram, the only DB owner
 - `crates/ai` — supervisor for llama-server / whisper-server, prompts, JSON-schema output
+- `crates/mcp` — MCP server for agents (stdio); the app starts as one with the argument `mcp`
 - `crates/macos` — screen capture permission + `screencapture -i`, mic recording (cpal → 16 kHz WAV)
 - Recording uses the default input. What is playing is paused first and goes on afterwards (`crates/macos/src/playback.rs`,
   through the private MediaRemote framework), because Bluetooth headphones change their volume when their microphone opens
@@ -43,6 +44,11 @@ These DMGs are signed ad-hoc: after an update macOS asks for the screen recordin
 Each profile has its own items, tags and files (`profiles/<id>/attachments`); models and app settings
 are shared. All profiles live in one database: rows carry `profile_id`, UUIDs, `updated_at`, `revision`
 and `deleted_at`, ready for a later sync. The active profile is a setting of this Mac.
+
+## Agents (MCP)
+Turn it on in Settings > Agents, which also shows the command for Claude Code. Tools: `list_notes` (by tag, text,
+profile), `get_note`, `list_tags`, `add_tag`, `remove_tag`. The server shares only the database with the app: no port,
+works while the app is closed, and cannot edit or delete notes.
 
 ## Tests
 ```bash

@@ -6,7 +6,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use putonstack_core::CaptureKind;
 use tauri::{AppHandle, Manager};
 
 use crate::{pipeline, reminders};
@@ -37,9 +36,8 @@ pub fn spawn_worker(app: AppHandle) {
             };
             notify_changed(&app, Some(&job.item_id));
             pipeline::run_job(&storage, &ai, &job, app.state::<AppState>().lang().english_name()).await;
-            // A voice note can have set a reminder; then notifications must be allowed.
-            let reminded = job.kind == CaptureKind::Audio
-                && storage.get_item(&job.item_id).is_ok_and(|i| i.reminder.is_some_and(|r| r.next_at.is_some()));
+            // The note can have set a reminder; then notifications must be allowed.
+            let reminded = storage.get_item(&job.item_id).is_ok_and(|i| i.reminder.is_some_and(|r| r.next_at.is_some()));
             reminders::changed(&app, &job.item_id, reminded);
         }
     });

@@ -201,3 +201,4 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .reminder-actions { display: flex; align-items: center; gap: 8px; }
 button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 button.primary:hover { background: var(--primary-hover); }
+.command { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; overflow-wrap: anywhere; user-select: text; }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, isUsed, Language, Profiles, Status, Theme } from "./api";
+import { AgentAccess, api, isUsed, Language, Profiles, Status, Theme } from "./api";
 import { fmtSecs } from "./format";
 import { Key, LANG_NAMES, LANGS, t } from "./i18n";
 import { Models } from "./Models";
@@ -67,6 +67,7 @@ export function Settings({ status, profiles, onClose }: { status: Status; profil
         <span className="muted small">{t("data", { dir: status.data_dir })}</span>
         <button onClick={() => api.revealDataDir()}>{t("showInFinder")}</button>
       </div>
+      <AgentSettings />
       <h3 className="h3">{t("keys")}</h3>
       <dl className="hotkeys">
         <dt>Ctrl+Option+Space</dt><dd>{t("kOpen")}</dd>
@@ -144,5 +145,50 @@ function ThemePicker() {
         </select>
       </label>
     </div>
+  );
+}
+
+/** Switch of the MCP server and how to connect to it. */
+function AgentSettings() {
+  const [access, setAccess] = useState<AgentAccess | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    api.agentAccess().then((a) => a && setAccess(a));
+  }, []);
+  if (!access) return null;
+  return (
+    <>
+      <h3 className="h3">{t("agents")}</h3>
+      <div className="settings-row">
+        <label>
+          <input
+            type="checkbox"
+            checked={access.on}
+            onChange={(e) => {
+              setAccess({ ...access, on: e.target.checked });
+              api.setAgentAccess(e.target.checked);
+            }}
+          />{" "}
+          {t("agentAccess")}
+        </label>
+      </div>
+      {access.on && (
+        <>
+          <p className="muted small">{t("agentConnect")}</p>
+          <div className="settings-row">
+            <code className="command">{access.command}</code>
+            <button
+              onClick={async () => {
+                await navigator.clipboard.writeText(access.command);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              }}
+            >
+              {copied ? t("copied") : t("copy")}
+            </button>
+          </div>
+        </>
+      )}
+    </>
   );
 }

@@ -81,7 +81,10 @@ impl Storage {
             std::fs::create_dir_all(dir)?;
         }
         let existed = path.is_file() && std::fs::metadata(path)?.len() > 0;
-        let conn = connect(path)?;
+        let mut conn = connect(path)?;
+        // The MCP server is another process that writes: take the write lock at once, since a
+        // transaction that starts by reading fails if somebody else writes in between.
+        conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);",
@@ -142,6 +145,13 @@ impl Storage {
         }
         let i = self.next_reader.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % self.readers.len();
         self.readers[i].lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Changes whenever anybody, also another process, has written to the database.
+    pub fn version(&self) -> Result<i64> {
+        // Always the same connection: the number means something only within one.
+        let conn = self.readers[0].lock().unwrap_or_else(|e| e.into_inner());
+        Ok(conn.query_row("PRAGMA data_version", [], |r| r.get(0))?)
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
@@ -308,11 +318,24 @@ impl Storage {
         load_item(&conn, id)?.ok_or(StorageError::NotFound)
     }
 
-    /// Newest first; `query` searches titles, texts and tags.
+    /// The stack as the app shows it.
     pub fn list_items(&self, profile: &str, query: Option<&str>) -> Result<Vec<ItemView>> {
+        self.find_items(profile, query, None, 500)
+    }
+
+    /// Newest first; `query` searches titles, texts and tags, `tag` is a tag name.
+    pub fn find_items(&self, profile: &str, query: Option<&str>, tag: Option<&str>, limit: usize) -> Result<Vec<ItemView>> {
         let conn = self.read();
         let mut sql = format!("{ITEM_SELECT} WHERE i.profile_id=?1 AND i.deleted_at IS NULL");
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(profile.to_string())];
+        if let Some(tag) = tag {
+            args.push(Box::new(normalize_tag(tag)?));
+            sql.push_str(&format!(
+                " AND EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id=it.tag_id
+                   WHERE it.item_id=i.id AND t.deleted_at IS NULL AND t.norm=?{})",
+                args.len()
+            ));
+        }
         if let Some(text) = query.map(str::trim).filter(|t| !t.is_empty()) {
             if text.chars().count() >= 3 {
                 // Trigram FTS: quote as a phrase, escape quotes.
@@ -330,7 +353,7 @@ impl Storage {
                 ));
             }
         }
-        sql.push_str(" ORDER BY i.created_at DESC LIMIT 500");
+        sql.push_str(&format!(" ORDER BY i.created_at DESC LIMIT {limit}"));
         let mut stmt = conn.prepare(&sql)?;
         let raws: Vec<RawItem> = stmt
             .query_map(rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())), raw_from_row)?
@@ -1113,6 +1136,26 @@ mod tests {
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("бюджет")).unwrap().len(), 1, "user description indexed");
         s.assign_tag(&id, "финансы").unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("финанс")).unwrap().len(), 1, "tag names indexed");
+    }
+
+    #[test]
+    fn another_process_can_write_and_is_noticed() {
+        let (dir, s) = store();
+        let other = Storage::open(&dir.path().join("db.sqlite")).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let before = s.version().unwrap();
+        assert_eq!(s.version().unwrap(), before);
+        other.assign_tag(&id, "Агент").unwrap();
+        assert_ne!(s.version().unwrap(), before);
+        assert_eq!(s.find_items(&s.active_profile().unwrap(), None, Some("#агент"), 10).unwrap().len(), 1);
+        // Both at once: each waits for the other instead of failing.
+        std::thread::scope(|t| {
+            for (n, store) in [&s, &other].into_iter().enumerate() {
+                let id = &id;
+                t.spawn(move || (0..40).for_each(|i| drop(store.assign_tag(id, &format!("{n}-{i}")).unwrap())));
+            }
+        });
+        assert_eq!(s.get_item(&id).unwrap().tags.len(), 81);
     }
 
     #[test]

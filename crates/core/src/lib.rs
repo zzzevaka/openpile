@@ -15,6 +15,12 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// "2026-12-12 21:40" in the system time zone.
+pub fn local_time(ms: i64) -> String {
+    let at = jiff::Timestamp::from_millisecond(ms).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+    jiff::tz::TimeZone::system().to_datetime(at).strftime("%Y-%m-%d %H:%M").to_string()
+}
+
 pub fn new_id() -> Id {
     uuid::Uuid::now_v7().to_string()
 }

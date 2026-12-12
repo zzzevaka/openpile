@@ -1,5 +1,6 @@
 // App wiring only: plugins, setup, window events. Logic lives in the modules below.
 
+mod agents;
 mod capture;
 mod commands;
 mod i18n;
@@ -20,7 +21,10 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 use state::{lock, AppState};
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some(agents::MCP_ARG) {
+        return agents::serve();
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -84,6 +88,7 @@ fn main() {
             }
             worker::spawn_worker(app.handle().clone());
             reminders::spawn(app.handle());
+            agents::watch(app.handle());
             tray::refresh_tray(app.handle());
             tray::refresh_profiles(app.handle());
             windows::show_stack(app.handle());
@@ -146,6 +151,8 @@ fn main() {
             commands::set_language,
             commands::get_theme,
             commands::set_theme,
+            commands::agent_access,
+            commands::set_agent_access,
             commands::hide_quick_add,
             commands::restart_app
         ])
@@ -162,4 +169,5 @@ fn main() {
             }
         }
     });
+    std::process::ExitCode::SUCCESS
 }

@@ -121,6 +121,13 @@ export interface RecordingState {
 
 export type Theme = "system" | "light" | "dark";
 
+/** MCP server for agents such as Claude Code. */
+export interface AgentAccess {
+  on: boolean;
+  /** Terminal command that connects Claude Code. */
+  command: string;
+}
+
 export interface Language {
   /** "system" or a language code. */
   setting: string;
@@ -175,6 +182,8 @@ export const api = {
   setLanguage: (setting: string) => invoke<void>("set_language", { setting }),
   getTheme: () => invoke<Theme>("get_theme"),
   setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
+  agentAccess: () => invoke<AgentAccess>("agent_access"),
+  setAgentAccess: (on: boolean) => invoke<void>("set_agent_access", { on }),
   restartApp: () => invoke<void>("restart_app"),
 };
 

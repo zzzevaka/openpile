@@ -560,13 +560,13 @@ impl Ai {
         self.card(messages, false).await
     }
 
-    /// The reminder a voice note asks for, if it does. `recorded_at`: UTC ms.
-    pub async fn spoken_reminder(&self, transcript: &str, recorded_at: i64) -> Result<Option<Spoken>> {
-        if !mentions_reminder(transcript) {
+    /// The reminder that the user's own words ask for, if they do. `written_at`: UTC ms.
+    pub async fn spoken_reminder(&self, text: &str, written_at: i64) -> Result<Option<Spoken>> {
+        if !mentions_reminder(text) {
             return Ok(None);
         }
-        let (now, days) = calendar(recorded_at);
-        let text: String = transcript.chars().take(MAX_INPUT_CHARS).collect();
+        let (now, days) = calendar(written_at);
+        let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
         let messages = json!([
             {"role": "system", "content": REMINDER_PROMPT.replace("{{NOW}}", &now).replace("{{DAYS}}", &days)},
             {"role": "user", "content": text}
@@ -707,7 +707,8 @@ fn card_schema(image: bool) -> Value {
 
 /// Cheap check before asking the model: stems of "remind", "напомни", "напоминание", "recuérdame", "recordatorio".
 fn mentions_reminder(text: &str) -> bool {
-    let text = text.to_lowercase();
+    // "Напоминаем, что…" is how companies write to the user.
+    let text = text.to_lowercase().replace("напоминаем", "");
     ["remind", "напомн", "напомин", "recuerd", "recuérd", "recordar", "recordator"].iter().any(|s| text.contains(s))
 }
 
@@ -758,6 +759,16 @@ fn parse_chat_response<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_words_about_reminding_cost_a_request() {
+        for yes in ["Напомни завтра", "поставь напоминание", "Remind me", "recuérdame", "напоминай мне"] {
+            assert!(mentions_reminder(yes), "{yes}");
+        }
+        for no in ["купить молоко завтра в 9", "Напоминаем об отключении воды"] {
+            assert!(!mentions_reminder(no), "{no}");
+        }
+    }
 
     #[test]
     fn missing_model_message_keeps_its_prefix() {

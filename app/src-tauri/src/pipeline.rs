@@ -94,6 +94,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
         if let Err(e) = storage.cancel_job(&job.id) {
             tracing::error!("cancel job {}: {e}", job.id);
         }
+        set_spoken_reminder(storage, ai, job, None).await; // the comment is the user's, not the screenshot
         return JobOutcome::Skipped;
     }
     let tags = storage.frequent_tag_names(&job.item_id, PROMPT_TAGS).unwrap_or_default();
@@ -112,9 +113,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
                 putonstack_ai::PROMPT_VERSION,
             ) {
                 Ok(()) => {
-                    if let Some(text) = transcript.as_deref() {
-                        set_spoken_reminder(storage, ai, &job.item_id, text).await;
-                    }
+                    set_spoken_reminder(storage, ai, job, transcript.as_deref()).await;
                     JobOutcome::Completed
                 }
                 Err(StorageError::NotFound) => {
@@ -143,10 +142,13 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
     }
 }
 
-/// Sets the reminder a voice note asks for. The card is already saved: a failure here only costs the reminder.
-async fn set_spoken_reminder(storage: &Storage, ai: &Ai, item_id: &str, transcript: &str) {
+/// Sets the reminder that a note, a voice note or the comment on a screenshot asks for; the text in the
+/// screenshot itself does not count. The card is already saved: a failure here only costs the reminder.
+async fn set_spoken_reminder(storage: &Storage, ai: &Ai, job: &Job, transcript: Option<&str>) {
+    let Some(text) = transcript.or(job.content_text.as_deref()) else { return };
+    let item_id = &job.item_id;
     let Ok(item) = storage.get_item(item_id) else { return }; // deleted meanwhile
-    let spoken = match ai.spoken_reminder(transcript, item.created_at).await {
+    let spoken = match ai.spoken_reminder(text, item.created_at).await {
         Ok(Some(s)) => s,
         Ok(None) => return,
         Err(e) => return tracing::warn!("reminder of {item_id} not recognized: {e}"),
@@ -245,7 +247,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn voice_note_sets_the_reminder_it_asks_for() {
+    async fn captures_set_the_reminder_they_ask_for() {
         let d = tempfile::tempdir().unwrap();
         let storage = Storage::open(&d.path().join("db.sqlite")).unwrap();
         let ai = fake_ai(d.path(), true);
@@ -268,6 +270,25 @@ mod tests {
         let minutes = (item.reminder.unwrap().next_at.unwrap() - item.created_at) as f64 / 60_000.0;
         assert!((29.9..30.1).contains(&minutes), "{minutes}");
         assert_eq!(run(true).await.reminder.unwrap().start, "2099-01-01T09:00", "one set by hand stays");
+
+        let run_next = async || {
+            let job = storage.claim_next_job().unwrap().unwrap();
+            run_job(&storage, &ai, &job, "English").await;
+            storage.get_item(&job.item_id).unwrap().reminder
+        };
+        let text = |t: &str| storage.create_item(&profile, CaptureKind::Text, Some(t), None).unwrap();
+        text("напомни через полчаса про молоко");
+        assert!(run_next().await.is_some(), "typed note");
+        text("молоко");
+        assert!(run_next().await.is_none());
+        let png = d.path().join("s.png");
+        std::fs::write(&png, TINY_PNG).unwrap();
+        for on in [true, false] {
+            set_processing(&storage, CaptureKind::Screenshot, on).unwrap();
+            let id = storage.create_item_held(&profile, CaptureKind::Screenshot, png.to_str().unwrap()).unwrap();
+            storage.release_item(&id, Some("напомни через полчаса")).unwrap();
+            assert!(run_next().await.is_some(), "comment on a screenshot, processing {on}");
+        }
         ai.shutdown().await;
     }
 
