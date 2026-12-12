@@ -23,6 +23,9 @@ cd app && npm install
 PATH="/usr/bin:$PATH" npx tauri build --debug --bundles app   # /usr/bin first: a pip `xattr` breaks bundling
 open "../target/debug/bundle/macos/Put On Stack.app"
 ```
+DMG for other Macs: `zsh scripts/release.sh`. It is not notarized, so macOS blocks the first start
+until System Settings > Privacy & Security > Open Anyway.
+
 Signed with the Apple Development identity in `tauri.conf.json`, so permissions survive rebuilds.
 
 ## Profiles
@@ -43,6 +46,6 @@ microphone recording, global shortcuts, tray menu, multi-monitor Quick Add place
 Ctrl+Option+Space Stack · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctrl+Option+R voice start/stop
 
 ## PoC deviations from the design doc
-- llama/whisper binaries come from Homebrew, not vendored sidecars.
+- llama/whisper binaries are copied from Homebrew at build time (`scripts/bundle-runtime.sh`), not built from pinned sources.
 - rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
 - Split GGUFs and gated Hugging Face repositories are not supported; no clipboard paste / drag & drop; no Settings window (a settings view in Stack).
