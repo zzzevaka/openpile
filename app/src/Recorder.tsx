@@ -3,23 +3,32 @@ import { listen } from "@tauri-apps/api/event";
 import { api, RecordingState } from "./api";
 import { fmtSecs } from "./format";
 
-/** Floating panel shown while recording. Enter saves, Esc cancels. */
+const BARS = 26;
+const POLL_MS = 90;
+
+/** Recording pill: timer, live waveform, cancel (Esc) and save (Enter). */
 export function Recorder() {
   const [rec, setRec] = useState<RecordingState | null>(null);
+  const [wave, setWave] = useState<number[]>(() => Array(BARS).fill(0));
 
   useEffect(() => {
     let alive = true;
     const poll = async () => {
       try {
         const s = await api.recordingState();
-        if (alive) setRec(s);
+        if (!alive) return;
+        setRec(s);
+        if (s) setWave((w) => [...w.slice(1), s.level]);
       } catch {
         /* window is hidden between recordings */
       }
     };
     poll();
-    const t = setInterval(poll, 150);
-    const un = listen("recorder-shown", () => poll());
+    const t = setInterval(poll, POLL_MS);
+    const un = listen("recorder-shown", () => {
+      setWave(Array(BARS).fill(0));
+      poll();
+    });
     return () => {
       alive = false;
       clearInterval(t);
@@ -41,24 +50,28 @@ export function Recorder() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Speech peaks sit well below 1.0: a square root makes the meter readable.
-  const level = Math.min(1, Math.sqrt(rec?.level ?? 0));
-
   return (
-    <div className="rec-panel" role="dialog" aria-label="Запись голоса">
-      <div className="rec-top">
-        <span className="rec-dot" aria-hidden="true" />
-        <span className="rec-time">{fmtSecs(rec?.secs ?? 0)}</span>
-        <div className="rec-meter" aria-label="Уровень звука">
-          <div style={{ width: `${Math.round(level * 100)}%` }} />
-        </div>
+    <div className="rec-pill" role="dialog" aria-label="Запись голоса" data-tauri-drag-region>
+      <span className="rec-dot" aria-hidden="true" data-tauri-drag-region />
+      <span className="rec-time" data-tauri-drag-region>
+        {fmtSecs(rec?.secs ?? 0)}
+      </span>
+      <div className="rec-wave" aria-label="Уровень звука">
+        {wave.map((l, i) => (
+          // Speech peaks sit well below 1.0: a square root keeps quiet speech visible.
+          <i key={i} style={{ height: `${Math.round(3 + Math.sqrt(Math.min(1, l)) * 25)}px` }} />
+        ))}
       </div>
-      <div className="rec-bottom">
-        <span className="qa-hint">запись идёт, можно переключиться в другое окно</span>
-        <span className="grow" />
-        <button onClick={() => api.cancelRecording()}>Отмена esc</button>
-        <button className="primary" onClick={() => api.saveRecording()}>Сохранить ↵</button>
-      </div>
+      <button className="rec-btn rec-cancel" onClick={() => api.cancelRecording()} title="Отменить (esc)" aria-label="Отменить">
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </button>
+      <button className="rec-btn rec-save" onClick={() => api.saveRecording()} title="Сохранить (↵)" aria-label="Сохранить">
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M2.5 7.5l3 3 6-7" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
     </div>
   );
 }

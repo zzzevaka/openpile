@@ -39,8 +39,8 @@
       {
         "label": "recorder",
         "title": "Recording",
-        "width": 360,
-        "height": 132,
+        "width": 300,
+        "height": 60,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,

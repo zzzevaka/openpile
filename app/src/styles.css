@@ -124,13 +124,17 @@ body[data-window="quickadd"], body[data-window="quickadd"] #root { background: t
 .qa-hint { font-size: 11px; color: var(--muted); }
 .qa-err { font-size: 12px; color: var(--err); }
 
-/* Recording panel: same floating style as Quick Add. */
-.rec-panel { height: 100%; display: flex; flex-direction: column; background: rgba(255, 255, 255, .97); border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
-.rec-top { flex: 1; display: flex; align-items: center; gap: 12px; padding: 14px 18px; }
-.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); animation: rec-blink 1.2s infinite; flex: none; }
-@keyframes rec-blink { 50% { opacity: .3; } }
-.rec-time { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 600; min-width: 64px; }
-.rec-meter { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.rec-meter > div { height: 100%; background: var(--err); transition: width 80ms linear; }
-.rec-bottom { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
-.rec-bottom .grow { flex: 1; }
+/* Recording pill: one dark row floating over everything. */
+body[data-window="recorder"], body[data-window="recorder"] #root { background: transparent; overflow: hidden; }
+.rec-pill { box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 18px; border-radius: 999px; background: rgba(28, 28, 30, .94); color: #f5f5f7; -webkit-user-select: none; user-select: none; cursor: default; }
+.rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff453a; flex: none; animation: rec-pulse 1.4s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: .35; } }
+.rec-time { font: 600 15px/1 -apple-system, BlinkMacSystemFont, sans-serif; font-variant-numeric: tabular-nums; min-width: 38px; }
+.rec-wave { flex: 1; height: 28px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; pointer-events: none; }
+.rec-wave > i { width: 3px; flex: none; border-radius: 2px; background: rgba(255, 255, 255, .78); transition: height 70ms linear; }
+.rec-btn { width: 36px; height: 36px; flex: none; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.rec-btn svg { width: 14px; height: 14px; }
+.rec-cancel { background: rgba(255, 255, 255, .12); color: #f5f5f7; }
+.rec-cancel:hover { background: rgba(255, 255, 255, .2); }
+.rec-save { background: #ff453a; color: #fff; }
+.rec-save:hover { background: #ff6259; }

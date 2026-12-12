@@ -17,8 +17,9 @@ describe("Recorder", () => {
   it("shows the timer and the level", async () => {
     render(<Recorder />);
     await screen.findByText("1:15");
-    const bar = screen.getByLabelText("Уровень звука").firstElementChild as HTMLElement;
-    expect(bar.style.width).toBe("50%");
+    const bars = screen.getByLabelText("Уровень звука").children;
+    expect(bars).toHaveLength(26);
+    await waitFor(() => expect((bars[bars.length - 1] as HTMLElement).style.height).toBe("16px"));
   });
 
   it("Enter saves, Esc cancels, buttons do the same", async () => {
@@ -26,8 +27,8 @@ describe("Recorder", () => {
     await screen.findByText("1:15");
     fireEvent.keyDown(window, { key: "Enter" });
     fireEvent.keyDown(window, { key: "Escape" });
-    fireEvent.click(screen.getByText("Сохранить ↵"));
-    fireEvent.click(screen.getByText("Отмена esc"));
+    fireEvent.click(screen.getByLabelText("Сохранить"));
+    fireEvent.click(screen.getByLabelText("Отменить"));
     await waitFor(() => {
       expect(cmds("save_recording")).toHaveLength(2);
       expect(cmds("cancel_recording")).toHaveLength(2);
