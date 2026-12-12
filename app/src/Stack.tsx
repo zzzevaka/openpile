@@ -188,7 +188,6 @@ export function Stack() {
 
       <div className="cols">
 
-        <div className="side-col">
         <div className="list" role="listbox" aria-label="Записи">
           {visible.length === 0 && (
             <div className="empty">
@@ -207,15 +206,6 @@ export function Stack() {
               onDelete={() => removeItem(it.id)}
             />
           ))}
-        </div>
-        <button
-          className={"settings-link" + (showSettings ? " active" : "")}
-          onClick={() => setShowSettings((v) => !v)}
-          title="⌘,"
-        >
-          <GearIcon /> Настройки
-          {status?.runtimes.some((r) => r.last_error || !r.binary || !r.model_present) && <span className="dot red" />}
-        </button>
         </div>
 
         <section className="detail" aria-label="Карточка записи">
@@ -628,20 +618,6 @@ function TrashIcon() {
         fill="none"
         strokeLinecap="round"
         strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function GearIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.3" fill="none" />
-      <path
-        d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
       />
     </svg>
   );

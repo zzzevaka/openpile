@@ -60,7 +60,7 @@ describe("Stack", () => {
     expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка a");
   });
 
-  it("minimal header; settings open from the list column, Cmd+, and Esc", async () => {
+  it("minimal header; settings open with Cmd+, and close with Esc", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     expect(screen.queryByText("Скриншот")).toBeNull();
@@ -73,9 +73,9 @@ describe("Stack", () => {
       expect(cmds("toggle_recording")).toHaveLength(1);
     });
     expect(screen.queryByText("Модели")).toBeNull();
-    fireEvent.click(screen.getByText("Настройки"));
+    expect(screen.queryByText("Настройки")).toBeNull();
+    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
     await screen.findByRole("heading", { name: "Настройки" });
-    expect(screen.getByText("Выгрузить сейчас")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
     await waitFor(() => expect(screen.queryByText("Выгрузить сейчас")).toBeNull());
     fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
