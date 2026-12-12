@@ -1,0 +1,10 @@
+[package]
+name = "putonstack-macos"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+cpal = "0.16"
+hound = "3"

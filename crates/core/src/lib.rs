@@ -1,0 +1,283 @@
+//! Domain types and pure rules of putonstack. No Tauri, no SQLite, no HTTP.
+
+use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
+
+pub type Id = String;
+
+/// Milliseconds since Unix epoch, UTC.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub fn new_id() -> Id {
+    uuid::Uuid::now_v7().to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptureKind {
+    Text,
+    Screenshot,
+    Audio,
+}
+
+impl CaptureKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            CaptureKind::Text => "text",
+            CaptureKind::Screenshot => "screenshot",
+            CaptureKind::Audio => "audio",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "text" => Some(Self::Text),
+            "screenshot" => Some(Self::Screenshot),
+            "audio" => Some(Self::Audio),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JobStatus {
+    Pending,
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl JobStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            JobStatus::Pending => "pending",
+            JobStatus::Running => "running",
+            JobStatus::Completed => "completed",
+            JobStatus::Failed => "failed",
+            JobStatus::Cancelled => "cancelled",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "pending" => Some(Self::Pending),
+            "running" => Some(Self::Running),
+            "completed" => Some(Self::Completed),
+            "failed" => Some(Self::Failed),
+            "cancelled" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+    /// Allowed transitions: pending → running → completed | failed | cancelled;
+    /// running → pending (recovery after crash / retry).
+    pub fn can_transition_to(&self, next: JobStatus) -> bool {
+        use JobStatus::*;
+        matches!(
+            (self, next),
+            (Pending, Running)
+                | (Pending, Cancelled)
+                | (Running, Completed)
+                | (Running, Failed)
+                | (Running, Cancelled)
+                | (Running, Pending)
+        )
+    }
+}
+
+/// What the model returned for one job, after validation.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct AiOutput {
+    pub title: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    /// Text recognized in a screenshot (for search).
+    #[serde(default)]
+    pub image_text: String,
+}
+
+pub const TITLE_MAX: usize = 120;
+pub const DESCRIPTION_MAX: usize = 1000;
+
+impl AiOutput {
+    /// Validate and trim model output: lengths, empty tags, duplicates.
+    pub fn normalized(mut self) -> Self {
+        self.title = truncate_chars(self.title.trim(), TITLE_MAX);
+        self.description = truncate_chars(self.description.trim(), DESCRIPTION_MAX);
+        let mut seen = std::collections::HashSet::new();
+        self.tags = self
+            .tags
+            .into_iter()
+            .filter_map(|t| {
+                let key = normalize_tag(&t).ok()?;
+                seen.insert(key).then(|| clean_display_name(&t))
+            })
+            .take(5)
+            .collect();
+        self
+    }
+}
+
+pub fn truncate_chars(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum TagError {
+    #[error("tag name is empty")]
+    Empty,
+    #[error("tag name is longer than 40 characters")]
+    TooLong,
+}
+
+pub const TAG_MAX: usize = 40;
+
+/// Display form: trim, collapse whitespace, strip leading '#', NFC.
+pub fn clean_display_name(raw: &str) -> String {
+    let nfc: String = raw.nfc().collect();
+    let collapsed = nfc.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.trim_start_matches('#').trim().to_string()
+}
+
+/// Normalized key of a tag: NFC, trimmed, collapsed whitespace, no leading '#',
+/// Unicode case folding (works for Cyrillic, unlike SQLite lower()).
+pub fn normalize_tag(raw: &str) -> Result<String, TagError> {
+    let display = clean_display_name(raw);
+    if display.is_empty() {
+        return Err(TagError::Empty);
+    }
+    if display.chars().count() > TAG_MAX {
+        return Err(TagError::TooLong);
+    }
+    let folded = caseless::default_case_fold_str(&display);
+    Ok(folded.nfc().collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldSource {
+    User,
+    Ai,
+    Placeholder,
+}
+
+/// Card field resolution: user edit → AI result → placeholder. AI never overrides user.
+pub fn resolve_field(
+    user: Option<&str>,
+    ai: Option<&str>,
+    placeholder: impl FnOnce() -> String,
+) -> (String, FieldSource) {
+    if let Some(u) = user {
+        return (u.to_string(), FieldSource::User);
+    }
+    if let Some(a) = ai.filter(|a| !a.trim().is_empty()) {
+        return (a.to_string(), FieldSource::Ai);
+    }
+    (placeholder(), FieldSource::Placeholder)
+}
+
+/// Placeholder title before AI finishes.
+pub fn placeholder_title(kind: CaptureKind, text: Option<&str>, created_label: &str) -> String {
+    match kind {
+        CaptureKind::Text => {
+            let t = text.unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+            if t.is_empty() {
+                "Заметка".into()
+            } else {
+                truncate_chars(&t, 60)
+            }
+        }
+        CaptureKind::Screenshot => format!("Скриншот, {created_label}"),
+        CaptureKind::Audio => format!("Аудио, {created_label}"),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tag {
+    pub id: Id,
+    pub name: String,
+}
+
+/// A card as the UI sees it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemView {
+    pub id: Id,
+    pub kind: CaptureKind,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub archived: bool,
+    pub title: String,
+    pub title_source: FieldSource,
+    pub description: String,
+    pub description_source: FieldSource,
+    pub content_text: Option<String>,
+    pub attachment_path: Option<String>,
+    pub transcript: Option<String>,
+    pub image_text: Option<String>,
+    pub tags: Vec<Tag>,
+    /// AI-suggested tags not yet assigned (display names).
+    pub suggested_tags: Vec<String>,
+    pub job_status: Option<JobStatus>,
+    pub job_error: Option<String>,
+    pub model: Option<String>,
+    pub processing_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub id: Id,
+    pub item_id: Id,
+    pub kind: CaptureKind,
+    pub attempts: i64,
+    pub content_text: Option<String>,
+    pub attachment_path: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tag_normalization_cyrillic_and_case() {
+        assert_eq!(normalize_tag("Дизайн").unwrap(), normalize_tag("дизайн").unwrap());
+        assert_eq!(normalize_tag("ДИЗАЙН").unwrap(), "дизайн");
+        assert_eq!(normalize_tag("  #Design  ").unwrap(), "design");
+        assert_eq!(normalize_tag("a   b").unwrap(), "a b");
+        assert_eq!(normalize_tag("#").unwrap_err(), TagError::Empty);
+        assert_eq!(normalize_tag(&"x".repeat(41)).unwrap_err(), TagError::TooLong);
+    }
+
+    #[test]
+    fn user_field_wins_over_ai() {
+        let (v, s) = resolve_field(Some("mine"), Some("ai"), || "ph".into());
+        assert_eq!((v.as_str(), s), ("mine", FieldSource::User));
+        let (v, s) = resolve_field(None, Some("ai"), || "ph".into());
+        assert_eq!((v.as_str(), s), ("ai", FieldSource::Ai));
+        let (v, s) = resolve_field(None, Some("  "), || "ph".into());
+        assert_eq!((v.as_str(), s), ("ph", FieldSource::Placeholder));
+    }
+
+    #[test]
+    fn job_transitions() {
+        assert!(JobStatus::Pending.can_transition_to(JobStatus::Running));
+        assert!(JobStatus::Running.can_transition_to(JobStatus::Completed));
+        assert!(!JobStatus::Completed.can_transition_to(JobStatus::Running));
+    }
+
+    #[test]
+    fn ai_output_normalized_dedupes_tags() {
+        let o = AiOutput {
+            title: "  T ".into(),
+            description: "d".into(),
+            tags: vec!["Rust".into(), "#rust".into(), "".into(), "Дизайн".into()],
+            image_text: String::new(),
+        }
+        .normalized();
+        assert_eq!(o.title, "T");
+        assert_eq!(o.tags, vec!["Rust".to_string(), "Дизайн".to_string()]);
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "putonstack"
+edition.workspace = true
+version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+putonstack-core.workspace = true
+putonstack-storage.workspace = true
+putonstack-ai.workspace = true
+putonstack-macos.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tauri = { version = "2", features = ["tray-icon", "protocol-asset", "image-png", "macos-private-api"] }
+tauri-plugin-global-shortcut = "2"

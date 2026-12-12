@@ -1,0 +1,11 @@
+[package]
+name = "putonstack-core"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+unicode-normalization = "0.1"
+caseless = "0.2"
