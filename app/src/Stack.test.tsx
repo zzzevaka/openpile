@@ -7,9 +7,6 @@ import { calls, emit, handlers, resetMock } from "./tauriMock";
 import { setLang } from "./i18n";
 import { Stack } from "./Stack";
 
-// jsdom has no layout.
-Element.prototype.scrollIntoView = () => {};
-
 const status: Status = {
   runtimes: [],
   pending: 0,
@@ -65,7 +62,7 @@ describe("Stack", () => {
     expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка a");
   });
 
-  it("minimal header; settings open with Cmd+, and close with Esc", async () => {
+  it("minimal header; settings open from the menu and close with Esc", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     expect(screen.queryByText("Скриншот")).toBeNull();
@@ -79,27 +76,30 @@ describe("Stack", () => {
     });
     expect(screen.queryByText("Модели")).toBeNull();
     expect(screen.queryByText("Настройки")).toBeNull();
-    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    act(() => emit("open-settings"));
     await screen.findByRole("heading", { name: "Настройки" });
     fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
     await waitFor(() => expect(screen.queryByText("Выгрузить сейчас")).toBeNull());
-    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    act(() => emit("open-settings"));
     await screen.findByText("Выгрузить сейчас");
     fireEvent.click(screen.getAllByText("Заметка b")[0]);
     await waitFor(() => expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка b"));
   });
 
-  it("keyboard triage: arrows move, Cmd+Backspace deletes, no archive", async () => {
+  it("has no keys of its own: only the system-wide ones remain", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
-    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
-    await waitFor(() => expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка b"));
-    // E used to archive; the stack has no archive any more.
-    fireEvent.keyDown(window, { key: "у", code: "KeyE" });
-    fireEvent.keyDown(window, { key: "Backspace", code: "Backspace", metaKey: true });
-    await waitFor(() => expect(cmds("delete_item")).toEqual([{ id: "b" }]));
-    expect(cmds("set_archived")).toHaveLength(0);
-    expect(screen.queryByText("В архив")).toBeNull();
+    for (const key of [
+      { key: "ArrowDown", code: "ArrowDown" },
+      { key: "j", code: "KeyJ" },
+      { key: "Backspace", code: "Backspace", metaKey: true },
+      { key: ",", code: "Comma", metaKey: true },
+    ]) {
+      fireEvent.keyDown(window, key);
+    }
+    expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка a");
+    expect(cmds("delete_item")).toEqual([]);
+    expect(screen.queryByRole("heading", { name: "Настройки" })).toBeNull();
   });
 
   it("one stack: no sidebar filters, search goes to the backend", async () => {
@@ -175,7 +175,7 @@ describe("Stack", () => {
     handlers.get_language = () => ({ setting: "system", resolved: "ru", system: "ru" });
     render(<Stack />);
     await screen.findAllByText("Заметка a");
-    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    act(() => emit("open-settings"));
     const select = (await screen.findByLabelText(/Язык/)) as HTMLSelectElement;
     expect(select.value).toBe("system");
     fireEvent.change(select, { target: { value: "es" } });
@@ -189,7 +189,7 @@ describe("Stack", () => {
     handlers.get_theme = () => "system";
     render(<Stack />);
     await screen.findAllByText("Заметка a");
-    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    act(() => emit("open-settings"));
     const select = (await screen.findByLabelText("Тема")) as HTMLSelectElement;
     expect(select.selectedOptions[0].text).toBe("Как в системе");
     fireEvent.change(select, { target: { value: "dark" } });
@@ -208,7 +208,7 @@ describe("Stack", () => {
     });
     render(<Stack />);
     await screen.findAllByText("Заметка a");
-    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    act(() => emit("open-settings"));
     const box = (await screen.findByLabelText(/Разрешить агентам/)) as HTMLInputElement;
     expect(screen.queryByText("Установить в Claude Desktop")).toBeNull();
     fireEvent.click(box);
@@ -229,13 +229,6 @@ describe("Stack", () => {
     await waitFor(() => expect(cmds("delete_item")).toHaveLength(1));
     expect(cmds("delete_item")[0]).not.toEqual({ id: "a" });
     expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка a");
-  });
-
-  it("Russian layout: physical keys still drive shortcuts", async () => {
-    render(<Stack />);
-    await screen.findAllByText("Заметка a");
-    fireEvent.keyDown(window, { key: "о", code: "KeyJ" });
-    await waitFor(() => expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка b"));
   });
 
   it("adds a suggested tag in one click", async () => {
@@ -416,7 +409,7 @@ describe("Editing a card", () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     fireEvent.change(title(), { target: { value: "Новое имя" } });
-    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    act(() => emit("open-settings"));
     await screen.findByRole("heading", { name: "Настройки" });
     expect(cmds("set_field")).toEqual([{ id: "a", field: "title", value: "Новое имя" }]);
   });

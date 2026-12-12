@@ -74,12 +74,6 @@ export function Settings({ status, profiles, onClose }: { status: Status; profil
         <dt>Ctrl+Option+T</dt><dd>{t("kNote")}</dd>
         <dt>Ctrl+Option+S</dt><dd>{t("kShot")}</dd>
         <dt>Ctrl+Option+R</dt><dd>{t("kVoice")}</dd>
-        <dt>{t("kSelectKeys")}</dt><dd>{t("kSelect")}</dd>
-        <dt>T</dt><dd>{t("kTags")}</dd>
-        <dt>⌘C</dt><dd>{t("kCopy")}</dd>
-        <dt>⌘⌫</dt><dd>{t("kDelete")}</dd>
-        <dt>⌘F</dt><dd>{t("kSearch")}</dd>
-        <dt>⌘,</dt><dd>{t("kSettings")}</dd>
       </dl>
     </div>
   );

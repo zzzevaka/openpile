@@ -89,7 +89,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
     let shot = MenuItem::with_id(app, "shot", text.shot, true, Some("Ctrl+Alt+S"))?;
     let record = MenuItem::with_id(app, "record", text.record, true, Some("Ctrl+Alt+R"))?;
     let queue = MenuItem::with_id(app, "queue", text.queue.replace("{n}", "0"), false, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", text.settings, true, Some("Cmd+,"))?;
+    let settings = MenuItem::with_id(app, "settings", text.settings, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", text.quit, true, Some("Cmd+Q"))?;
     let profiles = Submenu::with_id(app, "profiles", "", true)?;
     let menu = Menu::with_items(

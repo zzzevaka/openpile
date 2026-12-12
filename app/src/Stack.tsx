@@ -31,8 +31,6 @@ export function Stack() {
   const [permission, setPermission] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const tagInputRef = useRef<HTMLInputElement>(null);
 
   // Responses can arrive out of order (typing in search): only the latest request wins.
   const loadSeq = useRef(0);
@@ -113,14 +111,6 @@ export function Stack() {
 
   const selected = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
 
-  const move = (delta: number) => {
-    if (!items.length) return;
-    const idx = selected ? items.findIndex((i) => i.id === selected.id) : -1;
-    const next = items[Math.max(0, Math.min(items.length - 1, idx + delta))];
-    setSelectedId(next.id);
-    document.getElementById(`row-${next.id}`)?.scrollIntoView({ block: "nearest" });
-  };
-
   /** Deletes any item; if it was the open one, the selection moves to a neighbour. */
   const removeItem = async (id: string) => {
     if (selected?.id === id) {
@@ -150,55 +140,18 @@ export function Stack() {
     if (selected) await navigator.clipboard.writeText(toMarkdown(selected));
   };
 
-  // Keyboard-first triage.
+  // Esc leaves what is on top. All other keys work system-wide, see main.rs.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (confirmClear) {
-        // The dialog is modal: no triage keys behind it.
-        if (e.key === "Escape") setConfirmClear(false);
-        return;
-      }
+      if (e.key !== "Escape") return;
       const target = e.target as HTMLElement;
-      const typing = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA";
-      // e.code, not e.key: shortcuts must work with the Russian layout too.
-      if (e.metaKey && e.code === "Comma") {
-        e.preventDefault();
-        setShowSettings((v) => !v);
-        return;
-      }
-      if (e.metaKey && e.code === "KeyF") {
-        e.preventDefault();
-        searchRef.current?.focus();
-        return;
-      }
-      if (typing) {
-        if (e.key === "Escape") target.blur();
-        return;
-      }
-      if (e.key === "Escape" && showSettings) {
-        setShowSettings(false);
-        return;
-      }
-      if (e.key === "ArrowDown" || e.code === "KeyJ") {
-        e.preventDefault();
-        move(1);
-      } else if (e.key === "ArrowUp" || e.code === "KeyK") {
-        e.preventDefault();
-        move(-1);
-      } else if (e.code === "KeyT" && !e.metaKey) {
-        e.preventDefault();
-        tagInputRef.current?.focus();
-      } else if (e.metaKey && e.key === "Backspace") {
-        e.preventDefault();
-        remove();
-      } else if (e.metaKey && e.code === "KeyC" && !window.getSelection()?.toString()) {
-        e.preventDefault();
-        copyMd();
-      }
+      if (confirmClear) setConfirmClear(false);
+      else if (["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) target.blur();
+      else setShowSettings(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [confirmClear]);
 
   return (
     <div className="app">
@@ -229,13 +182,11 @@ export function Stack() {
         <label className="search">
           <SearchIcon />
           <input
-            ref={searchRef}
             type="search"
             placeholder={t("search")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <span className="muted small">⌘F</span>
         </label>
         <button
           className="clear-btn"
@@ -298,7 +249,6 @@ export function Stack() {
               key={selected.id}
               item={selected}
               allTags={tags}
-              tagInputRef={tagInputRef}
               onDelete={remove}
               onCopy={copyMd}
             />

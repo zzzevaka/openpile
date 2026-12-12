@@ -12,13 +12,11 @@ import { ReminderLine, ReminderMenu } from "./Reminder";
 export function Detail({
   item,
   allTags,
-  tagInputRef,
   onDelete,
   onCopy,
 }: {
   item: Item;
   allTags: TagStat[];
-  tagInputRef: React.RefObject<HTMLInputElement | null>;
   onDelete: () => void;
   onCopy: () => void;
 }) {
@@ -64,12 +62,12 @@ export function Detail({
               setCopied(true);
               setTimeout(() => setCopied(false), 1200);
             }}
-            title={copied ? t("copied") : t("copyMdHint")}
+            title={copied ? t("copied") : t("copyMd")}
             aria-label={t("copyMd")}
           >
             {copied ? <CheckIcon /> : <CopyIcon />}
           </button>
-          <button className="icon-btn danger-icon" onClick={onDelete} title={t("deleteHint")} aria-label={t("delete")}>
+          <button className="icon-btn danger-icon" onClick={onDelete} title={t("delete")} aria-label={t("delete")}>
             <TrashIcon />
           </button>
         </div>
@@ -104,7 +102,6 @@ export function Detail({
             </span>
           ))}
           <input
-            ref={tagInputRef}
             className="tag-input"
             list="all-tags"
             placeholder={t("addTag")}
