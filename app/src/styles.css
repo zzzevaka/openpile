@@ -171,3 +171,6 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .profile-switch:hover { border-color: var(--line-2); }
 .text-input { width: 220px; height: 28px; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 8px; }
 .profile-row { min-height: 34px; }
+/* Labelled, unlike the other icons: a bare bin reads as "delete this item". */
+.clear-btn { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
+.clear-btn:hover:not(:disabled) { color: var(--err); }

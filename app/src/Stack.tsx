@@ -199,13 +199,12 @@ export function Stack() {
           <span className="muted small">⌘F</span>
         </label>
         <button
-          className="icon-btn danger-icon"
+          className="clear-btn"
           disabled={!items.length}
           onClick={() => setConfirmClear(true)}
-          title={t("clearStack")}
-          aria-label={t("clearStack")}
         >
           <TrashIcon />
+          {t("clearStack")}
         </button>
       </header>
 

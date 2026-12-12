@@ -116,16 +116,16 @@ describe("Stack", () => {
   it("clears the stack only after confirmation", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
-    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    fireEvent.click(screen.getByRole("button", { name: "Очистить Stack" }));
     // Modal: the delete shortcut must not reach the list behind it.
     fireEvent.keyDown(window, { key: "Backspace", code: "Backspace", metaKey: true });
     fireEvent.click(screen.getByText("Отменить"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    fireEvent.click(screen.getByRole("button", { name: "Очистить Stack" }));
     fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect([...cmds("clear_stack"), ...cmds("delete_item")]).toEqual([]);
-    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    fireEvent.click(screen.getByRole("button", { name: "Очистить Stack" }));
     fireEvent.click(screen.getByText("Удалить все"));
     await waitFor(() => expect(cmds("clear_stack")).toEqual([{ profile: "p1" }]));
   });
@@ -133,7 +133,7 @@ describe("Stack", () => {
   it("switches the profile and shows its own stack", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
-    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    fireEvent.click(screen.getByRole("button", { name: "Очистить Stack" }));
     const select = screen.getByLabelText("Профиль") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "p2" } });
     expect(cmds("select_profile")).toEqual([{ id: "p2" }]);
