@@ -527,7 +527,6 @@ function SourceBadge({ source, processing, onReset }: { source: Item["title_sour
     return (
       <div className="badge-row">
         <span className="badge ai">AI</span>
-        <span className="muted small">{t("aiEditable")}</span>
       </div>
     );
   if (source === "user")
