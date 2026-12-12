@@ -66,6 +66,14 @@ describe("Stack", () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     expect(screen.queryByText("Скриншот")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Текст"));
+    fireEvent.click(screen.getByLabelText("Скриншот"));
+    fireEvent.click(screen.getByLabelText("Запись"));
+    await waitFor(() => {
+      expect(cmds("show_quick_add")).toHaveLength(1);
+      expect(cmds("capture_screenshot")).toHaveLength(1);
+      expect(cmds("toggle_recording")).toHaveLength(1);
+    });
     expect(screen.queryByText("Модели")).toBeNull();
     fireEvent.click(screen.getByText("Настройки"));
     await screen.findByRole("heading", { name: "Настройки" });

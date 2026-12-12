@@ -145,3 +145,9 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .rec-cancel:hover { background: rgba(255, 255, 255, .2); }
 .rec-save { background: #ff453a; color: #fff; }
 .rec-save:hover { background: #ff6259; }
+
+/* Header capture icons; labels and hotkeys live in tooltips. */
+.capture { display: flex; gap: 2px; margin-left: 8px; }
+.icon-btn { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+.icon-btn:hover { background: #eeece7; color: var(--ink); }
+.icon-btn.rec { color: #d93025; background: #fbe9e7; }

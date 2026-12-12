@@ -155,6 +155,11 @@ pub fn reveal_data_dir(state: tauri::State<AppState>) {
 }
 
 #[tauri::command]
+pub fn show_quick_add(app: AppHandle) {
+    windows::show_quick_add(&app);
+}
+
+#[tauri::command]
 pub fn hide_quick_add(app: AppHandle) {
     windows::hide_quick_add(&app);
 }

@@ -87,6 +87,7 @@ export const api = {
   openPermissionSettings: (pane: "screen" | "microphone") =>
     invoke<void>("open_permission_settings", { pane }),
   revealDataDir: () => invoke<void>("reveal_data_dir"),
+  showQuickAdd: () => invoke<void>("show_quick_add"),
   hideQuickAdd: () => invoke<void>("hide_quick_add"),
   restartApp: () => invoke<void>("restart_app"),
 };

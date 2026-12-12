@@ -114,6 +114,7 @@ fn main() {
             commands::stop_runtimes,
             commands::open_permission_settings,
             commands::reveal_data_dir,
+            commands::show_quick_add,
             commands::hide_quick_add,
             commands::restart_app
         ])

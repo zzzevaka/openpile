@@ -133,6 +133,27 @@ export function Stack() {
     <div className="app">
       <header className="top">
         <h1>Stack</h1>
+        <div className="capture">
+          <button className="icon-btn" onClick={() => api.showQuickAdd()} title="Текст · Ctrl+Option+T" aria-label="Текст">
+            <TextIcon />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => api.captureScreenshot()}
+            title="Скриншот · Ctrl+Option+S"
+            aria-label="Скриншот"
+          >
+            <CameraIcon />
+          </button>
+          <button
+            className={"icon-btn" + (status?.recording_secs != null ? " rec" : "")}
+            onClick={() => api.toggleRecording()}
+            title={status?.recording_secs != null ? "Остановить запись · Ctrl+Option+R" : "Запись голоса · Ctrl+Option+R"}
+            aria-label="Запись"
+          >
+            <MicIcon />
+          </button>
+        </div>
         <label className="search">
           <SearchIcon />
           <input
@@ -636,6 +657,29 @@ function GearIcon() {
         strokeWidth="1.3"
         strokeLinecap="round"
       />
+    </svg>
+  );
+}
+
+function TextIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path
+        d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.6l1-1.5h3.8l1 1.5h1.6A1.5 1.5 0 0 1 14 5.5v6A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        fill="none"
+        strokeLinejoin="round"
+      />
+      <circle cx="8" cy="8.5" r="2.3" stroke="currentColor" strokeWidth="1.3" fill="none" />
     </svg>
   );
 }
