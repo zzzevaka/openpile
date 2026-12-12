@@ -104,7 +104,8 @@ input, textarea { font: inherit; color: inherit; }
 .orig { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .orig img { display: block; max-width: 100%; max-height: 520px; margin: 0 auto; }
 .orig.audio { padding: 12px; }
-.orig.audio audio { width: 100%; }
+.player { display: flex; align-items: center; gap: 10px; }
+.player input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .orig.text { padding: 12px 14px; background: var(--panel); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .d-more summary { cursor: pointer; color: var(--ink-2); }
 .d-more p { margin-top: 8px; color: var(--muted); line-height: 1.5; }

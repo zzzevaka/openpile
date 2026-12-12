@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { AudioPlayer } from "./AudioPlayer";
 import { api, fileUrl, Item, Language, Profiles, Status, TagStat, thumbUrl } from "./api";
 import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 import { CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
@@ -553,7 +554,7 @@ function Original({ item }: { item: Item }) {
   if (item.kind === "audio" && item.attachment_path)
     return (
       <figure className="orig audio">
-        <audio controls src={fileUrl(item.attachment_path)} />
+        <AudioPlayer src={fileUrl(item.attachment_path)} />
       </figure>
     );
   if (item.content_text)

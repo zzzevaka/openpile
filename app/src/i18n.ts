@@ -145,6 +145,9 @@ const en = {
   processAudio: "Transcribe voice recordings",
   modelCardsText: "Cards: text notes",
   audio_off: "Speech recognition is turned off in Settings",
+  play: "Play",
+  pause: "Pause",
+  playPosition: "Playback position",
 };
 
 export type Key = keyof typeof en;
@@ -286,6 +289,9 @@ const ru: Record<Key, string> = {
   processAudio: "Расшифровывать аудиозаписи",
   modelCardsText: "Карточки: текстовые заметки",
   audio_off: "Распознавание речи выключено в Настройках",
+  play: "Воспроизвести",
+  pause: "Пауза",
+  playPosition: "Позиция воспроизведения",
 };
 
 const es: Record<Key, string> = {
@@ -425,6 +431,9 @@ const es: Record<Key, string> = {
   processAudio: "Transcribir grabaciones de voz",
   modelCardsText: "Tarjetas: notas de texto",
   audio_off: "El reconocimiento de voz está desactivado en Ajustes",
+  play: "Reproducir",
+  pause: "Pausa",
+  playPosition: "Posición de reproducción",
 };
 
 const DICT: Record<Lang, Record<Key, string>> = { en, ru, es };
