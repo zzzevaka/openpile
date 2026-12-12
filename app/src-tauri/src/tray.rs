@@ -4,7 +4,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::state::{AppState, TrayItems};
+use crate::state::{lock, AppState, TrayItems};
 use crate::{capture, i18n, windows};
 
 /// Menu id of a profile item: this prefix + profile id.
@@ -27,7 +27,7 @@ pub fn refresh_tray(app: &AppHandle) {
     let pending = state.storage.pending_count().unwrap_or(0);
     let recording = state.recorder.elapsed_secs();
     let text = i18n::tray_text(state.lang());
-    let items = state.tray.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let items = lock(&state.tray).clone();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         // All labels every time: cheap, and a language switch needs no extra path.
@@ -57,7 +57,7 @@ pub fn refresh_tray(app: &AppHandle) {
 pub fn refresh_profiles(app: &AppHandle) {
     let state = app.state::<AppState>();
     let (Ok(profiles), Ok(active)) = (state.storage.list_profiles(), state.storage.active_profile()) else { return };
-    let Some(menu) = state.tray.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|t| t.profiles.clone()) else {
+    let Some(menu) = lock(&state.tray).as_ref().map(|t| t.profiles.clone()) else {
         return;
     };
     let name = profiles.iter().find(|p| p.id == active).map(|p| p.name.clone()).unwrap_or_default();

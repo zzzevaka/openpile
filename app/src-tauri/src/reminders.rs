@@ -12,7 +12,7 @@ use putonstack_core::{now_ms, Id, ItemView};
 use putonstack_macos::notifications;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::state::AppState;
+use crate::state::{lock, AppState};
 use crate::tray::{notify_changed, profiles_changed};
 use crate::windows;
 
@@ -107,7 +107,7 @@ fn open(app: &AppHandle, notification: &str) {
     let state = app.state::<AppState>();
     if let Ok(profile) = state.storage.profile_of(&item) {
         // Kept until the window asks: at launch it is not listening yet.
-        *state.open_item.lock().unwrap_or_else(|e| e.into_inner()) = Some(item);
+        *lock(&state.open_item) = Some(item);
         if state.storage.active_profile().ok().as_deref() != Some(&profile) && state.storage.select_profile(&profile).is_ok() {
             profiles_changed(app);
         }

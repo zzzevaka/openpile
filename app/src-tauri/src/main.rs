@@ -17,7 +17,7 @@ use putonstack_storage::Storage;
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-use state::AppState;
+use state::{lock, AppState};
 
 fn main() {
     tracing_subscriber::fmt()
@@ -73,7 +73,7 @@ fn main() {
             state.storage.name_first_profile(i18n::first_profile_name(state.lang()))?;
             app.manage(state);
             let items = tray::build_tray(app.handle())?;
-            *app.state::<AppState>().tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(items);
+            *lock(&app.state::<AppState>().tray) = Some(items);
 
             for sc in [sc_stack, sc_add, sc_shot, sc_rec] {
                 if let Err(e) = app.global_shortcut().register(sc) {
@@ -152,6 +152,7 @@ fn main() {
         if let RunEvent::Exit = event {
             // try_state: setup may have failed before the state was managed.
             if let Some(state) = app.try_state::<AppState>() {
+                capture::save_on_exit(&state);
                 let ai = Arc::clone(&state.ai);
                 tauri::async_runtime::block_on(async move { ai.shutdown().await });
             }

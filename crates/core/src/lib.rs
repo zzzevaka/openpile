@@ -196,7 +196,6 @@ pub struct ItemView {
     pub kind: CaptureKind,
     pub created_at: i64,
     pub updated_at: i64,
-    pub archived: bool,
     pub title: String,
     pub title_source: FieldSource,
     pub description: String,

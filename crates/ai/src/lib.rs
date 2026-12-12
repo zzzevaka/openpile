@@ -20,17 +20,23 @@ use models::{Downloader, InstalledModel};
 pub const PROMPT_VERSION: &str = "card.v1";
 const PROMPT: &str = include_str!("../prompts/card.v1.md");
 /// One HTTP request to a model.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cold start of a model process, until /health is ok.
-pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
 /// Upper bound for a whole job. Audio is the worst case: two cold starts
 /// (whisper + llama) and two requests.
-pub const JOB_TIMEOUT: Duration = Duration::from_secs(2 * 180 + 2 * 120);
+pub const JOB_TIMEOUT: Duration = Duration::from_secs(2 * STARTUP_TIMEOUT.as_secs() + 2 * REQUEST_TIMEOUT.as_secs());
 /// A model is unloaded this long after it finished its last request.
-pub const IDLE_UNLOAD: Duration = Duration::from_secs(30);
+const IDLE_UNLOAD: Duration = Duration::from_secs(30);
 /// Image long side sent to the VLM (limits visual tokens).
 const VLM_IMAGE_PX: u32 = 1600;
 const MAX_INPUT_CHARS: usize = 12_000;
+/// A server log is started over when it has grown past this.
+const MAX_LOG_BYTES: u64 = 5 << 20;
+
+/// Start of the message of `AiError::ModelMissing`. Failed jobs keep the message
+/// in the database; they are found by it when a model arrives.
+pub const MODEL_MISSING: &str = "model file missing";
 
 #[derive(Debug, thiserror::Error)]
 pub enum AiError {
@@ -40,6 +46,9 @@ pub enum AiError {
     ModelMissing(String),
     #[error("runtime failed to start: {0}")]
     Startup(String),
+    /// `ManagedServer::stop` was called while the model was loading.
+    #[error("{0} was stopped")]
+    Stopped(&'static str),
     #[error("runtime error: {0}")]
     Runtime(String),
     #[error("bad model output: {0}")]
@@ -54,7 +63,7 @@ pub enum AiError {
 impl AiError {
     /// Errors worth a retry (process died, timeout) vs permanent ones.
     pub fn retryable(&self) -> bool {
-        matches!(self, AiError::Runtime(_) | AiError::Startup(_))
+        matches!(self, AiError::Runtime(_) | AiError::Startup(_) | AiError::Stopped(_))
     }
 }
 
@@ -122,6 +131,8 @@ pub struct ManagedServer {
     logs_dir: PathBuf,
     inner: Mutex<Option<Running>>,
     starting: AtomicBool,
+    /// Grows with every `stop`: a start in progress gives up when it changes.
+    stops: AtomicUsize,
     /// Requests in flight: the idle reaper never stops a busy process.
     busy: AtomicUsize,
     last_error: std::sync::Mutex<Option<String>>,
@@ -183,6 +194,7 @@ impl ManagedServer {
             logs_dir,
             inner: Mutex::new(None),
             starting: AtomicBool::new(false),
+            stops: AtomicUsize::new(0),
             busy: AtomicUsize::new(0),
             last_error: Default::default(),
         }
@@ -269,13 +281,16 @@ impl ManagedServer {
                 Ok(out)
             }
             Err(e) => {
-                self.set_error(Some(e.to_string()));
+                if !matches!(e, AiError::Stopped(_)) {
+                    self.set_error(Some(e.to_string()));
+                }
                 Err(e)
             }
         }
     }
 
     async fn spawn(&self) -> Result<Running> {
+        let stops = self.stops.load(Ordering::SeqCst);
         let bin = self.binary_path().ok_or_else(|| AiError::BinaryMissing(self.name.into()))?;
         let files = self.model_files();
         if let Some(missing) = files.iter().find(|f| !f.is_file()) {
@@ -297,10 +312,11 @@ impl ManagedServer {
             }
         }
         std::fs::create_dir_all(&self.logs_dir)?;
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.logs_dir.join(format!("{}.log", self.name)))?;
+        let log_path = self.logs_dir.join(format!("{}.log", self.name));
+        if std::fs::metadata(&log_path).is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+            let _ = std::fs::remove_file(&log_path);
+        }
+        let log = std::fs::OpenOptions::new().create(true).append(true).open(log_path)?;
         cmd.stdout(Stdio::from(log.try_clone()?)).stderr(Stdio::from(log)).stdin(Stdio::null());
         cmd.kill_on_drop(true);
         tracing::info!("starting {} on port {}", self.name, port);
@@ -318,6 +334,11 @@ impl ManagedServer {
                     "{} exited with {status}; see logs/{}.log",
                     self.name, self.name
                 )));
+            }
+            if self.stops.load(Ordering::SeqCst) != stops {
+                let _ = child.kill().await;
+                let _ = std::fs::remove_file(self.pid_file());
+                return Err(AiError::Stopped(self.name));
             }
             if started.elapsed() > STARTUP_TIMEOUT {
                 let _ = child.kill().await;
@@ -340,7 +361,10 @@ impl ManagedServer {
         }
     }
 
+    /// Also ends a start in progress, which holds the lock until the model is
+    /// loaded: quitting the app must not wait for that.
     pub async fn stop(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
         if let Some(mut r) = self.inner.lock().await.take() {
             tracing::info!("stopping {}", self.name);
             let _ = r.child.kill().await;
@@ -554,8 +578,13 @@ impl Ai {
         self.chat(messages, true).await
     }
 
-    /// PNG bytes scaled down to VLM_IMAGE_PX on the long side (sips keeps smaller images as is).
+    /// PNG bytes scaled down to VLM_IMAGE_PX on the long side.
     async fn downscaled_png(&self, png: &Path) -> Result<Vec<u8>> {
+        let original = tokio::fs::read(png).await?;
+        // sips would enlarge a smaller image: more work for the model, no new detail.
+        if png_long_side(&original).is_some_and(|px| px <= VLM_IMAGE_PX) {
+            return Ok(original);
+        }
         std::fs::create_dir_all(&self.tmp_dir)?;
         let scaled = self.tmp_dir.join(format!("{}.vlm.png", uuid::Uuid::now_v7()));
         let ok = Command::new("/usr/bin/sips")
@@ -569,14 +598,9 @@ impl Ai {
             .await
             .map(|s| s.success())
             .unwrap_or(false);
-        let bytes = if ok && scaled.is_file() {
-            let b = tokio::fs::read(&scaled).await;
-            let _ = tokio::fs::remove_file(&scaled).await;
-            b?
-        } else {
-            tokio::fs::read(png).await?
-        };
-        Ok(bytes)
+        let bytes = tokio::fs::read(&scaled).await;
+        let _ = tokio::fs::remove_file(&scaled).await;
+        Ok(bytes.ok().filter(|_| ok).unwrap_or(original))
     }
 
     async fn chat(&self, messages: Value, image: bool) -> Result<AiOutput> {
@@ -620,6 +644,13 @@ impl Ai {
         }
         Ok(v["text"].as_str().unwrap_or_default().trim().to_string())
     }
+}
+
+/// Longer side in pixels, from the PNG header; None if it is not a PNG.
+fn png_long_side(bytes: &[u8]) -> Option<u32> {
+    let side = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    (bytes.get(..8)? == b"\x89PNG\r\n\x1a\n").then_some(())?;
+    Some(side(16)?.max(side(20)?))
 }
 
 fn image_intro(comment: Option<&str>) -> String {
@@ -687,6 +718,20 @@ fn parse_chat_response(v: &Value) -> Result<AiOutput> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn png_size_comes_from_the_header() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend([0, 0, 0x0C, 0x80, 0, 0, 0x04, 0]);
+        assert_eq!(png_long_side(&png), Some(3200));
+        assert_eq!(png_long_side(&png[..20]), None);
+        assert_eq!(png_long_side(b"GIF89a, not a PNG but long enough"), None);
+    }
+
+    #[test]
+    fn missing_model_message_keeps_its_prefix() {
+        assert!(AiError::ModelMissing("x.gguf".into()).to_string().starts_with(MODEL_MISSING));
+    }
 
     #[test]
     fn prompt_lists_tags_and_image_rule() {

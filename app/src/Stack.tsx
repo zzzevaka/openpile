@@ -32,7 +32,7 @@ export function Stack() {
     const seq = ++loadSeq.current;
     try {
       const [list, tagList, profileList] = await Promise.all([
-        api.listItems({ query: query || undefined }),
+        api.listItems(query || null),
         api.listTags(),
         api.listProfiles(),
       ]);

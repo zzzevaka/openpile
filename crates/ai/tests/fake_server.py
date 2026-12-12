@@ -6,6 +6,7 @@ Speaks just enough of both APIs: GET /health, POST /v1/chat/completions
 Behaviour is steered by the request content:
   BADJSON in the prompt -> content that is not JSON
   CRASH in the prompt   -> process exits without answering
+A model file with the content "slow" never finishes loading.
 """
 import json
 import os
@@ -14,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 args = sys.argv[1:]
 port = int(args[args.index("--port") + 1])
+slow = open(args[args.index("--model") + 1], "rb").read() == b"slow"
 api_key = args[args.index("--api-key") + 1] if "--api-key" in args else None
 
 
@@ -30,7 +32,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/health":
+        if self.path == "/health" and slow:
+            self.send(503, {"error": "Loading model"})
+        elif self.path == "/health":
             self.send(200, {"status": "ok"})
         else:
             self.send(404, {})

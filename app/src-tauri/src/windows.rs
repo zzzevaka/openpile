@@ -28,50 +28,45 @@ pub fn show_settings(app: &AppHandle) {
     let _ = app.emit_to("stack", "open-settings", ());
 }
 
-pub fn show_quick_add(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("quickadd") {
+/// Shows one of the small floating windows and tells its page.
+fn show_floating(app: &AppHandle, label: &str, shown_event: &str) {
+    if let Some(w) = app.get_webview_window(label) {
         place_on_active_screen(app, &w);
         let _ = w.show();
         let _ = w.set_focus();
-        let _ = app.emit_to("quickadd", "quickadd-shown", ());
+        let _ = app.emit_to(label, shown_event, ());
     }
+}
+
+fn hide(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.hide();
+    }
+}
+
+pub fn show_quick_add(app: &AppHandle) {
+    show_floating(app, "quickadd", "quickadd-shown");
+}
+
+pub fn hide_quick_add(app: &AppHandle) {
+    hide(app, "quickadd");
 }
 
 /// Dialog after a screenshot: optional comment, typed or dictated.
 pub fn show_comment(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("comment") {
-        place_on_active_screen(app, &w);
-        let _ = w.show();
-        let _ = w.set_focus();
-        let _ = app.emit_to("comment", "comment-shown", ());
-    }
+    show_floating(app, "comment", "comment-shown");
 }
 
 pub fn hide_comment(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("comment") {
-        let _ = w.hide();
-    }
+    hide(app, "comment");
 }
 
 /// Small always-on-top panel while recording: timer, level, save / cancel.
 /// Unlike Quick Add it stays open when focus moves to another app.
 pub fn show_recorder(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("recorder") {
-        place_on_active_screen(app, &w);
-        let _ = w.show();
-        let _ = w.set_focus();
-        let _ = app.emit_to("recorder", "recorder-shown", ());
-    }
+    show_floating(app, "recorder", "recorder-shown");
 }
 
 pub fn hide_recorder(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("recorder") {
-        let _ = w.hide();
-    }
-}
-
-pub fn hide_quick_add(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("quickadd") {
-        let _ = w.hide();
-    }
+    hide(app, "recorder");
 }

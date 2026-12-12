@@ -4,24 +4,25 @@ use putonstack_ai::models::{default_file, default_repo, DownloadState, Installed
 use putonstack_ai::{RuntimeStatus, ServerKind};
 use putonstack_core::reminder::Repeat;
 use putonstack_core::{CaptureKind, Id, ItemView};
-use putonstack_storage::{ListQuery, Profile, TagStat, UserField};
+use putonstack_storage::{Profile, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::state::{model_key, AppState, CommentTarget};
+use crate::state::{lock, model_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
 use crate::{capture, pipeline, reminders, windows};
 
-pub type CmdResult<T> = Result<T, String>;
+type CmdResult<T> = Result<T, String>;
 
-pub fn err<E: std::fmt::Display>(e: E) -> String {
+fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-#[tauri::command]
-pub fn list_items(state: tauri::State<AppState>, query: ListQuery) -> CmdResult<Vec<ItemView>> {
+// `async`: plain commands run on the main thread, where reading a long list would stall the windows.
+#[tauri::command(async)]
+pub fn list_items(state: tauri::State<AppState>, query: Option<String>) -> CmdResult<Vec<ItemView>> {
     let profile = state.storage.active_profile().map_err(err)?;
-    state.storage.list_items(&profile, &query).map_err(err)
+    state.storage.list_items(&profile, query.as_deref()).map_err(err)
 }
 
 #[tauri::command]
@@ -70,12 +71,12 @@ pub fn remove_reminder(app: AppHandle, state: tauri::State<AppState>, id: String
 /// Item of a notification the user clicked, once.
 #[tauri::command]
 pub fn take_open_item(state: tauri::State<AppState>) -> Option<Id> {
-    state.open_item.lock().unwrap_or_else(|e| e.into_inner()).take()
+    lock(&state.open_item).take()
 }
 
 /// Deletes every item of a profile; the UI asks for confirmation first. The id comes
 /// from the UI, so a switch in the tray cannot redirect a confirmed deletion.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_stack(app: AppHandle, state: tauri::State<AppState>, profile: String) -> CmdResult<usize> {
     let n = state.storage.clear_items(&profile).map_err(err)?;
     notify_changed(&app, None);
@@ -117,7 +118,7 @@ pub fn remove_tag(app: AppHandle, state: tauri::State<AppState>, id: String, tag
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_tags(state: tauri::State<AppState>) -> CmdResult<Vec<TagStat>> {
     let profile = state.storage.active_profile().map_err(err)?;
     state.storage.list_tags(&profile).map_err(err)
@@ -163,7 +164,7 @@ pub struct Profiles {
     profiles: Vec<Profile>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_profiles(state: tauri::State<AppState>) -> CmdResult<Profiles> {
     Ok(Profiles {
         active: state.storage.active_profile().map_err(err)?,
@@ -193,7 +194,7 @@ pub fn rename_profile(app: AppHandle, state: tauri::State<AppState>, id: String,
 }
 
 /// Deletes the profile with its items; the UI asks for confirmation first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_profile(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
     state.storage.delete_profile(&id).map_err(err)?;
     profiles_changed(&app);
@@ -285,7 +286,7 @@ async fn activate(app: &AppHandle, state: &AppState, kind: ServerKind, file: &st
     state.storage.set_setting(model_key(kind), file).map_err(err)?;
     let _ = app.emit("models-changed", ());
     // Captures made before there was a model get their turn now.
-    if state.storage.requeue_failed("model file missing").map_err(err)? > 0 {
+    if state.storage.requeue_failed(putonstack_ai::MODEL_MISSING).map_err(err)? > 0 {
         state.jobs.notify_one();
         notify_changed(app, None);
     }
@@ -372,5 +373,6 @@ pub fn hide_quick_add(app: AppHandle) {
 
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {
-    app.restart();
+    // Not `restart`: on the main thread that skips the exit event, which stops the model servers.
+    app.request_restart();
 }

@@ -1,8 +1,8 @@
 //! Shared application state and settings helpers.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use putonstack_ai::{Ai, ServerKind};
 use putonstack_core::Id;
@@ -14,6 +14,11 @@ use tauri::Wry;
 use tokio::sync::Notify;
 
 use crate::i18n::{self, Lang};
+
+/// The data behind these locks stays valid if a holder panics, so poisoning is ignored.
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Screenshot waiting for its optional comment.
 #[derive(Clone, Serialize)]
@@ -45,20 +50,20 @@ pub struct AppState {
     /// The reminder loop must hand everything to macOS again.
     pub reschedule: Arc<AtomicBool>,
     /// Item of a clicked notification, until the Stack window takes it.
-    pub open_item: std::sync::Mutex<Option<Id>>,
-    pub tray: std::sync::Mutex<Option<TrayItems>>,
+    pub open_item: Mutex<Option<Id>>,
+    pub tray: Mutex<Option<TrayItems>>,
     /// One screenshot selection at a time.
     pub capturing: AtomicBool,
     /// Screenshot whose comment dialog is open.
-    pub commenting: std::sync::Mutex<Option<CommentTarget>>,
+    pub commenting: Mutex<Option<CommentTarget>>,
     /// The running recording is dictation for that comment, not a voice note.
     pub dictating: AtomicBool,
     /// Profile of the running voice note: the one it was started in.
-    pub recording_profile: std::sync::Mutex<Id>,
+    pub recording_profile: Mutex<Id>,
     /// Bumped on each recording start; a timer loop stops when it is stale.
     pub recording_gen: AtomicU64,
-    /// Resolved UI language (`Lang::to_u8`), for the tray and the model prompt.
-    lang: AtomicU8,
+    /// Resolved UI language, for the tray and the model prompt.
+    lang: Mutex<Lang>,
 }
 
 impl AppState {
@@ -81,26 +86,26 @@ impl AppState {
             reminders: Arc::new(Notify::new()),
             reschedule: Arc::new(AtomicBool::new(false)),
             open_item: Default::default(),
-            tray: std::sync::Mutex::new(None),
+            tray: Default::default(),
             capturing: AtomicBool::new(false),
             commenting: Default::default(),
             dictating: AtomicBool::new(false),
             recording_profile: Default::default(),
             recording_gen: AtomicU64::new(0),
-            lang: AtomicU8::new(lang.to_u8()),
+            lang: Mutex::new(lang),
         }
     }
 
     pub fn comment_target(&self) -> Option<CommentTarget> {
-        self.commenting.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.commenting).clone()
     }
 
     pub fn lang(&self) -> Lang {
-        Lang::from_u8(self.lang.load(Ordering::Relaxed))
+        *lock(&self.lang)
     }
 
     pub fn set_lang(&self, lang: Lang) {
-        self.lang.store(lang.to_u8(), Ordering::Relaxed);
+        *lock(&self.lang) = lang;
     }
 }
 

@@ -10,7 +10,6 @@ const item = (over: Partial<Item> = {}): Item => ({
   kind: "text",
   created_at: 0,
   updated_at: 0,
-  archived: false,
   title: "Позвонить в банк",
   title_source: "ai",
   description: "Уточнить лимит",

@@ -25,7 +25,6 @@ const mk = (id: string, over: Partial<Item> = {}): Item => ({
   kind: "text",
   created_at: Date.now(),
   updated_at: Date.now(),
-  archived: false,
   title: `Заметка ${id}`,
   title_source: "ai",
   description: `Описание ${id}`,
@@ -109,9 +108,9 @@ describe("Stack", () => {
     expect(screen.getByRole("heading", { name: "Stack" })).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByText("Архив")).toBeNull();
-    expect(cmds("list_items")[0]).toEqual({ query: {} });
+    expect(cmds("list_items")[0]).toEqual({ query: null });
     fireEvent.change(screen.getByPlaceholderText(/Поиск/), { target: { value: "банк" } });
-    await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: { query: "банк" } }));
+    await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: "банк" }));
   });
 
   it("clears the stack only after confirmation", async () => {
@@ -242,7 +241,7 @@ describe("Stack", () => {
   it("a slow older search response does not overwrite a newer one", async () => {
     let release: (v: Item[]) => void = () => {};
     handlers.list_items = (args: { query: { query?: string } }) =>
-      args.query.query === "ба" ? new Promise<Item[]>((r) => (release = r)) : args.query.query === "банк" ? [mk("z")] : items;
+      args.query === "ба" ? new Promise<Item[]>((r) => (release = r)) : args.query.query === "банк" ? [mk("z")] : items;
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     const search = screen.getByPlaceholderText(/Поиск/);

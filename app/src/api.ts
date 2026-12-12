@@ -15,7 +15,6 @@ export interface Item {
   kind: Kind;
   created_at: number;
   updated_at: number;
-  archived: boolean;
   title: string;
   title_source: Source;
   description: string;
@@ -124,12 +123,8 @@ export interface Language {
   system: Lang;
 }
 
-export interface ListQuery {
-  query?: string;
-}
-
 export const api = {
-  listItems: (query: ListQuery) => invoke<Item[]>("list_items", { query }),
+  listItems: (query: string | null) => invoke<Item[]>("list_items", { query }),
   quickAdd: (text: string) => invoke<string>("quick_add", { text }),
   setField: (id: string, field: "title" | "description", value: string | null) =>
     invoke<void>("set_field", { id, field, value }),

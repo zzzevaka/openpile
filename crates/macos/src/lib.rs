@@ -67,7 +67,7 @@ pub fn capture_area(out: &Path) -> Result<bool> {
     Ok(status.success() && out.is_file() && std::fs::metadata(out)?.len() > 0)
 }
 
-/// Thumbnail with sips (long side `px`).
+/// Thumbnail with sips (long side `px`; a smaller image is enlarged).
 pub fn make_thumbnail(src: &Path, dst: &Path, px: u32) -> Result<()> {
     let st = Command::new("/usr/bin/sips")
         .args(["-Z", &px.to_string()])
@@ -241,8 +241,8 @@ impl Recorder {
         Ok(())
     }
 
-    /// Stops recording and writes 16 kHz mono WAV to the part path.
-    pub fn stop(&self) -> Result<Recording> {
+    /// Stops recording. Fast; the samples are kept by `Stopped::save`.
+    pub fn stop(&self) -> Result<Stopped> {
         let active = self
             .active
             .lock()
@@ -254,10 +254,25 @@ impl Recorder {
             .thread
             .join()
             .map_err(|_| MacError::Audio("audio thread panicked".into()))?;
-        let resampled = resample_linear(&samples, active.rate, TARGET_RATE);
-        write_wav(&active.part_path, &resampled)?;
+        Ok(Stopped { samples, rate: active.rate, part_path: active.part_path })
+    }
+}
+
+/// A finished recording, still in memory. Dropping it discards the audio.
+pub struct Stopped {
+    samples: Vec<f32>,
+    rate: u32,
+    part_path: PathBuf,
+}
+
+impl Stopped {
+    /// Writes 16 kHz mono WAV to the part path. Takes a while for a long
+    /// recording, so not on the main thread.
+    pub fn save(self) -> Result<Recording> {
+        let resampled = resample_linear(&self.samples, self.rate, TARGET_RATE);
+        write_wav(&self.part_path, &resampled)?;
         Ok(Recording {
-            path: active.part_path,
+            path: self.part_path,
             secs: resampled.len() as f32 / TARGET_RATE as f32,
             peak: resampled.iter().fold(0.0f32, |m, s| m.max(s.abs())),
         })
@@ -359,6 +374,19 @@ mod tests {
         assert_eq!((spec.channels, spec.sample_rate, spec.bits_per_sample), (1, 16_000, 16));
         let s: Vec<i16> = r.samples::<i16>().map(|s| s.unwrap()).collect();
         assert_eq!(s, vec![0, i16::MAX / 2, i16::MAX, -i16::MAX]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stopped_recording_is_written_only_by_save() {
+        let dir = std::env::temp_dir().join(format!("pos-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stopped = |name: &str| Stopped { samples: vec![0.5; 48_000], rate: 48_000, part_path: dir.join(name) };
+        drop(stopped("a.part"));
+        assert!(!dir.join("a.part").exists());
+        let rec = stopped("b.part").save().unwrap();
+        assert!(rec.path.is_file());
+        assert_eq!((rec.secs, rec.peak), (1.0, 0.5));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

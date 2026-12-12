@@ -7,8 +7,8 @@ use putonstack_ai::Ai;
 use putonstack_core::{CaptureKind, Id, Job};
 use putonstack_storage::Storage;
 
-/// Retries after the first attempt for runtime crashes / timeouts.
-pub const MAX_ATTEMPTS: i64 = 3;
+/// Runs of one job, the first included, for runtime crashes / timeouts.
+const MAX_ATTEMPTS: i64 = 3;
 /// How many frequent tags go into the prompt.
 const PROMPT_TAGS: usize = 50;
 
@@ -117,32 +117,35 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
                     JobOutcome::Failed
                 }
                 Err(e) => {
+                    // Left as running, the card would say "processing" until the next start.
                     tracing::error!("save result of {}: {e}", job.id);
-                    JobOutcome::Failed
+                    fail(storage, job, &e.to_string(), can_retry)
                 }
             }
         }
         Ok(Err(e)) => {
             let retry = e.retryable() && can_retry;
             tracing::warn!("job {} failed (retry={retry}): {e}", job.id);
-            let _ = storage.fail_job(&job.id, &e.to_string(), retry.then(|| retry_delay(job)));
-            if retry {
-                JobOutcome::Retry
-            } else {
-                JobOutcome::Failed
-            }
+            fail(storage, job, &e.to_string(), retry)
         }
         Err(_) => {
             tracing::warn!("job {} timed out", job.id);
             // Code, translated by the UI.
             let msg = format!("timeout:{}", putonstack_ai::JOB_TIMEOUT.as_secs());
-            let _ = storage.fail_job(&job.id, &msg, can_retry.then(|| retry_delay(job)));
-            if can_retry {
-                JobOutcome::Retry
-            } else {
-                JobOutcome::Failed
-            }
+            fail(storage, job, &msg, can_retry)
         }
+    }
+}
+
+/// Records the error; the job goes back to the queue or ends as failed.
+fn fail(storage: &Storage, job: &Job, error: &str, retry: bool) -> JobOutcome {
+    if let Err(e) = storage.fail_job(&job.id, error, retry.then(|| retry_delay(job))) {
+        tracing::error!("save failure of {}: {e}", job.id);
+    }
+    if retry {
+        JobOutcome::Retry
+    } else {
+        JobOutcome::Failed
     }
 }
 
@@ -204,10 +207,7 @@ mod tests {
         assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Completed);
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.transcript.as_deref(), Some("Купить молоко по дороге домой."));
-        assert_eq!(storage.list_items(&storage.active_profile().unwrap(), &putonstack_storage::ListQuery {
-            query: Some("дороге".into()),
-            ..Default::default()
-        }).unwrap().len(), 1);
+        assert_eq!(storage.list_items(&storage.active_profile().unwrap(), Some("дороге")).unwrap().len(), 1);
         ai.shutdown().await;
     }
 

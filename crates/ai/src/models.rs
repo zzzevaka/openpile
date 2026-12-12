@@ -78,7 +78,7 @@ pub fn default_repo(kind: ServerKind) -> &'static str {
     }
 }
 
-pub fn label(file: &str) -> String {
+fn label(file: &str) -> String {
     let n = file_name(file);
     n.trim_end_matches(".gguf").trim_end_matches(".bin").to_string()
 }
@@ -455,6 +455,10 @@ async fn sha256(path: &Path) -> Result<String> {
         .kill_on_drop(true)
         .output()
         .await?;
+    // Not a wrong checksum: the caller would delete a good download.
+    if !out.status.success() {
+        return Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string()).into());
+    }
     let text = String::from_utf8_lossy(&out.stdout);
     // shasum prefixes the line with "\" when the file name needs escaping.
     Ok(text.trim_start_matches('\\').split_whitespace().next().unwrap_or_default().to_string())

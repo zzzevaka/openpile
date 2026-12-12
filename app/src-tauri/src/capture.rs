@@ -5,11 +5,11 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use putonstack_core::{CaptureKind, Id};
-use putonstack_macos::MacError;
+use putonstack_macos::{MacError, Recording, Stopped};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::pipeline;
-use crate::state::{AppState, CommentTarget};
+use crate::state::{lock, AppState, CommentTarget};
 use crate::tray::{notify_changed, refresh_tray};
 use crate::windows::{hide_comment, hide_recorder, show_comment, show_recorder, show_stack};
 
@@ -70,14 +70,14 @@ fn ask_comment(app: &AppHandle, id: Id) {
         Ok(item) => item.attachment_path.unwrap_or_default(),
         Err(e) => return tracing::warn!("comment dialog: {e}"), // deleted meanwhile
     };
-    *state.commenting.lock().unwrap_or_else(|e| e.into_inner()) = Some(CommentTarget { id, path });
+    *lock(&state.commenting) = Some(CommentTarget { id, path });
     show_comment(app);
 }
 
 /// Closes the comment dialog and starts processing, with or without a comment.
 pub fn finish_comment(app: &AppHandle, comment: Option<&str>) {
     let state = app.state::<AppState>();
-    let target = state.commenting.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let target = lock(&state.commenting).take();
     hide_comment(app);
     cancel_dictation(app);
     let Some(target) = target else { return };
@@ -120,14 +120,13 @@ pub async fn stop_dictation(app: &AppHandle) -> Result<String, String> {
     if !state.dictating.swap(false, Ordering::SeqCst) {
         return Ok(String::new());
     }
-    let rec = state.recorder.stop().map_err(|e| e.to_string())?;
+    let stopped = state.recorder.stop();
     refresh_tray(app);
-    let result = if rec.peak == 0.0 {
-        Err("no_mic_access".into())
-    } else if rec.secs < 0.5 {
-        Ok(String::new())
-    } else {
-        state.ai.transcribe(&rec.path).await.map_err(|e| e.to_string())
+    let rec = stopped.and_then(Stopped::save).map_err(|e| e.to_string())?;
+    let result = match unusable(&rec) {
+        Some(Unusable::Silent) => Err("no_mic_access".into()),
+        Some(Unusable::Short) => Ok(String::new()),
+        None => state.ai.transcribe(&rec.path).await.map_err(|e| e.to_string()),
     };
     let _ = std::fs::remove_file(&rec.path);
     result
@@ -138,11 +137,8 @@ fn cancel_dictation(app: &AppHandle) {
     if !state.dictating.swap(false, Ordering::SeqCst) {
         return;
     }
-    match state.recorder.stop() {
-        Ok(rec) => {
-            let _ = std::fs::remove_file(&rec.path);
-        }
-        Err(e) => tracing::warn!("cancel dictation: {e}"),
+    if let Err(e) = state.recorder.stop() {
+        tracing::warn!("cancel dictation: {e}");
     }
     refresh_tray(app);
 }
@@ -169,10 +165,7 @@ pub fn cancel_recording(app: &AppHandle) {
     let state = app.state::<AppState>();
     hide_recorder(app);
     match state.recorder.stop() {
-        Ok(rec) => {
-            let _ = std::fs::remove_file(&rec.path);
-            tracing::info!("recording cancelled ({:.1}s)", rec.secs);
-        }
+        Ok(_) => tracing::info!("recording cancelled"),
         Err(e) => tracing::warn!("cancel recording: {e}"),
     }
     refresh_tray(app);
@@ -185,32 +178,75 @@ pub fn save_recording(app: &AppHandle) {
     }
 }
 
+/// Why a recording is not worth keeping.
+enum Unusable {
+    /// macOS delivers digital silence when microphone access is denied.
+    Silent,
+    Short,
+}
+
+fn unusable(rec: &Recording) -> Option<Unusable> {
+    if rec.peak == 0.0 {
+        Some(Unusable::Silent)
+    } else if rec.secs < 0.5 {
+        Some(Unusable::Short)
+    } else {
+        None
+    }
+}
+
+/// `<id>.wav` for the staged `<id>.wav.part`.
+fn wav_name(rec: &Recording) -> String {
+    rec.path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 fn stop_recording(app: &AppHandle) {
     let state = app.state::<AppState>();
     hide_recorder(app);
-    let rec = match state.recorder.stop() {
-        Ok(r) => r,
+    let stopped = match state.recorder.stop() {
+        Ok(s) => s,
         Err(e) => return tracing::error!("stop recording: {e}"),
     };
-    if rec.peak == 0.0 {
-        // macOS delivers digital silence when microphone access is denied.
-        let _ = std::fs::remove_file(&rec.path);
-        show_stack(app);
-        let _ = app.emit("permission-needed", "microphone");
+    // Read here: the next recording may start while this one is being saved.
+    let profile = lock(&state.recording_profile).clone();
+    let app = app.clone();
+    std::thread::spawn(move || save_stopped(&app, &profile, stopped));
+}
+
+fn save_stopped(app: &AppHandle, profile: &str, stopped: Stopped) {
+    let rec = match stopped.save() {
+        Ok(r) => r,
+        Err(e) => return tracing::error!("save recording: {e}"),
+    };
+    let Some(reason) = unusable(&rec) else {
+        finish(app, profile, CaptureKind::Audio, &rec.path, &wav_name(&rec));
+        return;
+    };
+    let _ = std::fs::remove_file(&rec.path);
+    match reason {
+        Unusable::Silent => {
+            show_stack(app);
+            let _ = app.emit("permission-needed", "microphone");
+        }
+        Unusable::Short => tracing::info!("recording too short ({}s), dropped", rec.secs),
+    }
+}
+
+/// Quitting during a voice note keeps it; it is processed after the next start.
+pub fn save_on_exit(state: &AppState) {
+    if state.dictating.load(Ordering::SeqCst) {
         return;
     }
-    if rec.secs < 0.5 {
-        tracing::info!("recording too short ({}s), dropped", rec.secs);
-        let _ = std::fs::remove_file(&rec.path);
-        return;
+    let Ok(stopped) = state.recorder.stop() else { return };
+    let profile = lock(&state.recording_profile).clone();
+    let saved = stopped.save().map_err(|e| e.to_string()).and_then(|rec| match unusable(&rec) {
+        Some(_) => Ok(()),
+        None => pipeline::store_attachment(&state.storage, &state.data_dir, &profile, CaptureKind::Audio, &rec.path, &wav_name(&rec))
+            .map(|_| ()),
+    });
+    if let Err(e) = saved {
+        tracing::error!("save recording on exit: {e}");
     }
-    let name = rec
-        .path
-        .file_name()
-        .map(|n| n.to_string_lossy().trim_end_matches(".part").to_string())
-        .unwrap_or_else(|| format!("{}.wav", uuid::Uuid::now_v7()));
-    let profile = state.recording_profile.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    finish(app, &profile, CaptureKind::Audio, &rec.path, &name);
 }
 
 fn start_recording(app: &AppHandle) {
@@ -233,8 +269,7 @@ fn start_recording(app: &AppHandle) {
         }
         return;
     }
-    *state.recording_profile.lock().unwrap_or_else(|e| e.into_inner()) =
-        state.storage.active_profile().unwrap_or_default();
+    *lock(&state.recording_profile) = state.storage.active_profile().unwrap_or_default();
     show_recorder(app);
     watch_recording(app);
 }

@@ -169,3 +169,18 @@ async fn idle_runtime_is_unloaded_and_stale_pid_killed() {
     let stat = String::from_utf8_lossy(&out.stdout);
     assert!(stat.trim().is_empty() || stat.contains('Z'), "stale runtime {pid} still running: {stat}");
 }
+
+#[tokio::test]
+async fn stop_does_not_wait_for_a_model_that_is_loading() {
+    let (d, ai) = setup(true);
+    std::fs::write(d.path().join("models").join(Catalog::VLM_FILE), b"slow").unwrap();
+    let worker = Arc::clone(&ai);
+    let job = tokio::spawn(async move { worker.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await });
+    while !d.path().join("logs/llama-server.pid").exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::timeout(Duration::from_secs(5), ai.shutdown()).await.expect("stopped at once");
+    assert!(job.await.unwrap().unwrap_err().retryable());
+    assert_eq!(ai.llama.status().await.state, RuntimeState::Stopped);
+    assert!(!d.path().join("logs/llama-server.pid").exists());
+}

@@ -36,18 +36,6 @@ impl Lang {
             Self::Es => "Spanish",
         }
     }
-
-    pub fn to_u8(self) -> u8 {
-        self as u8
-    }
-
-    pub fn from_u8(v: u8) -> Self {
-        match v {
-            1 => Self::Ru,
-            2 => Self::Es,
-            _ => Self::En,
-        }
-    }
 }
 
 /// Stored setting: "system" or a language code.
@@ -129,8 +117,5 @@ mod tests {
         assert_eq!(Lang::parse("EN"), Some(Lang::En));
         assert_eq!(Lang::parse("de-DE"), None);
         assert_eq!(resolve("es"), Lang::Es);
-        for l in [Lang::En, Lang::Ru, Lang::Es] {
-            assert_eq!(Lang::from_u8(l.to_u8()), l);
-        }
     }
 }
