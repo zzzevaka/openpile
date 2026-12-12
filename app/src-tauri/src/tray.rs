@@ -13,22 +13,35 @@ pub fn notify_changed(app: &AppHandle, id: Option<&str>) {
     refresh_tray(app);
 }
 
+/// Safe from any thread. Menu and tray calls are posted to the main thread
+/// without waiting, and no lock is held across them: a worker thread that held
+/// the tray lock while `set_text` waited for the main thread, while the main
+/// thread waited for that lock (tray click), froze the whole app.
 pub fn refresh_tray(app: &AppHandle) {
     let state = app.state::<AppState>();
     let pending = state.storage.pending_count().unwrap_or(0);
     let recording = state.recorder.elapsed_secs();
-    if let Some(t) = state.tray.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        let _ = t.queue.set_text(format!("В очереди: {pending}"));
-        let _ = t.record.set_text(if recording.is_some() { "Stop Recording" } else { "Record Audio" });
-    }
-    if let Some(tray) = app.tray_by_id("main") {
-        let title = match recording {
-            Some(s) => Some(format!("● {}:{:02}", s / 60, s % 60)),
-            None if pending > 0 => Some("•".to_string()),
-            None => None,
-        };
-        let _ = tray.set_title(title);
-    }
+    let items = state
+        .tray
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|t| (t.queue.clone(), t.record.clone()));
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some((queue, record)) = items {
+            let _ = queue.set_text(format!("В очереди: {pending}"));
+            let _ = record.set_text(if recording.is_some() { "Stop Recording" } else { "Record Audio" });
+        }
+        if let Some(tray) = handle.tray_by_id("main") {
+            let title = match recording {
+                Some(s) => Some(format!("● {}:{:02}", s / 60, s % 60)),
+                None if pending > 0 => Some("•".to_string()),
+                None => None,
+            };
+            let _ = tray.set_title(title);
+        }
+    });
     let _ = app.emit("status-changed", ());
 }
 
