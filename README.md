@@ -1,4 +1,4 @@
-# Put On Stack — PoC
+# Put On Stack
 
 Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, process locally
 (llama-server + whisper-server on Metal), triage in one Stack.
@@ -64,7 +64,10 @@ microphone recording, global shortcuts, tray menu, multi-monitor Quick Add place
 ## Hotkeys
 Ctrl+Option+Space Stack · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctrl+Option+R voice start/stop
 
-## PoC deviations from the design doc
+## Known limits
+- Deleted notes keep their files on disk.
+- The list shows the newest 500 notes; older ones are found by search.
+- No automatic updates; the DMG is not notarized.
 - llama/whisper binaries are copied from Homebrew at build time (`scripts/bundle-runtime.sh`), not built from pinned sources.
 - rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
 - Split GGUFs and gated Hugging Face repositories are not supported; no clipboard paste / drag & drop; no Settings window (a settings view in Stack).

@@ -435,7 +435,7 @@ impl Storage {
         ensure_alive(&self.read(), item_id)
     }
 
-    /// Soft delete. Files are kept (physical cleanup is out of PoC scope).
+    /// Soft delete. Files are kept.
     pub fn delete_item(&self, id: &str) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
