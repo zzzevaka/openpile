@@ -3,7 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { AudioPlayer } from "./AudioPlayer";
 import { api, fileUrl, Item, Language, Profiles, Status, TagStat, thumbUrl } from "./api";
 import { displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
-import { CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
+import { BellIcon, CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
+import { ReminderEditor, ReminderLine, reminderLabel } from "./Reminder";
 import { Models } from "./Models";
 import { ModelSetup } from "./ModelSetup";
 import { ProfileSettings, ProfileSwitch } from "./Profiles";
@@ -66,10 +67,30 @@ export function Stack() {
     };
   }, [load, loadStatus, showSettings]);
 
+  // Clicked notification: its item, which may be in another profile. Asked for
+  // also on start, since a click can be what launched the app.
+  const openItem = useRef<string | null>(null);
+  useEffect(() => {
+    const take = async () => {
+      const id = await api.takeOpenItem();
+      if (!id) return;
+      openItem.current = id;
+      setSelectedId(id);
+      setQuery("");
+      setShowSettings(false);
+    };
+    take();
+    const sub = listen("open-item", take);
+    return () => {
+      sub.then((f) => f());
+    };
+  }, []);
+
   // Another profile: nothing of the previous view carries over.
   const activeProfile = profiles?.active;
   useEffect(() => {
-    setSelectedId(null);
+    setSelectedId(openItem.current);
+    openItem.current = null;
     setQuery("");
     setConfirmClear(false);
   }, [activeProfile]);
@@ -210,9 +231,15 @@ export function Stack() {
 
       {permission && (
         <div className="banner">
-          {permission === "screen" ? t("permScreen") : permission === "no-input" ? t("permNoInput") : t("permMic")}
+          {permission === "screen"
+            ? t("permScreen")
+            : permission === "no-input"
+              ? t("permNoInput")
+              : permission === "notifications"
+                ? t("permNotifications")
+                : t("permMic")}
           {permission !== "no-input" && (
-            <button onClick={() => api.openPermissionSettings(permission === "screen" ? "screen" : "microphone")}>
+            <button onClick={() => api.openPermissionSettings(permission)}>
               {t("openSettings")}
             </button>
           )}
@@ -319,6 +346,11 @@ function Row({
             <span key={tag.id} className="chip">{tag.name}</span>
           ))}
           <span>{kindLabel(item.kind)} · {timeLabel(item.created_at)}</span>
+          {item.reminder?.next_at && (
+            <span className="row-reminder">
+              <BellIcon size={11} /> {reminderLabel(item.reminder)}
+            </span>
+          )}
         </div>
       </div>
       <button
@@ -360,6 +392,7 @@ function Detail({
   const [desc, setDesc] = useState(item.description);
   const [tagText, setTagText] = useState("");
   const [copied, setCopied] = useState(false);
+  const [editReminder, setEditReminder] = useState(false);
   // Fresh AI results arrive while the card is open; never overwrite a field being edited.
   const [editing, setEditing] = useState<"title" | "desc" | null>(null);
   useEffect(() => {
@@ -408,6 +441,15 @@ function Detail({
             aria-label={t("title")}
           />
           <button
+            className={"icon-btn" + (editReminder ? " on" : "")}
+            onClick={() => setEditReminder((v) => !v)}
+            title={t("remindMe")}
+            aria-label={t("remindMe")}
+            aria-expanded={editReminder}
+          >
+            <BellIcon />
+          </button>
+          <button
             className={"icon-btn" + (copied ? " done" : "")}
             onClick={() => {
               onCopy();
@@ -423,6 +465,11 @@ function Detail({
             <TrashIcon />
           </button>
         </div>
+        {editReminder ? (
+          <ReminderEditor item={item} onClose={() => setEditReminder(false)} />
+        ) : (
+          item.reminder && <ReminderLine reminder={item.reminder} onClick={() => setEditReminder(true)} />
+        )}
         {item.title_source === "user" && (
           <button className="link small" onClick={() => api.setField(item.id, "title", null)}>
             {t("resetAi")}

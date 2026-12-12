@@ -40,6 +40,12 @@ pub struct AppState {
     pub recorder: Recorder,
     pub data_dir: PathBuf,
     pub jobs: Arc<Notify>,
+    /// Wakes the reminder loop.
+    pub reminders: Arc<Notify>,
+    /// The reminder loop must hand everything to macOS again.
+    pub reschedule: Arc<AtomicBool>,
+    /// Item of a clicked notification, until the Stack window takes it.
+    pub open_item: std::sync::Mutex<Option<Id>>,
     pub tray: std::sync::Mutex<Option<TrayItems>>,
     /// One screenshot selection at a time.
     pub capturing: AtomicBool,
@@ -72,6 +78,9 @@ impl AppState {
             recorder: Recorder::default(),
             data_dir,
             jobs: Arc::new(Notify::new()),
+            reminders: Arc::new(Notify::new()),
+            reschedule: Arc::new(AtomicBool::new(false)),
+            open_item: Default::default(),
             tray: std::sync::Mutex::new(None),
             capturing: AtomicBool::new(false),
             commenting: Default::default(),

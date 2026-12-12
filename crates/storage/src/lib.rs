@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use putonstack_core::reminder::{Reminder, Repeat, RepeatUnit};
 use putonstack_core::{
     new_id, normalize_tag, now_ms, placeholder_title, resolve_field, AiOutput, CaptureKind, Id, ItemView, Job, JobStatus, Tag, TagError,
 };
@@ -20,6 +21,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_init", include_str!("../migrations/0001_init.sql")),
     ("0002_retry_backoff", include_str!("../migrations/0002_retry_backoff.sql")),
     ("0003_profiles", include_str!("../migrations/0003_profiles.sql")),
+    ("0004_reminders", include_str!("../migrations/0004_reminders.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -396,6 +398,50 @@ impl Storage {
             return Err(StorageError::NotFound);
         }
         Ok(())
+    }
+
+    /// Sets or replaces the item's reminder.
+    pub fn set_reminder(&self, item_id: &str, start: &str, repeat: Option<Repeat>) -> Result<()> {
+        let now = now_ms();
+        let reminder = Reminder::new(start, repeat, now).ok_or(StorageError::Code("reminder_invalid"))?;
+        if reminder.next_at.is_none() {
+            return Err(StorageError::Code("reminder_past"));
+        }
+        let conn = self.conn();
+        ensure_alive(&conn, item_id)?;
+        conn.execute(
+            "INSERT INTO reminders(item_id, start_local, repeat_every, repeat_unit, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT(item_id) DO UPDATE SET start_local=?2, repeat_every=?3, repeat_unit=?4,
+               updated_at=?5, revision=revision+1, deleted_at=NULL",
+            params![item_id, start, repeat.map(|r| r.every), repeat.map(|r| r.unit.as_str()), now],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_reminder(&self, item_id: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE reminders SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE item_id=?2 AND deleted_at IS NULL",
+            params![now_ms(), item_id],
+        )?;
+        Ok(())
+    }
+
+    /// Items of all profiles that have a reminder still to come.
+    pub fn items_to_remind(&self) -> Result<Vec<ItemView>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(&format!("{ITEM_SELECT} WHERE i.deleted_at IS NULL AND m.item_id IS NOT NULL"))?;
+        let rows = stmt.query_map([], raw_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .map(|raw| assemble(raw, vec![]))
+            .filter(|i| i.reminder.as_ref().is_some_and(|r| r.next_at.is_some()))
+            .collect())
+    }
+
+    /// Profile of an item that is not deleted.
+    pub fn profile_of(&self, item_id: &str) -> Result<Id> {
+        ensure_alive(&self.read(), item_id)
     }
 
     /// Soft delete. Files are kept (physical cleanup is out of PoC scope).
@@ -776,15 +822,24 @@ struct RawItem {
     transcript: Option<String>,
     image_text: Option<String>,
     job: Option<LatestJob>,
+    reminder: Option<Reminder>,
 }
 
 /// Item + current AI result + latest job in one row. Callers append WHERE/ORDER.
 const ITEM_SELECT: &str = "SELECT i.id, i.kind, i.created_at, i.updated_at, i.archived_at, i.content_text, i.attachment_path,
         i.title_user, i.description_user, r.title, r.description, r.suggested_tags, r.transcript, r.image_text,
-        j.status, j.error
+        j.status, j.error, m.start_local, m.repeat_every, m.repeat_unit
  FROM items i
  LEFT JOIN processing_results r ON r.id=i.current_result_id
+ LEFT JOIN reminders m ON m.item_id=i.id AND m.deleted_at IS NULL
  LEFT JOIN processing_jobs j ON j.id=(SELECT id FROM processing_jobs WHERE item_id=i.id ORDER BY created_at DESC LIMIT 1)";
+
+fn reminder_from_row(r: &Row) -> rusqlite::Result<Option<Reminder>> {
+    let Some(start) = r.get::<_, Option<String>>(16)? else { return Ok(None) };
+    let unit = r.get::<_, Option<String>>(18)?.and_then(|u| RepeatUnit::parse(&u));
+    let repeat = r.get::<_, Option<u32>>(17)?.zip(unit).map(|(every, unit)| Repeat { every, unit });
+    Ok(Reminder::new(&start, repeat, now_ms()))
+}
 
 fn raw_from_row(r: &Row) -> rusqlite::Result<RawItem> {
     let job = r.get::<_, Option<String>>(14)?.map(|status| -> rusqlite::Result<LatestJob> {
@@ -806,6 +861,7 @@ fn raw_from_row(r: &Row) -> rusqlite::Result<RawItem> {
         transcript: r.get(12)?,
         image_text: r.get(13)?,
         job: job.transpose()?,
+        reminder: reminder_from_row(r)?,
     })
 }
 
@@ -881,6 +937,7 @@ fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
         suggested_tags,
         job_status,
         job_error,
+        reminder: raw.reminder,
     }
 }
 
@@ -1319,6 +1376,32 @@ mod tests {
         s.create_item(&work, CaptureKind::Audio, None, Some("/a.wav")).unwrap();
         assert_eq!(s.list_items(&home, &q("")).unwrap().len(), 1);
         s.create_profile("Work").unwrap(); // the name is free again
+    }
+
+    #[test]
+    fn reminder_set_replace_remove() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let id = s.create_item(&p, CaptureKind::Text, Some("a"), None).unwrap();
+        let daily = Some(Repeat { every: 1, unit: RepeatUnit::Day });
+        assert!(matches!(s.set_reminder(&id, "2020-01-01T09:00", None), Err(StorageError::Code("reminder_past"))));
+        assert!(matches!(s.set_reminder(&id, "soon", None), Err(StorageError::Code("reminder_invalid"))));
+        assert!(matches!(s.set_reminder("nope", "2099-01-01T09:00", None), Err(StorageError::NotFound)));
+
+        s.set_reminder(&id, "2099-01-01T09:00", None).unwrap();
+        s.set_reminder(&id, "2020-01-01T09:00", daily).unwrap();
+        let r = s.get_item(&id).unwrap().reminder.unwrap();
+        assert_eq!((r.start.as_str(), r.repeat), ("2020-01-01T09:00", daily));
+        assert!(r.next_at.unwrap() > now_ms());
+        assert_eq!(s.items_to_remind().unwrap().len(), 1);
+
+        s.remove_reminder(&id).unwrap();
+        assert!(s.get_item(&id).unwrap().reminder.is_none());
+        // Set again after removal, then the item goes away.
+        s.set_reminder(&id, "2099-01-01T09:00", None).unwrap();
+        assert_eq!(s.profile_of(&id).unwrap(), p);
+        s.delete_item(&id).unwrap();
+        assert!(s.items_to_remind().unwrap().is_empty());
     }
 
     #[test]

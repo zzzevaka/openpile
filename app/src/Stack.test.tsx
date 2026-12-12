@@ -38,6 +38,7 @@ const mk = (id: string, over: Partial<Item> = {}): Item => ({
   suggested_tags: [],
   job_status: "completed",
   job_error: null,
+  reminder: null,
   ...over,
 });
 
@@ -251,5 +252,73 @@ describe("Stack", () => {
     await act(async () => release([mk("old")]));
     expect(screen.queryByText("Заметка old")).toBeNull();
     expect(screen.getAllByText("Заметка z").length).toBeGreaterThan(0);
+  });
+});
+
+describe("reminders", () => {
+  const soon = new Date(2099, 0, 5, 9, 0).getTime();
+
+  it("sets a one-time, a preset and a custom repeat", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    const open = () => fireEvent.click(screen.getByLabelText("Напомнить"));
+    const save = async (n: number) => {
+      fireEvent.click(screen.getByText("Сохранить"));
+      await waitFor(() => expect(cmds("set_reminder")).toHaveLength(n));
+      await waitFor(() => expect(screen.queryByText("Сохранить")).toBeNull());
+    };
+    open();
+    fireEvent.change(screen.getByLabelText("Дата и время"), { target: { value: "2099-01-05T09:00" } });
+    await save(1);
+    open();
+    fireEvent.change(screen.getByLabelText("Повтор"), { target: { value: "week" } });
+    await save(2);
+    open();
+    fireEvent.change(screen.getByLabelText("Повтор"), { target: { value: "custom" } });
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "0" } });
+    fireEvent.click(screen.getByText("Сохранить"));
+    screen.getByText(/от 1 до 999/);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "3" } });
+    await save(3);
+    expect(cmds("set_reminder")[0]).toEqual({ id: "a", start: "2099-01-05T09:00", repeat: null });
+    expect((cmds("set_reminder")[1] as any).repeat).toEqual({ every: 1, unit: "week" });
+    expect((cmds("set_reminder")[2] as any).repeat).toEqual({ every: 3, unit: "day" });
+  });
+
+  it("shows, explains a refusal and removes", async () => {
+    items = [
+      mk("a", { reminder: { start: "2099-01-05T09:00", repeat: { every: 2, unit: "week" }, next_at: soon } }),
+      mk("b", { reminder: { start: "2020-01-05T09:00", repeat: null, next_at: null } }),
+    ];
+    render(<Stack />);
+    const line = (await screen.findAllByText(/раз в 2 нед\./)).find((e) => e.tagName === "BUTTON")!;
+    handlers.set_reminder = () => Promise.reject("reminder_past");
+    fireEvent.click(line);
+    fireEvent.click(screen.getByText("Сохранить"));
+    await screen.findByText("Это время уже прошло.");
+    fireEvent.click(screen.getByText("Убрать напоминание"));
+    await waitFor(() => expect(cmds("remove_reminder")).toEqual([{ id: "a" }]));
+    fireEvent.click(document.getElementById("row-b")!);
+    await screen.findByText(/^Напомнили/);
+  });
+
+  it("opens the item of a clicked notification, also from another profile", async () => {
+    let open: string | null = "b";
+    handlers.take_open_item = () => {
+      const id = open;
+      open = null;
+      return id;
+    };
+    const title = () => (screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value;
+    render(<Stack />);
+    await waitFor(() => expect(title()).toBe("Заметка b"));
+    items = [mk("x"), mk("y")];
+    profiles = { ...profiles, active: "p2" };
+    open = "y";
+    await act(async () => {
+      emit("profiles-changed");
+      emit("open-item");
+    });
+    await waitFor(() => expect(title()).toBe("Заметка y"));
   });
 });

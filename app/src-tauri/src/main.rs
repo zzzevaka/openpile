@@ -4,6 +4,7 @@ mod capture;
 mod commands;
 mod i18n;
 mod pipeline;
+mod reminders;
 mod state;
 mod tray;
 mod windows;
@@ -80,6 +81,7 @@ fn main() {
                 }
             }
             worker::spawn_worker(app.handle().clone());
+            reminders::spawn(app.handle());
             tray::refresh_tray(app.handle());
             tray::refresh_profiles(app.handle());
             windows::show_stack(app.handle());
@@ -103,6 +105,9 @@ fn main() {
             commands::quick_add,
             commands::set_field,
             commands::delete_item,
+            commands::set_reminder,
+            commands::remove_reminder,
+            commands::take_open_item,
             commands::clear_stack,
             commands::comment_target,
             commands::save_comment,

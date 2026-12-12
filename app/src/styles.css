@@ -174,3 +174,12 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 /* Labelled, unlike the other icons: a bare bin reads as "delete this item". */
 .clear-btn { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
 .clear-btn:hover:not(:disabled) { color: var(--err); }
+
+.icon-btn.on { background: #eeece7; color: var(--ink); }
+.row-reminder { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
+.reminder-line { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
+.reminder-line.past { color: var(--muted); }
+.reminder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.reminder label { display: inline-flex; align-items: center; gap: 6px; }
+.reminder input[type="number"] { width: 58px; }
+.reminder .err { flex-basis: 100%; margin: 0; }

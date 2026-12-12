@@ -28,6 +28,20 @@ export interface Item {
   suggested_tags: string[];
   job_status: JobStatus | null;
   job_error: string | null;
+  reminder: Reminder | null;
+}
+
+export type RepeatUnit = "hour" | "day" | "week" | "month";
+export interface Repeat {
+  every: number;
+  unit: RepeatUnit;
+}
+export interface Reminder {
+  /** Local time, "2026-12-13T09:00". */
+  start: string;
+  repeat: Repeat | null;
+  /** null: a one-time reminder that has passed. */
+  next_at: number | null;
 }
 
 export interface TagStat {
@@ -146,10 +160,13 @@ export const api = {
   deleteModel: (kind: ModelKind, file: string) => invoke<void>("delete_model", { kind, file }),
   hfFiles: (kind: ModelKind, repo: string) => invoke<RemoteFile[]>("hf_files", { kind, repo }),
   downloadModel: (kind: ModelKind, repo: string, file: string) => invoke<void>("download_model", { kind, repo, file }),
+  setReminder: (id: string, start: string, repeat: Repeat | null) => invoke<void>("set_reminder", { id, start, repeat }),
+  removeReminder: (id: string) => invoke<void>("remove_reminder", { id }),
+  takeOpenItem: () => invoke<string | null>("take_open_item"),
   downloadDefaultModels: () => invoke<void>("download_default_models"),
   cancelDownload: () => invoke<void>("cancel_download"),
   downloadState: () => invoke<DownloadState | null>("download_state"),
-  openPermissionSettings: (pane: "screen" | "microphone") =>
+  openPermissionSettings: (pane: string) =>
     invoke<void>("open_permission_settings", { pane }),
   revealDataDir: () => invoke<void>("reveal_data_dir"),
   showQuickAdd: () => invoke<void>("show_quick_add"),

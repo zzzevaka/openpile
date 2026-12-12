@@ -13,6 +13,8 @@ const PROFILE_PREFIX: &str = "profile:";
 /// After any item change: tell the UI and refresh the tray.
 pub fn notify_changed(app: &AppHandle, id: Option<&str>) {
     let _ = app.emit("items-changed", id);
+    // Titles, deletions and cleared stacks all change what is to be reminded of.
+    app.state::<AppState>().reminders.notify_one();
     refresh_tray(app);
 }
 

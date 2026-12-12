@@ -22,7 +22,7 @@ const item = (over: Partial<Item> = {}): Item => ({
   tags: [{ id: "t", name: "личное дело" }],
   suggested_tags: [],
   job_status: "completed",
-  job_error: null,
+  job_error: null, reminder: null,
   ...over,
 });
 

@@ -1,5 +1,7 @@
 //! Domain types and pure rules of putonstack. No Tauri, no SQLite, no HTTP.
 
+pub mod reminder;
+
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
@@ -208,6 +210,7 @@ pub struct ItemView {
     pub suggested_tags: Vec<String>,
     pub job_status: Option<JobStatus>,
     pub job_error: Option<String>,
+    pub reminder: Option<reminder::Reminder>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

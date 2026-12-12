@@ -2680,7 +2680,10 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags",
+ "block2",
  "objc2",
+ "objc2-core-location",
  "objc2-foundation",
 ]
 
@@ -3033,6 +3036,7 @@ name = "putonstack-core"
 version = "0.1.0"
 dependencies = [
  "caseless",
+ "jiff 1.1.1",
  "serde",
  "thiserror 2.0.21",
  "unicode-normalization",
@@ -3043,8 +3047,12 @@ dependencies = [
 name = "putonstack-macos"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "cpal",
  "hound",
+ "objc2",
+ "objc2-foundation",
+ "objc2-user-notifications",
  "rtrb",
  "thiserror 2.0.21",
  "tracing",

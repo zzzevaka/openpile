@@ -1,5 +1,7 @@
 //! macOS integration: screen capture permission + area screenshot, microphone recording.
 
+pub mod notifications;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -40,6 +42,10 @@ pub fn screen_capture_allowed() -> bool {
 /// Shows the system prompt (first time only). The app must restart to get access.
 pub fn request_screen_capture() -> bool {
     unsafe { CGRequestScreenCaptureAccess() }
+}
+
+pub fn open_notification_settings() {
+    let _ = Command::new("/usr/bin/open").arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension").spawn();
 }
 
 pub fn open_privacy_settings(pane: &str) {

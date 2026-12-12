@@ -2,14 +2,15 @@
 
 use putonstack_ai::models::{default_file, default_repo, DownloadState, InstalledModel, RemoteFile};
 use putonstack_ai::{RuntimeStatus, ServerKind};
-use putonstack_core::{CaptureKind, ItemView};
+use putonstack_core::reminder::Repeat;
+use putonstack_core::{CaptureKind, Id, ItemView};
 use putonstack_storage::{ListQuery, Profile, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::state::{model_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
-use crate::{capture, pipeline, windows};
+use crate::{capture, pipeline, reminders, windows};
 
 pub type CmdResult<T> = Result<T, String>;
 
@@ -49,6 +50,27 @@ pub fn delete_item(app: AppHandle, state: tauri::State<AppState>, id: String) ->
     state.storage.delete_item(&id).map_err(err)?;
     notify_changed(&app, Some(&id));
     Ok(())
+}
+
+/// `start`: local time, "2026-12-13T09:00".
+#[tauri::command]
+pub fn set_reminder(app: AppHandle, state: tauri::State<AppState>, id: String, start: String, repeat: Option<Repeat>) -> CmdResult<()> {
+    state.storage.set_reminder(&id, &start, repeat).map_err(err)?;
+    reminders::changed(&app, &id, true);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn remove_reminder(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
+    state.storage.remove_reminder(&id).map_err(err)?;
+    reminders::changed(&app, &id, false);
+    Ok(())
+}
+
+/// Item of a notification the user clicked, once.
+#[tauri::command]
+pub fn take_open_item(state: tauri::State<AppState>) -> Option<Id> {
+    state.open_item.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// Deletes every item of a profile; the UI asks for confirmation first. The id comes
@@ -326,6 +348,9 @@ pub fn download_state(state: tauri::State<AppState>) -> Option<DownloadState> {
 
 #[tauri::command]
 pub fn open_permission_settings(pane: String) {
+    if pane == "notifications" {
+        return putonstack_macos::open_notification_settings();
+    }
     let pane = if pane == "microphone" { "Privacy_Microphone" } else { "Privacy_ScreenCapture" };
     putonstack_macos::open_privacy_settings(pane);
 }
