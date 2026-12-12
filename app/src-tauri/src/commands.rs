@@ -4,10 +4,10 @@ use putonstack_ai::RuntimeStatus;
 use putonstack_core::{CaptureKind, ItemView};
 use putonstack_storage::{ListQuery, TagStat, UserField};
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use crate::state::{idle_minutes, AppState, IDLE_KEY, MAX_IDLE_MIN};
-use crate::tray::notify_changed;
+use crate::tray::{notify_changed, refresh_tray};
 use crate::{capture, windows};
 
 pub type CmdResult<T> = Result<T, String>;
@@ -22,13 +22,12 @@ pub fn list_items(state: tauri::State<AppState>, query: ListQuery) -> CmdResult<
 }
 
 #[tauri::command]
-pub fn quick_add(app: AppHandle, state: tauri::State<AppState>, text: String, tags: Vec<String>) -> CmdResult<String> {
+pub fn quick_add(app: AppHandle, state: tauri::State<AppState>, text: String) -> CmdResult<String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("пустая заметка".into());
+        return Err("empty_note".into());
     }
-    // Item, job and tags in one transaction: a bad tag leaves nothing behind.
-    let id = state.storage.create_item_tagged(CaptureKind::Text, Some(text), None, &tags).map_err(err)?;
+    let id = state.storage.create_item(CaptureKind::Text, Some(text), None).map_err(err)?;
     state.jobs.notify_one();
     windows::hide_quick_add(&app);
     notify_changed(&app, Some(&id));
@@ -100,6 +99,30 @@ pub struct RecordingState {
 pub fn recording_state(state: tauri::State<AppState>) -> Option<RecordingState> {
     let secs = state.recorder.elapsed_secs()?;
     Some(RecordingState { secs, level: state.recorder.level().unwrap_or(0.0) })
+}
+
+#[derive(Serialize)]
+pub struct Language {
+    /// "system" or a language code.
+    setting: String,
+    resolved: crate::i18n::Lang,
+    system: crate::i18n::Lang,
+}
+
+#[tauri::command]
+pub fn get_language(state: tauri::State<AppState>) -> Language {
+    let setting = crate::i18n::setting(&state.storage);
+    Language { resolved: state.lang(), setting, system: crate::i18n::Lang::system() }
+}
+
+#[tauri::command]
+pub fn set_language(app: AppHandle, state: tauri::State<AppState>, setting: String) -> CmdResult<()> {
+    let setting = if crate::i18n::Lang::parse(&setting).is_some() { setting } else { "system".into() };
+    state.storage.set_setting(crate::i18n::LANG_KEY, &setting).map_err(err)?;
+    state.set_lang(crate::i18n::resolve(&setting));
+    refresh_tray(&app);
+    let _ = app.emit("language-changed", ());
+    Ok(())
 }
 
 #[derive(Serialize)]

@@ -154,18 +154,6 @@ impl Storage {
         content_text: Option<&str>,
         attachment_path: Option<&str>,
     ) -> Result<Id> {
-        self.create_item_tagged(kind, content_text, attachment_path, &[])
-    }
-
-    /// Like `create_item`, plus manual tags in the same transaction:
-    /// an invalid tag rejects the whole capture instead of leaving a half-saved item.
-    pub fn create_item_tagged(
-        &self,
-        kind: CaptureKind,
-        content_text: Option<&str>,
-        attachment_path: Option<&str>,
-        tags: &[String],
-    ) -> Result<Id> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let id = new_id();
@@ -179,13 +167,6 @@ impl Storage {
             "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
             params![new_id(), id, now],
         )?;
-        for name in tags.iter().filter(|t| !t.trim().is_empty()) {
-            let tag = get_or_create_tag(&tx, name)?;
-            tx.execute(
-                "INSERT OR IGNORE INTO item_tags(item_id, tag_id, created_at) VALUES (?1, ?2, ?3)",
-                params![id, tag.id, now],
-            )?;
-        }
         reindex(&tx, &id)?;
         tx.commit()?;
         Ok(id)
@@ -356,7 +337,6 @@ impl Storage {
     pub fn frequent_tag_names(&self, limit: usize) -> Result<Vec<String>> {
         Ok(self.list_tags()?.into_iter().filter(|t| t.count > 0).take(limit).map(|t| t.name).collect())
     }
-
 
     pub fn pending_count(&self) -> Result<i64> {
         Ok(self.read().query_row(
@@ -535,25 +515,6 @@ fn get_or_create_tag(conn: &Connection, name: &str) -> Result<Tag> {
     }
 }
 
-fn created_label(ms: i64) -> String {
-    use chrono::{Local, TimeZone};
-    const MONTHS: [&str; 12] =
-        ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
-    match Local.timestamp_millis_opt(ms).single() {
-        Some(dt) => {
-            use chrono::{Datelike, Timelike};
-            format!(
-                "{} {} {:02}:{:02}",
-                dt.day(),
-                MONTHS[dt.month0() as usize],
-                dt.hour(),
-                dt.minute()
-            )
-        }
-        None => String::new(),
-    }
-}
-
 struct LatestJob {
     status: String,
     error: Option<String>,
@@ -650,9 +611,8 @@ fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
         .filter(|t| normalize_tag(t).map(|n| !assigned.contains(&n)).unwrap_or(false))
         .collect();
 
-    let label = created_label(raw.created_at);
     let (title, title_source) = resolve_field(raw.title_user.as_deref(), raw.ai_title.as_deref(), || {
-        placeholder_title(raw.kind, raw.content_text.as_deref(), &label)
+        placeholder_title(raw.kind, raw.content_text.as_deref())
     });
     let (description, description_source) = resolve_field(
         raw.description_user.as_deref(),
@@ -844,7 +804,7 @@ mod tests {
         let item = s.get_item(&id).unwrap();
         assert_eq!(item.job_status, Some(JobStatus::Failed));
         assert_eq!(item.job_error.as_deref(), Some("bad output"));
-        assert!(item.title.starts_with("Скриншот, "));
+        assert_eq!(item.title_source, FieldSource::Placeholder);
         assert!(s.claim_next_job().unwrap().is_none());
     }
 
@@ -924,24 +884,6 @@ mod tests {
         assert_eq!(s.list_items(&q("яб")).unwrap().len(), 1);
         assert_eq!(s.list_items(&q("ЯБ")).unwrap().len(), 1);
         assert_eq!(s.list_items(&q("яблок")).unwrap().len(), 1, "trigram path folds case too");
-    }
-
-    #[test]
-    fn capture_with_invalid_tag_is_rolled_back() {
-        let (_d, s) = store();
-        let bad = vec!["ok".to_string(), "x".repeat(41)];
-        assert!(matches!(
-            s.create_item_tagged(CaptureKind::Text, Some("note"), None, &bad),
-            Err(StorageError::Tag(TagError::TooLong))
-        ));
-        assert!(s.list_items(&ListQuery::default()).unwrap().is_empty());
-        assert_eq!(s.pending_count().unwrap(), 0);
-        let id = s
-            .create_item_tagged(CaptureKind::Text, Some("note"), None, &["Дом".into(), " ".into()])
-            .unwrap();
-        let item = s.get_item(&id).unwrap();
-        assert_eq!(item.tags.len(), 1);
-        assert_eq!(s.list_items(&q("дом")).unwrap().len(), 1, "tags indexed on create");
     }
 
     #[test]

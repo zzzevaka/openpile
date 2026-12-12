@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, fileUrl, Item, Status, TagStat, thumbUrl } from "./api";
-import { fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { api, fileUrl, Item, Language, Status, TagStat, thumbUrl } from "./api";
+import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { errorText, LANG_NAMES, LANGS, t, useT } from "./i18n";
 
 /** One stack of captures, newest first: list on the left, card on the right. */
 export function Stack() {
+  // Re-renders the whole tree on a language change; children just call t().
+  useT();
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [tags, setTags] = useState<TagStat[]>([]);
@@ -46,9 +49,9 @@ export function Stack() {
       listen<string>("permission-needed", (e) => setPermission(e.payload)),
       listen("open-settings", () => setShowSettings(true)),
     ];
-    const t = setInterval(loadStatus, showSettings ? 1500 : 5000);
+    const timer = setInterval(loadStatus, showSettings ? 1500 : 5000);
     return () => {
-      clearInterval(t);
+      clearInterval(timer);
       subs.forEach((p) => p.then((f) => f()));
     };
   }, [load, loadStatus, showSettings]);
@@ -134,22 +137,22 @@ export function Stack() {
       <header className="top">
         <h1>Stack</h1>
         <div className="capture">
-          <button className="icon-btn" onClick={() => api.showQuickAdd()} title="Текст · Ctrl+Option+T" aria-label="Текст">
+          <button className="icon-btn" onClick={() => api.showQuickAdd()} title={t("textHint")} aria-label={t("text")}>
             <TextIcon />
           </button>
           <button
             className="icon-btn"
             onClick={() => api.captureScreenshot()}
-            title="Скриншот · Ctrl+Option+S"
-            aria-label="Скриншот"
+            title={t("screenshotHint")}
+            aria-label={t("screenshot")}
           >
             <CameraIcon />
           </button>
           <button
             className={"icon-btn" + (status?.recording_secs != null ? " rec" : "")}
             onClick={() => api.toggleRecording()}
-            title={status?.recording_secs != null ? "Остановить запись · Ctrl+Option+R" : "Запись голоса · Ctrl+Option+R"}
-            aria-label="Запись"
+            title={status?.recording_secs != null ? t("stopHint") : t("recordHint")}
+            aria-label={t("record")}
           >
             <MicIcon />
           </button>
@@ -159,7 +162,7 @@ export function Stack() {
           <input
             ref={searchRef}
             type="search"
-            placeholder="Поиск"
+            placeholder={t("search")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -169,18 +172,14 @@ export function Stack() {
 
       {permission && (
         <div className="banner">
-          {permission === "screen"
-            ? "Нет доступа к записи экрана: без него снимок содержит только обои. Включите putonstack в System Settings → Privacy & Security → Screen & System Audio Recording, затем перезапустите приложение."
-            : permission === "no-input"
-              ? "Не найден микрофон: подключите устройство ввода или выберите его в System Settings → Sound → Input."
-              : "Нет доступа к микрофону. Включите putonstack в System Settings → Privacy & Security → Microphone."}
+          {permission === "screen" ? t("permScreen") : permission === "no-input" ? t("permNoInput") : t("permMic")}
           {permission !== "no-input" && (
             <button onClick={() => api.openPermissionSettings(permission === "screen" ? "screen" : "microphone")}>
-              Открыть настройки
+              {t("openSettings")}
             </button>
           )}
-          {permission === "screen" && <button onClick={() => api.restartApp()}>Перезапустить</button>}
-          <button className="ghost" onClick={() => setPermission(null)} aria-label="Закрыть">
+          {permission === "screen" && <button onClick={() => api.restartApp()}>{t("restart")}</button>}
+          <button className="ghost" onClick={() => setPermission(null)} aria-label={t("close")}>
             ×
           </button>
         </div>
@@ -188,10 +187,10 @@ export function Stack() {
 
       <div className="cols">
 
-        <div className="list" role="listbox" aria-label="Записи">
+        <div className="list" role="listbox" aria-label={t("items")}>
           {visible.length === 0 && (
             <div className="empty">
-              {query ? "Ничего не найдено" : "Пусто. Ctrl+Option+T — заметка, Ctrl+Option+S — скриншот, Ctrl+Option+R — голос."}
+              {query ? t("nothingFound") : t("emptyStack")}
             </div>
           )}
           {visible.map((it) => (
@@ -208,7 +207,7 @@ export function Stack() {
           ))}
         </div>
 
-        <section className="detail" aria-label="Карточка записи">
+        <section className="detail" aria-label={t("card")}>
           {showSettings && status ? (
             <SettingsPanel status={status} onClose={() => setShowSettings(false)} />
           ) : selected ? (
@@ -221,7 +220,7 @@ export function Stack() {
               onCopy={copyMd}
             />
           ) : (
-            <div className="empty">Выберите запись</div>
+            <div className="empty">{t("selectItem")}</div>
           )}
         </section>
       </div>
@@ -252,28 +251,28 @@ function Row({
     >
       <Thumb item={item} />
       <div className="row-body">
-        <div className={"row-title" + (item.title_source === "placeholder" ? " muted" : "")}>{item.title}</div>
+        <div className={"row-title" + (item.title_source === "placeholder" ? " muted" : "")}>{displayTitle(item)}</div>
         {processing ? (
           <div className="row-status working">
             <span className="dot amber" />
-            {item.job_status === "pending" ? "В очереди…" : item.kind === "audio" ? "Расшифровка…" : "Обработка…"}
+            {item.job_status === "pending" ? t("queued") : item.kind === "audio" ? t("transcribing") : t("processing")}
           </div>
         ) : item.job_status === "failed" ? (
-          <div className="row-status failed">Не удалось обработать: {item.job_error}</div>
+          <div className="row-status failed">{t("failed", { error: errorText(item.job_error) })}</div>
         ) : (
           item.description && <div className="row-desc">{item.description}</div>
         )}
         <div className="row-meta">
-          {item.tags.map((t) => (
-            <span key={t.id} className="chip">{t.name}</span>
+          {item.tags.map((tag) => (
+            <span key={tag.id} className="chip">{tag.name}</span>
           ))}
           <span>· {kindLabel(item.kind)} · {timeLabel(item.created_at)}</span>
         </div>
       </div>
       <button
         className="row-del"
-        title="Удалить"
-        aria-label="Удалить запись"
+        title={t("delete")}
+        aria-label={t("deleteItem")}
         onClick={(e) => {
           e.stopPropagation();
           onDelete();
@@ -332,15 +331,16 @@ function Detail({
     await api.addTag(item.id, name);
     setTagText("");
   };
-  const existingNames = new Set(allTags.map((t) => t.name.toLowerCase()));
+  const existingNames = new Set(allTags.map((tag) => tag.name.toLowerCase()));
   const processing = item.job_status === "pending" || item.job_status === "running";
+  const noSpeech = item.kind === "audio" && item.job_status === "completed" && !item.transcript;
 
   return (
     <div className="detail-inner">
       <div className="d-actions">
         <span className="muted small">
-          {kindLabel(item.kind)} · {new Date(item.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-          {item.updated_at - item.created_at > 2000 && ` · изменено ${timeLabel(item.updated_at)}`}
+          {kindLabel(item.kind)} · {dateTimeLabel(item.created_at)}
+          {item.updated_at - item.created_at > 2000 && ` · ${t("edited", { time: timeLabel(item.updated_at) })}`}
         </span>
         <div className="grow" />
         <button
@@ -350,12 +350,12 @@ function Detail({
             setCopied(true);
             setTimeout(() => setCopied(false), 1200);
           }}
-          title={copied ? "Скопировано" : "Копировать как Markdown · ⌘C"}
-          aria-label="Копировать как Markdown"
+          title={copied ? t("copied") : t("copyMdHint")}
+          aria-label={t("copyMd")}
         >
           {copied ? <CheckIcon /> : <CopyIcon />}
         </button>
-        <button className="icon-btn danger-icon" onClick={onDelete} title="Удалить · ⌘⌫" aria-label="Удалить">
+        <button className="icon-btn danger-icon" onClick={onDelete} title={t("deleteHint")} aria-label={t("delete")}>
           <TrashIcon />
         </button>
       </div>
@@ -379,39 +379,40 @@ function Detail({
               (e.target as HTMLTextAreaElement).blur();
             }
           }}
-          aria-label="Заголовок"
+          placeholder={displayTitle(item)}
+          aria-label={t("title")}
         />
         <textarea
           className="d-desc"
           rows={3}
           value={desc}
-          placeholder={processing ? "AI готовит описание…" : "Описание"}
+          placeholder={processing ? t("descWaiting") : noSpeech ? t("noSpeech") : t("description")}
           onChange={(e) => setDesc(e.target.value)}
           onFocus={() => setEditing("desc")}
           onBlur={saveDesc}
-          aria-label="Описание"
+          aria-label={t("description")}
         />
         {item.description_source === "user" && (
           <button className="link" onClick={() => api.setField(item.id, "description", null)}>
-            Вернуть описание AI
+            {t("resetDesc")}
           </button>
         )}
       </div>
 
       <div className="d-tags">
-        <div className="label">Теги</div>
+        <div className="label">{t("tags")}</div>
         <div className="tag-row">
-          {item.tags.map((t) => (
-            <span key={t.id} className="tag">
-              {t.name}
-              <button aria-label={`Снять тег ${t.name}`} onClick={() => api.removeTag(item.id, t.id)}>×</button>
+          {item.tags.map((tag) => (
+            <span key={tag.id} className="tag">
+              {tag.name}
+              <button aria-label={t("removeTag", { name: tag.name })} onClick={() => api.removeTag(item.id, tag.id)}>×</button>
             </span>
           ))}
           <input
             ref={tagInputRef}
             className="tag-input"
             list="all-tags"
-            placeholder="+ тег (T)"
+            placeholder={t("addTag")}
             value={tagText}
             onChange={(e) => setTagText(e.target.value)}
             onKeyDown={(e) => {
@@ -424,20 +425,20 @@ function Detail({
             }}
           />
           <datalist id="all-tags">
-            {allTags.map((t) => (
-              <option key={t.id} value={t.name} />
+            {allTags.map((tag) => (
+              <option key={tag.id} value={tag.name} />
             ))}
           </datalist>
         </div>
         {item.suggested_tags.length > 0 && (
           <div className="tag-row small muted">
-            Предложено AI:
+            {t("suggested")}
             {item.suggested_tags.map((s) => {
               const isNew = !existingNames.has(s.toLowerCase());
               return (
                 <button key={s} className={"suggest" + (isNew ? " new" : "")} onClick={() => addTag(s)}>
                   + {s}
-                  {isNew && " (новый)"}
+                  {isNew && t("newTag")}
                 </button>
               );
             })}
@@ -449,13 +450,13 @@ function Detail({
 
       {item.transcript && (
         <details open className="d-more">
-          <summary>Расшифровка</summary>
+          <summary>{t("transcript")}</summary>
           <p className="pre">{item.transcript}</p>
         </details>
       )}
       {item.image_text && (
         <details className="d-more">
-          <summary>Текст со скриншота</summary>
+          <summary>{t("screenText")}</summary>
           <p className="pre">{item.image_text}</p>
         </details>
       )}
@@ -469,19 +470,19 @@ function SourceBadge({ source, processing, onReset }: { source: Item["title_sour
     return (
       <div className="badge-row">
         <span className="badge ai">AI</span>
-        <span className="muted small">Можно исправить, AI правку больше не перезапишет</span>
+        <span className="muted small">{t("aiEditable")}</span>
       </div>
     );
   if (source === "user")
     return (
       <div className="badge-row">
-        <span className="badge user">изменено вами</span>
-        <button className="link small" onClick={onReset}>Вернуть вариант AI</button>
+        <span className="badge user">{t("editedByYou")}</span>
+        <button className="link small" onClick={onReset}>{t("resetAi")}</button>
       </div>
     );
   return (
     <div className="badge-row">
-      <span className="badge">{processing ? "ждёт AI" : "без AI"}</span>
+      <span className="badge">{processing ? t("waitingAi") : t("noAi")}</span>
     </div>
   );
 }
@@ -490,7 +491,7 @@ function Original({ item }: { item: Item }) {
   if (item.kind === "screenshot" && item.attachment_path)
     return (
       <figure className="orig">
-        <img src={fileUrl(item.attachment_path)} alt="Скриншот" />
+        <img src={fileUrl(item.attachment_path)} alt={t("screenshot")} />
       </figure>
     );
   if (item.kind === "audio" && item.attachment_path)
@@ -513,18 +514,19 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
   return (
     <div className="detail-inner">
       <div className="d-actions">
-        <h2 className="h2">Настройки</h2>
+        <h2 className="h2">{t("settings")}</h2>
         <div className="grow" />
-        <button onClick={onClose}>Закрыть</button>
+        <button onClick={onClose}>{t("close")}</button>
       </div>
-      <h3 className="h3">Модели</h3>
+      <LanguagePicker />
+      <h3 className="h3">{t("models")}</h3>
       <table className="models">
         <thead>
           <tr>
-            <th>Процесс</th>
-            <th>Модель</th>
-            <th>Состояние</th>
-            <th>Простой</th>
+            <th>{t("process")}</th>
+            <th>{t("model")}</th>
+            <th>{t("state")}</th>
+            <th>{t("idle")}</th>
           </tr>
         </thead>
         <tbody>
@@ -532,15 +534,15 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
             <tr key={r.name}>
               <td>
                 <code>{r.name}</code>
-                {!r.binary && <div className="err small">бинарник не найден</div>}
+                {!r.binary && <div className="err small">{t("noBinary")}</div>}
               </td>
               <td>
                 {r.model}
-                {!r.model_present && <div className="err small">файл модели не найден</div>}
+                {!r.model_present && <div className="err small">{t("noModelFile")}</div>}
               </td>
               <td>
                 <span className={"dot " + (r.state === "running" ? "green" : r.state === "starting" ? "amber" : "gray")} />{" "}
-                {r.state === "running" ? `работает · pid ${r.pid ?? "…"}` : r.state === "starting" ? "загружается…" : "выгружена"}
+                {r.state === "running" ? t("running", { pid: r.pid ?? "…" }) : r.state === "starting" ? t("loading") : t("unloaded")}
                 {r.last_error && <div className="err small">{r.last_error}</div>}
               </td>
               <td>{r.idle_secs != null ? fmtSecs(r.idle_secs) : "—"}</td>
@@ -550,7 +552,7 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
       </table>
       <div className="settings-row">
         <label>
-          Выгружать модели после простоя, мин:{" "}
+          {t("idleUnload")}{" "}
           <input
             type="number"
             min={1}
@@ -560,32 +562,63 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
             onBlur={() => api.setIdleMinutes(idle)}
           />
         </label>
-        <button onClick={() => api.stopRuntimes()}>Выгрузить сейчас</button>
+        <button onClick={() => api.stopRuntimes()}>{t("unloadNow")}</button>
       </div>
       <div className="settings-row">
         <span>
-          Запись экрана:{" "}
-          {status.screen_permission ? <b className="ok">разрешена</b> : <b className="err">нет доступа</b>}
+          {t("screenRec")}{" "}
+          {status.screen_permission ? <b className="ok">{t("allowed")}</b> : <b className="err">{t("denied")}</b>}
         </span>
-        {!status.screen_permission && <button onClick={() => api.openPermissionSettings("screen")}>Открыть настройки</button>}
+        {!status.screen_permission && <button onClick={() => api.openPermissionSettings("screen")}>{t("openSettings")}</button>}
       </div>
       <div className="settings-row">
-        <span className="muted small">Данные: {status.data_dir}</span>
-        <button onClick={() => api.revealDataDir()}>Показать в Finder</button>
+        <span className="muted small">{t("data", { dir: status.data_dir })}</span>
+        <button onClick={() => api.revealDataDir()}>{t("showInFinder")}</button>
       </div>
-      <h3 className="h3">Клавиши</h3>
+      <h3 className="h3">{t("keys")}</h3>
       <dl className="hotkeys">
-        <dt>Ctrl+Option+Space</dt><dd>открыть Stack</dd>
-        <dt>Ctrl+Option+T</dt><dd>заметка</dd>
-        <dt>Ctrl+Option+S</dt><dd>скриншот</dd>
-        <dt>Ctrl+Option+R</dt><dd>запись голоса</dd>
-        <dt>↑ ↓ или J K</dt><dd>выбор записи</dd>
-        <dt>T</dt><dd>теги</dd>
-        <dt>⌘C</dt><dd>копировать как Markdown</dd>
-        <dt>⌘⌫</dt><dd>удалить</dd>
-        <dt>⌘F</dt><dd>поиск</dd>
-        <dt>⌘,</dt><dd>настройки</dd>
+        <dt>Ctrl+Option+Space</dt><dd>{t("kOpen")}</dd>
+        <dt>Ctrl+Option+T</dt><dd>{t("kNote")}</dd>
+        <dt>Ctrl+Option+S</dt><dd>{t("kShot")}</dd>
+        <dt>Ctrl+Option+R</dt><dd>{t("kVoice")}</dd>
+        <dt>{t("kSelectKeys")}</dt><dd>{t("kSelect")}</dd>
+        <dt>T</dt><dd>{t("kTags")}</dd>
+        <dt>⌘C</dt><dd>{t("kCopy")}</dd>
+        <dt>⌘⌫</dt><dd>{t("kDelete")}</dd>
+        <dt>⌘F</dt><dd>{t("kSearch")}</dd>
+        <dt>⌘,</dt><dd>{t("kSettings")}</dd>
       </dl>
+    </div>
+  );
+}
+
+/** "System" or a fixed language; the backend tells every window about the change. */
+function LanguagePicker() {
+  const [lang, setLanguage] = useState<Language | null>(null);
+  useEffect(() => {
+    api.getLanguage().then((l) => l && setLanguage(l));
+  }, []);
+  if (!lang) return null;
+  return (
+    <div className="settings-row">
+      <label>
+        {t("language")}{" "}
+        <select
+          value={lang.setting}
+          onChange={(e) => {
+            const setting = e.target.value;
+            setLanguage({ ...lang, setting });
+            api.setLanguage(setting);
+          }}
+        >
+          <option value="system">{t("systemLang", { name: LANG_NAMES[lang.system] })}</option>
+          {LANGS.map((l) => (
+            <option key={l} value={l}>
+              {LANG_NAMES[l]}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }

@@ -57,10 +57,11 @@ pub enum JobOutcome {
 }
 
 /// Runs one claimed job through the model and records the outcome.
-pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job) -> JobOutcome {
+/// `fallback_lang`: language for the card when the capture has no clear language.
+pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str) -> JobOutcome {
     let tags = storage.frequent_tag_names(PROMPT_TAGS).unwrap_or_default();
     let started = Instant::now();
-    let res = tokio::time::timeout(putonstack_ai::JOB_TIMEOUT, ai.process(job, &tags)).await;
+    let res = tokio::time::timeout(putonstack_ai::JOB_TIMEOUT, ai.process(job, &tags, fallback_lang)).await;
     // attempts was incremented on claim.
     let can_retry = job.attempts + 1 < MAX_ATTEMPTS;
     match res {
@@ -97,7 +98,8 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job) -> JobOutcome {
         }
         Err(_) => {
             tracing::warn!("job {} timed out", job.id);
-            let msg = format!("модель не ответила за {} с", putonstack_ai::JOB_TIMEOUT.as_secs());
+            // Code, translated by the UI.
+            let msg = format!("timeout:{}", putonstack_ai::JOB_TIMEOUT.as_secs());
             let _ = storage.fail_job(&job.id, &msg, can_retry.then(|| retry_delay(job)));
             if can_retry {
                 JobOutcome::Retry
@@ -143,7 +145,7 @@ mod tests {
         let ai = fake_ai(d.path(), true);
         let id = storage.create_item(CaptureKind::Text, Some("молоко"), None).unwrap();
         let job = storage.claim_next_job().unwrap().unwrap();
-        assert_eq!(run_job(&storage, &ai, &job).await, JobOutcome::Completed);
+        assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Completed);
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.title, "Купить молоко");
         assert_eq!(item.title_source, FieldSource::Ai);
@@ -163,7 +165,7 @@ mod tests {
         let item = storage.get_item(&id).unwrap();
         assert!(item.attachment_path.unwrap().ends_with("attachments/audio/a.wav"));
         let job = storage.claim_next_job().unwrap().unwrap();
-        assert_eq!(run_job(&storage, &ai, &job).await, JobOutcome::Completed);
+        assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Completed);
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.transcript.as_deref(), Some("Купить молоко по дороге домой."));
         assert_eq!(storage.list_items(&putonstack_storage::ListQuery {
@@ -193,7 +195,7 @@ mod tests {
         let ai = fake_ai(d.path(), false);
         let id = storage.create_item(CaptureKind::Text, Some("x"), None).unwrap();
         let job = storage.claim_next_job().unwrap().unwrap();
-        assert_eq!(run_job(&storage, &ai, &job).await, JobOutcome::Failed);
+        assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Failed);
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.job_status, Some(JobStatus::Failed));
         assert!(item.job_error.unwrap().contains("model file missing"));
@@ -204,7 +206,7 @@ mod tests {
         let mut outcomes = vec![];
         // Claim "in the future" so the retry delays do not slow the test.
         while let Some(job) = storage.claim_next_job_at(i64::MAX).unwrap() {
-            outcomes.push(run_job(&storage, &ai, &job).await);
+            outcomes.push(run_job(&storage, &ai, &job, "English").await);
         }
         assert_eq!(outcomes, vec![JobOutcome::Retry, JobOutcome::Retry, JobOutcome::Failed]);
         assert_eq!(storage.get_item(&id).unwrap().job_status, Some(JobStatus::Failed));

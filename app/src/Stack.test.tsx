@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Item, Status } from "./api";
 import { calls, emit, handlers, resetMock } from "./tauriMock";
+import { setLang } from "./i18n";
 import { Stack } from "./Stack";
 
 // jsdom has no layout.
@@ -106,6 +107,20 @@ describe("Stack", () => {
     expect(cmds("list_items")[0]).toEqual({ query: {} });
     fireEvent.change(screen.getByPlaceholderText(/Поиск/), { target: { value: "банк" } });
     await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: { query: "банк" } }));
+  });
+
+  it("switches language: picker saves it, the tree re-renders", async () => {
+    handlers.get_language = () => ({ setting: "system", resolved: "ru", system: "ru" });
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    const select = (await screen.findByLabelText(/Язык/)) as HTMLSelectElement;
+    expect(select.value).toBe("system");
+    fireEvent.change(select, { target: { value: "es" } });
+    await waitFor(() => expect(cmds("set_language")).toEqual([{ setting: "es" }]));
+    act(() => setLang("es"));
+    expect(screen.getByRole("heading", { name: "Ajustes" })).toBeTruthy();
+    expect(screen.getByPlaceholderText("Buscar")).toBeTruthy();
   });
 
   it("trash button on a row deletes that item without opening it", async () => {

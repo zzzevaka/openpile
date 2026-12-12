@@ -1,5 +1,6 @@
 // Test double for the Tauri IPC: commands answer from a handler map, events are fired by hand.
 import { vi } from "vitest";
+import { setLang } from "./i18n";
 
 export const calls: { cmd: string; args: unknown }[] = [];
 export const handlers: Record<string, (args: any) => unknown> = {};
@@ -10,6 +11,7 @@ export function emit(event: string, payload: unknown = null) {
 }
 
 export function resetMock() {
+  setLang("ru");
   calls.length = 0;
   for (const k of Object.keys(handlers)) delete handlers[k];
   for (const k of Object.keys(listeners)) delete listeners[k];

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
+import { errorText, useT } from "./i18n";
 
 /** 480×200 floating window. Enter saves, Shift+Enter new line, Esc closes. */
 export function QuickAdd() {
+  const t = useT();
   const [text, setText] = useState("");
-  const [tags, setTags] = useState("");
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   // Enter held or pressed twice must not create the note twice.
@@ -26,15 +27,10 @@ export function QuickAdd() {
     if (!text.trim() || saving.current) return;
     saving.current = true;
     try {
-      const tagList = tags
-        .split(/[,\s]+/)
-        .map((t) => t.replace(/^#/, "").trim())
-        .filter(Boolean);
-      await api.quickAdd(text, tagList);
+      await api.quickAdd(text);
       setText("");
-      setTags("");
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     } finally {
       saving.current = false;
     }
@@ -55,18 +51,12 @@ export function QuickAdd() {
       <textarea
         ref={ref}
         className="qa-text"
-        placeholder="Что запомнить?"
+        placeholder={t("qaPlaceholder")}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
       <div className="qa-bottom">
-        <input
-          className="qa-tags"
-          placeholder="#теги через пробел"
-          value={tags}
-          onChange={(e) => setTags(e.target.value)}
-        />
-        {error ? <span className="qa-err">{error}</span> : <span className="qa-hint">↵ сохранить · ⇧↵ строка · esc</span>}
+        {error ? <span className="qa-err">{error}</span> : <span className="qa-hint">{t("qaHint")}</span>}
       </div>
     </div>
   );

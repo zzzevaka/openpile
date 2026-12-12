@@ -6,6 +6,6 @@ Return JSON only, following the schema:
 - "tags": 1–4 short topic tags, lowercase unless a proper noun. Prefer tags from the existing tag list when they fit; add new ones only when none fit.
 {{IMAGE_TEXT_RULE}}
 
-Write title, description and tags in the language of the captured content (Russian content → Russian). If the language is unclear, use Russian.
+Write title, description and tags in the language of the captured content (Russian content → Russian). If the language is unclear (e.g. a screenshot with little text), use {{FALLBACK_LANG}}.
 
 Existing tags: {{TAGS}}

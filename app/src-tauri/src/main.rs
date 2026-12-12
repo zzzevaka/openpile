@@ -2,6 +2,7 @@
 
 mod capture;
 mod commands;
+mod i18n;
 mod pipeline;
 mod state;
 mod tray;
@@ -114,6 +115,8 @@ fn main() {
             commands::open_permission_settings,
             commands::reveal_data_dir,
             commands::show_quick_add,
+            commands::get_language,
+            commands::set_language,
             commands::hide_quick_add,
             commands::restart_app
         ])

@@ -11,17 +11,15 @@ afterEach(cleanup);
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("QuickAdd", () => {
-  it("saves on Enter with parsed tags and clears the form", async () => {
+  it("saves on Enter and clears the form; there is no tag field", async () => {
     render(<QuickAdd />);
     const text = screen.getByPlaceholderText("Что запомнить?") as HTMLTextAreaElement;
-    const tags = screen.getByPlaceholderText("#теги через пробел") as HTMLInputElement;
+    expect(document.querySelectorAll("input")).toHaveLength(0);
     fireEvent.change(text, { target: { value: "купить молоко" } });
-    fireEvent.change(tags, { target: { value: "#дом, работа  #" } });
     fireEvent.keyDown(text, { key: "Enter" });
     await flush();
-    expect(calls).toContainEqual({ cmd: "quick_add", args: { text: "купить молоко", tags: ["дом", "работа"] } });
+    expect(calls).toContainEqual({ cmd: "quick_add", args: { text: "купить молоко" } });
     expect(text.value).toBe("");
-    expect(tags.value).toBe("");
   });
 
   it("Shift+Enter does not save, empty text does not save", async () => {

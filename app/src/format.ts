@@ -1,20 +1,31 @@
 import type { Item, Kind } from "./api";
+import { getLang, LOCALES, t } from "./i18n";
 
-const KIND_LABEL: Record<Kind, string> = { text: "Текст", screenshot: "Скриншот", audio: "Аудио" };
-export const kindLabel = (k: Kind) => KIND_LABEL[k];
+export const kindLabel = (k: Kind) => t(k);
+
+const locale = () => LOCALES[getLang()];
 
 export function timeLabel(ms: number, now: Date = new Date()): string {
   const d = new Date(ms);
-  const hm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const hm = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === now.toDateString()) return hm;
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `вчера ${hm}`;
-  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) + ` ${hm}`;
+  if (d.toDateString() === y.toDateString()) return t("yesterday", { time: hm });
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "short" }) + ` ${hm}`;
+}
+
+export function dateTimeLabel(ms: number): string {
+  return new Date(ms).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Title to show: the item's own, or "Screenshot, 12 Dec 14:05" while it has none. */
+export function displayTitle(it: Item): string {
+  return it.title || `${kindLabel(it.kind)}, ${dateTimeLabel(it.created_at)}`;
 }
 
 export function toMarkdown(it: Item): string {
-  const lines = [`## ${it.title}`, ""];
+  const lines = [`## ${displayTitle(it)}`, ""];
   if (it.description) lines.push(it.description, "");
   if (it.tags.length) lines.push(it.tags.map((t) => `#${t.name.replace(/\s+/g, "-")}`).join(" "), "");
   if (it.content_text) lines.push(it.content_text, "");

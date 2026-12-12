@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>putonstack записывает голосовые заметки</string>
+  <string>Put On Stack records voice notes</string>
   <key>LSUIElement</key>
   <true/>
 </dict>

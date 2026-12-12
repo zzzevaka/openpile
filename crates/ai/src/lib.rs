@@ -439,7 +439,7 @@ impl Ai {
     }
 
     /// Runs one job end to end. Returns model output + transcript (audio only).
-    pub async fn process(&self, job: &Job, known_tags: &[String]) -> Result<(AiOutput, Option<String>)> {
+    pub async fn process(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<(AiOutput, Option<String>)> {
         let attachment = || {
             job.attachment_path
                 .as_deref()
@@ -449,38 +449,38 @@ impl Ai {
         match job.kind {
             CaptureKind::Text => {
                 let text = job.content_text.as_deref().unwrap_or_default();
-                Ok((self.card_from_text(text, known_tags, "a text note").await?, None))
+                Ok((self.card_from_text(text, known_tags, "a text note", fallback_lang).await?, None))
             }
             CaptureKind::Audio => {
                 let transcript = self.transcribe(attachment()?).await?;
                 if transcript.is_empty() {
                     let out = AiOutput {
-                        description: "(тишина — речь не распознана)".into(),
+                        // Empty transcript: the UI says "no speech" in its own language.
                         ..Default::default()
                     };
                     return Ok((out, Some(transcript)));
                 }
-                let out = self.card_from_text(&transcript, known_tags, "a voice memo transcript").await?;
+                let out = self.card_from_text(&transcript, known_tags, "a voice memo transcript", fallback_lang).await?;
                 Ok((out, Some(transcript)))
             }
-            CaptureKind::Screenshot => Ok((self.card_from_image(attachment()?, known_tags).await?, None)),
+            CaptureKind::Screenshot => Ok((self.card_from_image(attachment()?, known_tags, fallback_lang).await?, None)),
         }
     }
 
-    pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str) -> Result<AiOutput> {
+    pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str, fallback_lang: &str) -> Result<AiOutput> {
         let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
         let messages = json!([
-            {"role": "system", "content": system_prompt(known_tags, false)},
+            {"role": "system", "content": system_prompt(known_tags, false, fallback_lang)},
             {"role": "user", "content": format!("Here is {what}:\n\n{text}")}
         ]);
         self.chat(messages, false).await
     }
 
-    pub async fn card_from_image(&self, png: &Path, known_tags: &[String]) -> Result<AiOutput> {
+    pub async fn card_from_image(&self, png: &Path, known_tags: &[String], fallback_lang: &str) -> Result<AiOutput> {
         let bytes = self.downscaled_png(png).await?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         let messages = json!([
-            {"role": "system", "content": system_prompt(known_tags, true)},
+            {"role": "system", "content": system_prompt(known_tags, true, fallback_lang)},
             {"role": "user", "content": [
                 {"type": "text", "text": "Here is a screenshot the user captured:"},
                 {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}}
@@ -557,14 +557,14 @@ impl Ai {
     }
 }
 
-fn system_prompt(known_tags: &[String], image: bool) -> String {
+fn system_prompt(known_tags: &[String], image: bool, fallback_lang: &str) -> String {
     let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
     let rule = if image {
         "- \"image_text\": the important readable text in the screenshot (headings, key lines), up to ~500 characters, for search."
     } else {
         ""
     };
-    PROMPT.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule)
+    PROMPT.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule).replace("{{FALLBACK_LANG}}", fallback_lang)
 }
 
 fn card_schema(image: bool) -> Value {
@@ -611,11 +611,12 @@ mod tests {
 
     #[test]
     fn prompt_lists_tags_and_image_rule() {
-        let p = system_prompt(&["work".into(), "дом".into()], true);
+        let p = system_prompt(&["work".into(), "дом".into()], true, "Spanish");
         assert!(p.contains("Existing tags: work, дом"));
         assert!(p.contains("\"image_text\""));
         assert!(!p.contains("{{"));
-        let p = system_prompt(&[], false);
+        assert!(p.contains("use Spanish"));
+        let p = system_prompt(&[], false, "English");
         assert!(p.contains("(none yet)"));
         assert!(!p.contains("image_text"));
     }

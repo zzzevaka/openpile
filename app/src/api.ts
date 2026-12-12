@@ -1,4 +1,5 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import type { Lang } from "./i18n";
 
 export type Kind = "text" | "screenshot" | "audio";
 export type Source = "user" | "ai" | "placeholder";
@@ -60,13 +61,20 @@ export interface RecordingState {
   level: number;
 }
 
+export interface Language {
+  /** "system" or a language code. */
+  setting: string;
+  resolved: Lang;
+  system: Lang;
+}
+
 export interface ListQuery {
   query?: string;
 }
 
 export const api = {
   listItems: (query: ListQuery) => invoke<Item[]>("list_items", { query }),
-  quickAdd: (text: string, tags: string[]) => invoke<string>("quick_add", { text, tags }),
+  quickAdd: (text: string) => invoke<string>("quick_add", { text }),
   setField: (id: string, field: "title" | "description", value: string | null) =>
     invoke<void>("set_field", { id, field, value }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
@@ -86,6 +94,8 @@ export const api = {
   revealDataDir: () => invoke<void>("reveal_data_dir"),
   showQuickAdd: () => invoke<void>("show_quick_add"),
   hideQuickAdd: () => invoke<void>("hide_quick_add"),
+  getLanguage: () => invoke<Language>("get_language"),
+  setLanguage: (setting: string) => invoke<void>("set_language", { setting }),
   restartApp: () => invoke<void>("restart_app"),
 };
 

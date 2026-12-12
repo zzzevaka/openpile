@@ -1,4 +1,4 @@
-# putonstack — PoC
+# Put On Stack — PoC
 
 Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, process locally
 (llama-server + whisper-server on Metal), triage in one Stack.
@@ -20,7 +20,7 @@ ggml-large-v3-turbo-q5_0.bin (ggerganov/whisper.cpp).
 ```bash
 cd app && npm install
 PATH="/usr/bin:$PATH" npx tauri build --debug --bundles app   # /usr/bin first: a pip `xattr` breaks bundling
-open ../target/debug/bundle/macos/putonstack.app
+open "../target/debug/bundle/macos/Put On Stack.app"
 ```
 Signed with the Apple Development identity in `tauri.conf.json`, so permissions survive rebuilds.
 
@@ -39,4 +39,4 @@ Ctrl+Option+Space Stack · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctr
 ## PoC deviations from the design doc
 - llama/whisper binaries come from Homebrew, not vendored sidecars.
 - rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
-- Models downloaded manually (no in-app download UI yet); no clipboard paste / drag & drop; no Settings window (Models panel in Stack).
+- Models downloaded manually (no in-app download UI yet); no clipboard paste / drag & drop; no Settings window (a settings view in Stack).

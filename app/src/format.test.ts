@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "./api";
-import { fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { setLang } from "./i18n";
+
+setLang("ru");
 
 const item = (over: Partial<Item> = {}): Item => ({
   id: "1",
@@ -68,4 +71,9 @@ describe("toMarkdown", () => {
 
 describe("kindLabel", () => {
   it("is Russian", () => expect(kindLabel("screenshot")).toBe("Скриншот"));
+  it("labels an untitled item with its kind and time", () => {
+    const at = new Date(2026, 11, 12, 14, 5).getTime();
+    expect(displayTitle(item({ kind: "screenshot", title: "", created_at: at }))).toMatch(/^Скриншот, 12 дек.*14:05$/);
+    expect(displayTitle(item())).toBe("Позвонить в банк");
+  });
 });

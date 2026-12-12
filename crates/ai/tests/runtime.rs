@@ -48,7 +48,7 @@ const PNG: &[u8] = &[
 async fn text_job_starts_runtime_and_returns_card() {
     let (_d, ai) = setup(true);
     assert_eq!(ai.llama.status().await.state, RuntimeState::Stopped);
-    let (out, transcript) = ai.process(&job(CaptureKind::Text, Some("молоко"), None), &[]).await.unwrap();
+    let (out, transcript) = ai.process(&job(CaptureKind::Text, Some("молоко"), None), &[], "English").await.unwrap();
     assert_eq!(out.title, "Купить молоко");
     assert_eq!(out.tags, vec!["Покупки".to_string(), "дом".to_string()], "deduped by normalized name");
     assert!(transcript.is_none());
@@ -65,7 +65,7 @@ async fn screenshot_job_sends_image_and_reads_image_text() {
     let (d, ai) = setup(true);
     let png = d.path().join("s.png");
     std::fs::write(&png, PNG).unwrap();
-    let (out, _) = ai.process(&job(CaptureKind::Screenshot, None, Some(&png)), &[]).await.unwrap();
+    let (out, _) = ai.process(&job(CaptureKind::Screenshot, None, Some(&png)), &[], "English").await.unwrap();
     assert_eq!(out.title, "Скриншот дашборда");
     assert_eq!(out.image_text, "checkout 5xx");
     ai.shutdown().await;
@@ -76,13 +76,13 @@ async fn audio_job_transcribes_then_summarizes() {
     let (d, ai) = setup(true);
     let wav = d.path().join("a.wav");
     std::fs::write(&wav, b"RIFF....WAVE").unwrap();
-    let (out, transcript) = ai.process(&job(CaptureKind::Audio, None, Some(&wav)), &[]).await.unwrap();
+    let (out, transcript) = ai.process(&job(CaptureKind::Audio, None, Some(&wav)), &[], "English").await.unwrap();
     assert_eq!(transcript.as_deref(), Some("Купить молоко по дороге домой."));
     assert_eq!(out.title, "Купить молоко");
 
     let silent = d.path().join("s.wav");
     std::fs::write(&silent, b"SILENCE").unwrap();
-    let (out, transcript) = ai.process(&job(CaptureKind::Audio, None, Some(&silent)), &[]).await.unwrap();
+    let (out, transcript) = ai.process(&job(CaptureKind::Audio, None, Some(&silent)), &[], "English").await.unwrap();
     assert_eq!(transcript.as_deref(), Some(""));
     assert!(out.title.is_empty(), "no AI title: card keeps its placeholder");
     ai.shutdown().await;
@@ -91,7 +91,7 @@ async fn audio_job_transcribes_then_summarizes() {
 #[tokio::test]
 async fn bad_output_is_not_retryable() {
     let (_d, ai) = setup(true);
-    let err = ai.process(&job(CaptureKind::Text, Some("BADJSON"), None), &[]).await.unwrap_err();
+    let err = ai.process(&job(CaptureKind::Text, Some("BADJSON"), None), &[], "English").await.unwrap_err();
     assert!(matches!(err, AiError::BadOutput(_)));
     assert!(!err.retryable());
     ai.shutdown().await;
@@ -100,9 +100,9 @@ async fn bad_output_is_not_retryable() {
 #[tokio::test]
 async fn crashed_runtime_is_restarted_on_next_request() {
     let (_d, ai) = setup(true);
-    let err = ai.process(&job(CaptureKind::Text, Some("CRASH"), None), &[]).await.unwrap_err();
+    let err = ai.process(&job(CaptureKind::Text, Some("CRASH"), None), &[], "English").await.unwrap_err();
     assert!(err.retryable(), "a dead process is worth a retry: {err}");
-    let (out, _) = ai.process(&job(CaptureKind::Text, Some("ok"), None), &[]).await.unwrap();
+    let (out, _) = ai.process(&job(CaptureKind::Text, Some("ok"), None), &[], "English").await.unwrap();
     assert_eq!(out.title, "Купить молоко");
     ai.shutdown().await;
 }
@@ -110,7 +110,7 @@ async fn crashed_runtime_is_restarted_on_next_request() {
 #[tokio::test]
 async fn missing_model_or_binary_fails_fast() {
     let (_d, ai) = setup(false);
-    let err = ai.process(&job(CaptureKind::Text, Some("x"), None), &[]).await.unwrap_err();
+    let err = ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap_err();
     assert!(matches!(err, AiError::ModelMissing(_)));
     let st = ai.llama.status().await;
     assert!(!st.model_present);
@@ -122,14 +122,14 @@ async fn missing_model_or_binary_fails_fast() {
         BinarySource::Fixed(dir.path().join("nope")),
         BinarySource::Fixed(dir.path().join("nope")),
     );
-    let err = ai.process(&job(CaptureKind::Text, Some("x"), None), &[]).await.unwrap_err();
+    let err = ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap_err();
     assert!(matches!(err, AiError::BinaryMissing(_)));
 }
 
 #[tokio::test]
 async fn idle_runtime_is_unloaded_and_stale_pid_killed() {
     let (d, ai) = setup(true);
-    ai.process(&job(CaptureKind::Text, Some("x"), None), &[]).await.unwrap();
+    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
     ai.reap_idle(Duration::from_secs(3600)).await;
     assert_eq!(ai.llama.status().await.state, RuntimeState::Running, "not idle yet");
     ai.reap_idle(Duration::ZERO).await;
@@ -137,7 +137,7 @@ async fn idle_runtime_is_unloaded_and_stale_pid_killed() {
     assert!(!d.path().join("logs/llama-server.pid").exists());
 
     // A runtime left behind by a crashed app is killed on the next start.
-    ai.process(&job(CaptureKind::Text, Some("x"), None), &[]).await.unwrap();
+    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
     let pid = ai.llama.status().await.pid.unwrap();
     std::mem::forget(ai); // simulate a crash: no shutdown, no drop
     let _ai2 = Ai::with_binaries(d.path(), BinarySource::Fixed(fake_bin()), BinarySource::Fixed(fake_bin()));

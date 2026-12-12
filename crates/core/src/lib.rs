@@ -168,19 +168,15 @@ pub fn resolve_field(
     (placeholder(), FieldSource::Placeholder)
 }
 
-/// Placeholder title before AI finishes.
-pub fn placeholder_title(kind: CaptureKind, text: Option<&str>, created_label: &str) -> String {
+/// Placeholder title before AI finishes: the start of a text note, or empty.
+/// The UI shows its own localized label (kind and time) for an empty one.
+pub fn placeholder_title(kind: CaptureKind, text: Option<&str>) -> String {
     match kind {
         CaptureKind::Text => {
             let t = text.unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
-            if t.is_empty() {
-                "Заметка".into()
-            } else {
-                truncate_chars(&t, 60)
-            }
+            truncate_chars(&t, 60)
         }
-        CaptureKind::Screenshot => format!("Скриншот, {created_label}"),
-        CaptureKind::Audio => format!("Аудио, {created_label}"),
+        CaptureKind::Screenshot | CaptureKind::Audio => String::new(),
     }
 }
 
@@ -267,11 +263,11 @@ mod tests {
 
     #[test]
     fn placeholder_titles() {
-        assert_eq!(placeholder_title(CaptureKind::Text, Some("  a\n b "), "x"), "a b");
-        assert_eq!(placeholder_title(CaptureKind::Text, Some("   "), "x"), "Заметка");
-        assert_eq!(placeholder_title(CaptureKind::Text, Some(&"я".repeat(100)), "x").chars().count(), 60);
-        assert_eq!(placeholder_title(CaptureKind::Screenshot, None, "12 дек 14:05"), "Скриншот, 12 дек 14:05");
-        assert_eq!(placeholder_title(CaptureKind::Audio, None, "1 янв 00:00"), "Аудио, 1 янв 00:00");
+        assert_eq!(placeholder_title(CaptureKind::Text, Some("  a\n b ")), "a b");
+        assert_eq!(placeholder_title(CaptureKind::Text, Some("   ")), "");
+        assert_eq!(placeholder_title(CaptureKind::Text, Some(&"я".repeat(100))).chars().count(), 60);
+        assert_eq!(placeholder_title(CaptureKind::Screenshot, None), "");
+        assert_eq!(placeholder_title(CaptureKind::Audio, None), "");
     }
 
     #[test]

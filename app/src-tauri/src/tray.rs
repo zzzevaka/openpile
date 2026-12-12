@@ -5,7 +5,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::state::{AppState, TrayItems};
-use crate::{capture, windows};
+use crate::{capture, i18n, windows};
 
 /// After any item change: tell the UI and refresh the tray.
 pub fn notify_changed(app: &AppHandle, id: Option<&str>) {
@@ -21,17 +21,19 @@ pub fn refresh_tray(app: &AppHandle) {
     let state = app.state::<AppState>();
     let pending = state.storage.pending_count().unwrap_or(0);
     let recording = state.recorder.elapsed_secs();
-    let items = state
-        .tray
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(|t| (t.queue.clone(), t.record.clone()));
+    let text = i18n::tray_text(state.lang());
+    let items = state.tray.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Some((queue, record)) = items {
-            let _ = queue.set_text(format!("В очереди: {pending}"));
-            let _ = record.set_text(if recording.is_some() { "Stop Recording" } else { "Record Audio" });
+        // All labels every time: cheap, and a language switch needs no extra path.
+        if let Some(t) = items {
+            let _ = t.show.set_text(text.show);
+            let _ = t.add.set_text(text.add);
+            let _ = t.shot.set_text(text.shot);
+            let _ = t.record.set_text(if recording.is_some() { text.stop } else { text.record });
+            let _ = t.queue.set_text(text.queue.replace("{n}", &pending.to_string()));
+            let _ = t.settings.set_text(text.settings);
+            let _ = t.quit.set_text(text.quit);
         }
         if let Some(tray) = handle.tray_by_id("main") {
             let title = match recording {
@@ -46,17 +48,18 @@ pub fn refresh_tray(app: &AppHandle) {
 }
 
 pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
-    let stack = MenuItem::with_id(app, "stack", "Show Stack", true, Some("Ctrl+Alt+Space"))?;
-    let add = MenuItem::with_id(app, "add", "Add Text", true, Some("Ctrl+Alt+T"))?;
-    let shot = MenuItem::with_id(app, "shot", "Capture Screenshot", true, Some("Ctrl+Alt+S"))?;
-    let record = MenuItem::with_id(app, "record", "Record Audio", true, Some("Ctrl+Alt+R"))?;
-    let queue = MenuItem::with_id(app, "queue", "В очереди: 0", false, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("Cmd+,"))?;
-    let quit = MenuItem::with_id(app, "quit", "Quit putonstack", true, Some("Cmd+Q"))?;
+    let text = i18n::tray_text(app.state::<AppState>().lang());
+    let show = MenuItem::with_id(app, "stack", text.show, true, Some("Ctrl+Alt+Space"))?;
+    let add = MenuItem::with_id(app, "add", text.add, true, Some("Ctrl+Alt+T"))?;
+    let shot = MenuItem::with_id(app, "shot", text.shot, true, Some("Ctrl+Alt+S"))?;
+    let record = MenuItem::with_id(app, "record", text.record, true, Some("Ctrl+Alt+R"))?;
+    let queue = MenuItem::with_id(app, "queue", text.queue.replace("{n}", "0"), false, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", text.settings, true, Some("Cmd+,"))?;
+    let quit = MenuItem::with_id(app, "quit", text.quit, true, Some("Cmd+Q"))?;
     let menu = Menu::with_items(
         app,
         &[
-            &stack,
+            &show,
             &add,
             &shot,
             &record,
@@ -81,5 +84,5 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
             _ => {}
         })
         .build(app)?;
-    Ok(TrayItems { record, queue })
+    Ok(TrayItems { show, add, shot, record, queue, settings, quit })
 }

@@ -17,7 +17,7 @@ async fn main() {
     let job = Job { id: "x".into(), item_id: "x".into(), kind, attempts: 0, content_text: text, attachment_path: path };
     for i in 0..2 {
         let t = std::time::Instant::now();
-        let res = ai.process(&job, &["work".into(), "personal".into()]).await;
+        let res = ai.process(&job, &["work".into(), "personal".into()], "English").await;
         println!("run {i}: {:?}\n{res:#?}", t.elapsed());
     }
     ai.shutdown().await;

@@ -35,7 +35,7 @@ pub fn spawn_worker(app: AppHandle) {
                 }
             };
             notify_changed(&app, Some(&job.item_id));
-            pipeline::run_job(&storage, &ai, &job).await;
+            pipeline::run_job(&storage, &ai, &job, app.state::<AppState>().lang().english_name()).await;
             notify_changed(&app, Some(&job.item_id));
         }
     });

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "putonstack",
+  "productName": "Put On Stack",
   "version": "0.1.0",
   "identifier": "app.putonstack.dev",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "stack",
-        "title": "putonstack",
+        "title": "Put On Stack",
         "width": 1180,
         "height": 760,
         "minWidth": 860,
