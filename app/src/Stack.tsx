@@ -316,7 +316,7 @@ function Row({
           {item.tags.map((tag) => (
             <span key={tag.id} className="chip">{tag.name}</span>
           ))}
-          <span>· {kindLabel(item.kind)} · {timeLabel(item.created_at)}</span>
+          <span>{kindLabel(item.kind)} · {timeLabel(item.created_at)}</span>
         </div>
       </div>
       <button
