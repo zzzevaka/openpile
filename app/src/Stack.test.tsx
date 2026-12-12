@@ -87,6 +87,16 @@ describe("Stack", () => {
     await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: { query: "банк" } }));
   });
 
+  it("trash button on a row deletes that item without opening it", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    const btns = screen.getAllByLabelText("Удалить запись");
+    fireEvent.click(btns[btns.length - 1]);
+    await waitFor(() => expect(cmds("delete_item")).toHaveLength(1));
+    expect(cmds("delete_item")[0]).not.toEqual({ id: "a" });
+    expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка a");
+  });
+
   it("Russian layout: physical keys still drive shortcuts", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");

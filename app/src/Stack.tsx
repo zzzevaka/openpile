@@ -65,17 +65,19 @@ export function Stack() {
     document.getElementById(`row-${next.id}`)?.scrollIntoView({ block: "nearest" });
   };
 
-  const selectAfterRemoval = () => {
-    if (!selected) return;
-    const idx = visible.findIndex((i) => i.id === selected.id);
-    const next = visible[idx + 1] ?? visible[idx - 1];
-    setSelectedId(next?.id ?? null);
+  /** Deletes any item; if it was the open one, the selection moves to a neighbour. */
+  const removeItem = async (id: string) => {
+    if (selected?.id === id) {
+      const idx = visible.findIndex((i) => i.id === id);
+      const next = visible[idx + 1] ?? visible[idx - 1];
+      setSelectedId(next?.id ?? null);
+    }
+    setItems((list) => list.filter((i) => i.id !== id));
+    await api.deleteItem(id);
   };
 
   const remove = async () => {
-    if (!selected) return;
-    selectAfterRemoval();
-    await api.deleteItem(selected.id);
+    if (selected) await removeItem(selected.id);
   };
 
   const copyMd = async () => {
@@ -181,7 +183,13 @@ export function Stack() {
             </div>
           )}
           {visible.map((it) => (
-            <Row key={it.id} item={it} active={selected?.id === it.id} onClick={() => setSelectedId(it.id)} />
+            <Row
+              key={it.id}
+              item={it}
+              active={selected?.id === it.id}
+              onClick={() => setSelectedId(it.id)}
+              onDelete={() => removeItem(it.id)}
+            />
           ))}
         </div>
 
@@ -214,7 +222,17 @@ export function Stack() {
   );
 }
 
-function Row({ item, active, onClick }: { item: Item; active: boolean; onClick: () => void }) {
+function Row({
+  item,
+  active,
+  onClick,
+  onDelete,
+}: {
+  item: Item;
+  active: boolean;
+  onClick: () => void;
+  onDelete: () => void;
+}) {
   const processing = item.job_status === "pending" || item.job_status === "running";
   return (
     <div
@@ -244,6 +262,17 @@ function Row({ item, active, onClick }: { item: Item; active: boolean; onClick: 
           <span>· {kindLabel(item.kind)} · {timeLabel(item.created_at)}</span>
         </div>
       </div>
+      <button
+        className="row-del"
+        title="Удалить"
+        aria-label="Удалить запись"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete();
+        }}
+      >
+        <TrashIcon />
+      </button>
     </div>
   );
 }
@@ -585,6 +614,21 @@ function MicIcon() {
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <rect x="9" y="3" width="6" height="12" rx="3" />
       <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path
+        d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
