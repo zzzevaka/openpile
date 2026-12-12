@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, fileUrl, Item, Kind, kindLabel, Status, TagStat, thumbUrl, timeLabel, toMarkdown } from "./api";
+import { api, fileUrl, Item, Kind, Status, TagStat, thumbUrl } from "./api";
+import { fmtSecs, kindLabel, plural, timeLabel, toMarkdown } from "./format";
 
 type StatusFilter = "queue" | "failed" | null;
 
@@ -333,14 +334,23 @@ function Detail({
   const [desc, setDesc] = useState(item.description);
   const [tagText, setTagText] = useState("");
   const [copied, setCopied] = useState(false);
-  useEffect(() => setTitle(item.title), [item.title]);
-  useEffect(() => setDesc(item.description), [item.description]);
+  // Fresh AI results arrive while the card is open; never overwrite a field being edited.
+  const [editing, setEditing] = useState<"title" | "desc" | null>(null);
+  useEffect(() => {
+    if (editing !== "title") setTitle(item.title);
+  }, [item.title, editing]);
+  useEffect(() => {
+    if (editing !== "desc") setDesc(item.description);
+  }, [item.description, editing]);
 
   const saveTitle = () => {
-    if (title.trim() && title !== item.title) api.setField(item.id, "title", title.trim());
+    setEditing(null);
+    if (!title.trim()) setTitle(item.title);
+    else if (title.trim() !== item.title) api.setField(item.id, "title", title.trim());
   };
   const saveDesc = () => {
-    if (desc !== item.description) api.setField(item.id, "description", desc.trim());
+    setEditing(null);
+    if (desc.trim() !== item.description) api.setField(item.id, "description", desc.trim());
   };
   const addTag = async (name: string) => {
     if (!name.trim()) return;
@@ -384,6 +394,7 @@ function Detail({
           rows={1}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          onFocus={() => setEditing("title")}
           onBlur={saveTitle}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -399,6 +410,7 @@ function Detail({
           value={desc}
           placeholder={processing ? "AI готовит описание…" : "Описание"}
           onChange={(e) => setDesc(e.target.value)}
+          onFocus={() => setEditing("desc")}
           onBlur={saveDesc}
           aria-label="Описание"
         />
@@ -622,18 +634,6 @@ function RuntimeDots({ status }: { status: Status | null }) {
       ))}
     </span>
   );
-}
-
-function fmtSecs(s: number) {
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function plural(n: number, one: string, few: string, many: string) {
-  const m10 = n % 10,
-    m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
 }
 
 function SearchIcon() {

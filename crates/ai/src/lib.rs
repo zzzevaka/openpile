@@ -2,20 +2,28 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use putonstack_core::{AiOutput, CaptureKind, Job};
+use putonstack_core::{AiOutput, CaptureKind, Job, MAX_SUGGESTED_TAGS};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
 pub const PROMPT_VERSION: &str = "card.v1";
 const PROMPT: &str = include_str!("../prompts/card.v1.md");
-const JOB_TIMEOUT: Duration = Duration::from_secs(120);
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
+/// One HTTP request to a model.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// Cold start of a model process, until /health is ok.
+pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
+/// Upper bound for a whole job: startup + transcription + generation.
+pub const JOB_TIMEOUT: Duration = Duration::from_secs(180 + 2 * 120);
+/// Image long side sent to the VLM (limits visual tokens).
+const VLM_IMAGE_PX: u32 = 1600;
+const MAX_INPUT_CHARS: usize = 12_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AiError {
@@ -66,7 +74,6 @@ pub struct RuntimeStatus {
     pub model: String,
     pub state: RuntimeState,
     pub pid: Option<u32>,
-    pub port: Option<u16>,
     pub model_present: bool,
     pub binary: Option<String>,
     pub idle_secs: Option<u64>,
@@ -80,10 +87,18 @@ struct Running {
     last_used: Instant,
 }
 
-#[derive(Clone, Copy)]
-enum ServerKind {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ServerKind {
     Llama,
     Whisper,
+}
+
+/// Where a ManagedServer looks for its executable.
+#[derive(Clone, Debug)]
+pub enum BinarySource {
+    /// Next to the app executable, then Homebrew, then PATH.
+    Lookup,
+    Fixed(PathBuf),
 }
 
 /// One sidecar process: lazy start, health wait, idle unload, restart on crash.
@@ -91,15 +106,17 @@ pub struct ManagedServer {
     kind: ServerKind,
     name: &'static str,
     model_label: &'static str,
+    binary: BinarySource,
     models_dir: PathBuf,
     logs_dir: PathBuf,
     inner: Mutex<Option<Running>>,
-    starting: std::sync::atomic::AtomicBool,
+    starting: AtomicBool,
+    /// Requests in flight: the idle reaper never stops a busy process.
+    busy: AtomicUsize,
     last_error: std::sync::Mutex<Option<String>>,
 }
 
 pub fn find_binary(name: &str) -> Option<PathBuf> {
-    // Bundled sidecar next to the executable first, then Homebrew, then PATH.
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let p = dir.join(name);
@@ -124,8 +141,16 @@ fn free_port() -> Result<u16> {
     Ok(l.local_addr()?.port())
 }
 
+/// Marks a request in flight for the lifetime of the guard.
+struct BusyGuard<'a>(&'a AtomicUsize);
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 impl ManagedServer {
-    fn new(kind: ServerKind, models_dir: PathBuf, logs_dir: PathBuf) -> Self {
+    fn new(kind: ServerKind, binary: BinarySource, models_dir: PathBuf, logs_dir: PathBuf) -> Self {
         let (name, model_label) = match kind {
             ServerKind::Llama => ("llama-server", Catalog::VLM_NAME),
             ServerKind::Whisper => ("whisper-server", Catalog::WHISPER_NAME),
@@ -134,11 +159,20 @@ impl ManagedServer {
             kind,
             name,
             model_label,
+            binary,
             models_dir,
             logs_dir,
             inner: Mutex::new(None),
-            starting: Default::default(),
+            starting: AtomicBool::new(false),
+            busy: AtomicUsize::new(0),
             last_error: Default::default(),
+        }
+    }
+
+    fn binary_path(&self) -> Option<PathBuf> {
+        match &self.binary {
+            BinarySource::Lookup => find_binary(self.name),
+            BinarySource::Fixed(p) => p.is_file().then(|| p.clone()),
         }
     }
 
@@ -152,14 +186,42 @@ impl ManagedServer {
         }
     }
 
+    fn pid_file(&self) -> PathBuf {
+        self.logs_dir.join(format!("{}.pid", self.name))
+    }
+
     fn set_error(&self, e: Option<String>) {
         *self.last_error.lock().unwrap_or_else(|p| p.into_inner()) = e;
     }
 
-    /// Returns (port, api_key), starting the process if needed.
+    /// Kills a process left over from a previous app run (crash, kill -9),
+    /// so a stray model does not keep ~7 GB of memory.
+    fn kill_stale(&self) {
+        let Ok(pid) = std::fs::read_to_string(self.pid_file()) else { return };
+        let _ = std::fs::remove_file(self.pid_file());
+        let Ok(pid) = pid.trim().parse::<u32>() else { return };
+        // Only kill it if it still is our runtime (pids get reused).
+        let out = std::process::Command::new("/bin/ps").args(["-p", &pid.to_string(), "-o", "command="]).output();
+        if let Ok(out) = out {
+            let cmd = String::from_utf8_lossy(&out.stdout);
+            if cmd.contains(self.name) || self.binary_path().is_some_and(|b| cmd.contains(&*b.to_string_lossy())) {
+                tracing::warn!("killing stale {} (pid {pid})", self.name);
+                let _ = std::process::Command::new("/bin/kill").arg(pid.to_string()).status();
+            }
+        }
+    }
+
+    /// Returns (port, api_key, busy guard), starting the process if needed.
+    async fn acquire(&self) -> Result<(u16, String, BusyGuard<'_>)> {
+        self.busy.fetch_add(1, Ordering::SeqCst);
+        let guard = BusyGuard(&self.busy);
+        let (port, key) = self.ensure().await?;
+        Ok((port, key, guard))
+    }
+
     async fn ensure(&self) -> Result<(u16, String)> {
-        let mut guard = self.inner.lock().await;
-        if let Some(r) = guard.as_mut() {
+        let mut inner = self.inner.lock().await;
+        if let Some(r) = inner.as_mut() {
             match r.child.try_wait() {
                 Ok(None) => {
                     r.last_used = Instant::now();
@@ -167,18 +229,18 @@ impl ManagedServer {
                 }
                 _ => {
                     tracing::warn!("{} exited, restarting", self.name);
-                    *guard = None;
+                    *inner = None;
                 }
             }
         }
-        self.starting.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.starting.store(true, Ordering::SeqCst);
         let res = self.spawn().await;
-        self.starting.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.starting.store(false, Ordering::SeqCst);
         match res {
             Ok(r) => {
                 self.set_error(None);
                 let out = (r.port, r.api_key.clone());
-                *guard = Some(r);
+                *inner = Some(r);
                 Ok(out)
             }
             Err(e) => {
@@ -189,15 +251,13 @@ impl ManagedServer {
     }
 
     async fn spawn(&self) -> Result<Running> {
-        let bin = find_binary(self.name).ok_or_else(|| AiError::BinaryMissing(self.name.into()))?;
-        for f in self.model_files() {
-            if !f.is_file() {
-                return Err(AiError::ModelMissing(f.display().to_string()));
-            }
+        let bin = self.binary_path().ok_or_else(|| AiError::BinaryMissing(self.name.into()))?;
+        let files = self.model_files();
+        if let Some(missing) = files.iter().find(|f| !f.is_file()) {
+            return Err(AiError::ModelMissing(missing.display().to_string()));
         }
         let port = free_port()?;
         let api_key = uuid::Uuid::now_v7().simple().to_string();
-        let files = self.model_files();
         let mut cmd = Command::new(&bin);
         match self.kind {
             ServerKind::Llama => {
@@ -206,6 +266,7 @@ impl ManagedServer {
                 cmd.args(["--port", &port.to_string(), "--api-key", &api_key]);
             }
             ServerKind::Whisper => {
+                // whisper-server has no API key option; it listens on loopback only.
                 cmd.arg("--model").arg(&files[0]);
                 cmd.args(["--host", "127.0.0.1", "--port", &port.to_string(), "-l", "auto"]);
             }
@@ -220,6 +281,9 @@ impl ManagedServer {
         tracing::info!("starting {} on port {}", self.name, port);
         let started = Instant::now();
         let mut child = cmd.spawn().map_err(|e| AiError::Startup(e.to_string()))?;
+        if let Some(pid) = child.id() {
+            let _ = std::fs::write(self.pid_file(), pid.to_string());
+        }
 
         let client = reqwest::Client::new();
         let url = format!("http://127.0.0.1:{port}/health");
@@ -255,50 +319,49 @@ impl ManagedServer {
         if let Some(mut r) = self.inner.lock().await.take() {
             tracing::info!("stopping {}", self.name);
             let _ = r.child.kill().await;
+            let _ = std::fs::remove_file(self.pid_file());
         }
     }
 
-    async fn stop_if_idle(&self, idle: Duration) {
-        let mut guard = self.inner.lock().await;
-        if let Some(r) = guard.as_mut() {
-            if r.last_used.elapsed() >= idle {
-                tracing::info!("{} idle for {:?}, unloading", self.name, idle);
-                let _ = r.child.kill().await;
-                *guard = None;
-            }
+    /// Returns true when the process was stopped.
+    async fn stop_if_idle(&self, idle: Duration) -> bool {
+        if self.busy.load(Ordering::SeqCst) > 0 {
+            return false;
         }
+        let mut inner = self.inner.lock().await;
+        let Some(r) = inner.as_mut() else { return false };
+        if r.last_used.elapsed() < idle {
+            return false;
+        }
+        tracing::info!("{} idle for {:?}, unloading", self.name, idle);
+        let _ = r.child.kill().await;
+        *inner = None;
+        let _ = std::fs::remove_file(self.pid_file());
+        true
     }
 
     pub async fn status(&self) -> RuntimeStatus {
-        let starting = self.starting.load(std::sync::atomic::Ordering::SeqCst);
-        // try_lock: while a request holds the lock, report from flags.
-        let (state, pid, port, idle) = match self.inner.try_lock() {
+        // try_lock: while a start holds the lock, report from the flag.
+        let (state, pid, idle) = match self.inner.try_lock() {
             Ok(mut g) => match g.as_mut() {
-                Some(r) => {
-                    if matches!(r.child.try_wait(), Ok(None)) {
-                        (
-                            RuntimeState::Running,
-                            r.child.id(),
-                            Some(r.port),
-                            Some(r.last_used.elapsed().as_secs()),
-                        )
-                    } else {
-                        (RuntimeState::Stopped, None, None, None)
+                Some(r) => match r.child.try_wait() {
+                    Ok(None) => {
+                        (RuntimeState::Running, r.child.id(), Some(r.last_used.elapsed().as_secs()))
                     }
-                }
-                None => (RuntimeState::Stopped, None, None, None),
+                    _ => (RuntimeState::Stopped, None, None),
+                },
+                None => (RuntimeState::Stopped, None, None),
             },
-            Err(_) if starting => (RuntimeState::Starting, None, None, None),
-            Err(_) => (RuntimeState::Running, None, None, Some(0)),
+            Err(_) if self.starting.load(Ordering::SeqCst) => (RuntimeState::Starting, None, None),
+            Err(_) => (RuntimeState::Running, None, Some(0)),
         };
         RuntimeStatus {
             name: self.name.into(),
             model: self.model_label.into(),
             state,
             pid,
-            port,
             model_present: self.model_files().iter().all(|f| f.is_file()),
-            binary: find_binary(self.name).map(|p| p.display().to_string()),
+            binary: self.binary_path().map(|p| p.display().to_string()),
             idle_secs: idle,
             last_error: self.last_error.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         }
@@ -315,22 +378,25 @@ pub struct Ai {
 
 impl Ai {
     pub fn new(data_dir: &Path) -> Arc<Self> {
+        Self::with_binaries(data_dir, BinarySource::Lookup, BinarySource::Lookup)
+    }
+
+    pub fn with_binaries(data_dir: &Path, llama: BinarySource, whisper: BinarySource) -> Arc<Self> {
         let models = data_dir.join("models");
         let logs = data_dir.join("logs");
-        Arc::new(Self {
-            llama: ManagedServer::new(ServerKind::Llama, models.clone(), logs.clone()),
-            whisper: ManagedServer::new(ServerKind::Whisper, models, logs),
-            http: reqwest::Client::builder().timeout(JOB_TIMEOUT).build().expect("http client"),
+        let ai = Self {
+            llama: ManagedServer::new(ServerKind::Llama, llama, models.clone(), logs.clone()),
+            whisper: ManagedServer::new(ServerKind::Whisper, whisper, models, logs),
+            http: reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build().expect("http client"),
             tmp_dir: data_dir.join("staging"),
-        })
+        };
+        ai.llama.kill_stale();
+        ai.whisper.kill_stale();
+        Arc::new(ai)
     }
 
-    pub fn models_dir(&self) -> &Path {
-        &self.llama.models_dir
-    }
-
-    /// Background task: unload models after `idle` without use.
-    /// Returns the loop future; the caller spawns it on its runtime.
+    /// Unloads models after `idle()` without use. Returns the loop future;
+    /// the caller spawns it on its runtime.
     pub fn idle_reaper(
         self: &Arc<Self>,
         idle: impl Fn() -> Duration + Send + 'static,
@@ -339,11 +405,14 @@ impl Ai {
         async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(15)).await;
-                let d = idle();
-                me.llama.stop_if_idle(d).await;
-                me.whisper.stop_if_idle(d).await;
+                me.reap_idle(idle()).await;
             }
         }
+    }
+
+    pub async fn reap_idle(&self, idle: Duration) {
+        self.llama.stop_if_idle(idle).await;
+        self.whisper.stop_if_idle(idle).await;
     }
 
     pub async fn shutdown(&self) {
@@ -355,116 +424,53 @@ impl Ai {
         vec![self.llama.status().await, self.whisper.status().await]
     }
 
+    pub fn model_label(&self) -> &'static str {
+        Catalog::VLM_NAME
+    }
+
     /// Runs one job end to end. Returns model output + transcript (audio only).
     pub async fn process(&self, job: &Job, known_tags: &[String]) -> Result<(AiOutput, Option<String>)> {
+        let attachment = || {
+            job.attachment_path
+                .as_deref()
+                .map(Path::new)
+                .ok_or_else(|| AiError::BadOutput("job has no attachment".into()))
+        };
         match job.kind {
             CaptureKind::Text => {
-                let text = job.content_text.clone().unwrap_or_default();
-                Ok((self.card_from_text(&text, known_tags, "a text note").await?, None))
+                let text = job.content_text.as_deref().unwrap_or_default();
+                Ok((self.card_from_text(text, known_tags, "a text note").await?, None))
             }
             CaptureKind::Audio => {
-                let path = job.attachment_path.as_deref().ok_or_else(|| AiError::BadOutput("no audio file".into()))?;
-                let transcript = self.transcribe(Path::new(path)).await?;
-                if transcript.trim().is_empty() {
-                    return Ok((
-                        AiOutput { title: String::new(), description: "(тишина — речь не распознана)".into(), ..Default::default() },
-                        Some(transcript),
-                    ));
+                let transcript = self.transcribe(attachment()?).await?;
+                if transcript.is_empty() {
+                    let out = AiOutput {
+                        description: "(тишина — речь не распознана)".into(),
+                        ..Default::default()
+                    };
+                    return Ok((out, Some(transcript)));
                 }
                 let out = self.card_from_text(&transcript, known_tags, "a voice memo transcript").await?;
                 Ok((out, Some(transcript)))
             }
-            CaptureKind::Screenshot => {
-                let path = job.attachment_path.as_deref().ok_or_else(|| AiError::BadOutput("no image file".into()))?;
-                Ok((self.card_from_image(Path::new(path), known_tags).await?, None))
-            }
+            CaptureKind::Screenshot => Ok((self.card_from_image(attachment()?, known_tags).await?, None)),
         }
-    }
-
-    fn system_prompt(&self, known_tags: &[String], image: bool) -> String {
-        let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
-        let rule = if image {
-            "- \"image_text\": the important readable text in the screenshot (headings, key lines), up to ~500 characters, for search."
-        } else {
-            ""
-        };
-        PROMPT.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule)
-    }
-
-    fn schema(image: bool) -> serde_json::Value {
-        let mut props = json!({
-            "title": {"type": "string"},
-            "description": {"type": "string"},
-            "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 4}
-        });
-        let mut required = vec!["title", "description", "tags"];
-        if image {
-            props["image_text"] = json!({"type": "string"});
-            required.push("image_text");
-        }
-        json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
-    }
-
-    async fn chat(&self, messages: serde_json::Value, image: bool) -> Result<AiOutput> {
-        let (port, key) = self.llama.ensure().await?;
-        let body = json!({
-            "messages": messages,
-            "temperature": 0.2,
-            "max_tokens": 1024,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": "card", "schema": Self::schema(image)}
-            }
-        });
-        let resp = self
-            .http
-            .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
-            .bearer_auth(key)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| AiError::Runtime(e.to_string()))?;
-        self.llama.touch().await;
-        let status = resp.status();
-        let v: serde_json::Value = resp.json().await.map_err(|e| AiError::Runtime(e.to_string()))?;
-        if !status.is_success() {
-            return Err(AiError::Runtime(format!("llama-server {status}: {v}")));
-        }
-        let content = v["choices"][0]["message"]["content"]
-            .as_str()
-            .ok_or_else(|| AiError::BadOutput(v.to_string()))?;
-        let out: AiOutput = serde_json::from_str(content).map_err(|e| AiError::BadOutput(format!("{e}: {content}")))?;
-        Ok(out.normalized())
     }
 
     pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str) -> Result<AiOutput> {
-        let text: String = text.chars().take(12_000).collect();
+        let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
         let messages = json!([
-            {"role": "system", "content": self.system_prompt(known_tags, false)},
+            {"role": "system", "content": system_prompt(known_tags, false)},
             {"role": "user", "content": format!("Here is {what}:\n\n{text}")}
         ]);
         self.chat(messages, false).await
     }
 
     pub async fn card_from_image(&self, png: &Path, known_tags: &[String]) -> Result<AiOutput> {
-        // Downscale to 1600 px on the long side with sips (limits visual tokens).
-        std::fs::create_dir_all(&self.tmp_dir)?;
-        let scaled = self.tmp_dir.join(format!("{}.vlm.png", uuid::Uuid::now_v7()));
-        let st = Command::new("/usr/bin/sips")
-            .args(["-Z", "1600"])
-            .arg(png)
-            .arg("--out")
-            .arg(&scaled)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await?;
-        let src = if st.success() && scaled.is_file() { scaled.clone() } else { png.to_path_buf() };
-        let bytes = tokio::fs::read(&src).await?;
-        let _ = tokio::fs::remove_file(&scaled).await;
+        let bytes = self.downscaled_png(png).await?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         let messages = json!([
-            {"role": "system", "content": self.system_prompt(known_tags, true)},
+            {"role": "system", "content": system_prompt(known_tags, true)},
             {"role": "user", "content": [
                 {"type": "text", "text": "Here is a screenshot the user captured:"},
                 {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}}
@@ -473,9 +479,53 @@ impl Ai {
         self.chat(messages, true).await
     }
 
+    /// PNG bytes scaled down to VLM_IMAGE_PX on the long side (sips keeps smaller images as is).
+    async fn downscaled_png(&self, png: &Path) -> Result<Vec<u8>> {
+        std::fs::create_dir_all(&self.tmp_dir)?;
+        let scaled = self.tmp_dir.join(format!("{}.vlm.png", uuid::Uuid::now_v7()));
+        let ok = Command::new("/usr/bin/sips")
+            .args(["-Z", &VLM_IMAGE_PX.to_string()])
+            .arg(png)
+            .arg("--out")
+            .arg(&scaled)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await
+            .map(|s| s.success())
+            .unwrap_or(false);
+        let bytes = if ok && scaled.is_file() {
+            let b = tokio::fs::read(&scaled).await;
+            let _ = tokio::fs::remove_file(&scaled).await;
+            b?
+        } else {
+            tokio::fs::read(png).await?
+        };
+        Ok(bytes)
+    }
+
+    async fn chat(&self, messages: Value, image: bool) -> Result<AiOutput> {
+        let (port, key, _busy) = self.llama.acquire().await?;
+        let resp = self
+            .http
+            .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+            .bearer_auth(key)
+            .json(&chat_body(messages, image))
+            .send()
+            .await
+            .map_err(|e| AiError::Runtime(e.to_string()))?;
+        let status = resp.status();
+        let v: Value = resp.json().await.map_err(|e| AiError::Runtime(e.to_string()))?;
+        self.llama.touch().await;
+        if !status.is_success() {
+            return Err(AiError::Runtime(format!("llama-server {status}: {v}")));
+        }
+        parse_chat_response(&v)
+    }
+
     pub async fn transcribe(&self, wav: &Path) -> Result<String> {
-        let (port, _) = self.whisper.ensure().await?;
         let bytes = tokio::fs::read(wav).await?;
+        let (port, _, _busy) = self.whisper.acquire().await?;
         let form = reqwest::multipart::Form::new()
             .part("file", reqwest::multipart::Part::bytes(bytes).file_name("audio.wav"))
             .text("response_format", "json")
@@ -488,15 +538,106 @@ impl Ai {
             .send()
             .await
             .map_err(|e| AiError::Runtime(e.to_string()))?;
+        let v: Value = resp.json().await.map_err(|e| AiError::Runtime(e.to_string()))?;
         self.whisper.touch().await;
-        let v: serde_json::Value = resp.json().await.map_err(|e| AiError::Runtime(e.to_string()))?;
         if let Some(err) = v.get("error") {
             return Err(AiError::Runtime(format!("whisper: {err}")));
         }
         Ok(v["text"].as_str().unwrap_or_default().trim().to_string())
     }
+}
 
-    pub fn model_label(&self) -> &'static str {
-        Catalog::VLM_NAME
+fn system_prompt(known_tags: &[String], image: bool) -> String {
+    let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
+    let rule = if image {
+        "- \"image_text\": the important readable text in the screenshot (headings, key lines), up to ~500 characters, for search."
+    } else {
+        ""
+    };
+    PROMPT.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule)
+}
+
+fn card_schema(image: bool) -> Value {
+    let mut props = json!({
+        "title": {"type": "string"},
+        "description": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SUGGESTED_TAGS}
+    });
+    let mut required = vec!["title", "description", "tags"];
+    if image {
+        props["image_text"] = json!({"type": "string"});
+        required.push("image_text");
+    }
+    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
+}
+
+/// OpenAI-compatible request; llama-server turns the schema into a grammar.
+fn chat_body(messages: Value, image: bool) -> Value {
+    json!({
+        "messages": messages,
+        "temperature": 0.2,
+        "max_tokens": 1024,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "card", "schema": card_schema(image)}
+        }
+    })
+}
+
+fn parse_chat_response(v: &Value) -> Result<AiOutput> {
+    let content = v["choices"][0]["message"]["content"]
+        .as_str()
+        .ok_or_else(|| AiError::BadOutput(v.to_string()))?;
+    let out: AiOutput =
+        serde_json::from_str(content).map_err(|e| AiError::BadOutput(format!("{e}: {content}")))?;
+    Ok(out.normalized())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_lists_tags_and_image_rule() {
+        let p = system_prompt(&["work".into(), "дом".into()], true);
+        assert!(p.contains("Existing tags: work, дом"));
+        assert!(p.contains("\"image_text\""));
+        assert!(!p.contains("{{"));
+        let p = system_prompt(&[], false);
+        assert!(p.contains("(none yet)"));
+        assert!(!p.contains("image_text"));
+    }
+
+    #[test]
+    fn schema_requires_image_text_only_for_images() {
+        let s = card_schema(true);
+        assert!(s["required"].as_array().unwrap().iter().any(|v| v == "image_text"));
+        assert_eq!(s["properties"]["tags"]["maxItems"], MAX_SUGGESTED_TAGS);
+        let s = card_schema(false);
+        assert!(s["properties"].get("image_text").is_none());
+        let b = chat_body(json!([]), false);
+        assert_eq!(b["response_format"]["type"], "json_schema");
+    }
+
+    #[test]
+    fn parses_and_normalizes_model_output() {
+        let v = json!({"choices": [{"message": {"content":
+            "{\"title\":\"  Звонок \",\"description\":\"d\",\"tags\":[\"Bank\",\"bank\"]}"}}]});
+        let out = parse_chat_response(&v).unwrap();
+        assert_eq!(out.title, "Звонок");
+        assert_eq!(out.tags, vec!["Bank".to_string()]);
+        assert!(matches!(
+            parse_chat_response(&json!({"choices": [{"message": {"content": "not json"}}]})),
+            Err(AiError::BadOutput(_))
+        ));
+        assert!(matches!(parse_chat_response(&json!({})), Err(AiError::BadOutput(_))));
+    }
+
+    #[test]
+    fn retryable_errors() {
+        assert!(AiError::Runtime("x".into()).retryable());
+        assert!(AiError::Startup("x".into()).retryable());
+        assert!(!AiError::ModelMissing("x".into()).retryable());
+        assert!(!AiError::BadOutput("x".into()).retryable());
     }
 }

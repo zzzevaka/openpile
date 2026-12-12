@@ -190,8 +190,8 @@ impl Recorder {
         Ok(())
     }
 
-    /// Stops recording, writes 16 kHz mono WAV to the part path, returns (path, seconds).
-    pub fn stop(&self) -> Result<(PathBuf, f32)> {
+    /// Stops recording and writes 16 kHz mono WAV to the part path.
+    pub fn stop(&self) -> Result<Recording> {
         let active = self
             .active
             .lock()
@@ -202,21 +202,36 @@ impl Recorder {
         let _ = active.thread.join();
         let samples = std::mem::take(&mut active.shared.lock().unwrap_or_else(|e| e.into_inner()).samples);
         let resampled = resample_linear(&samples, active.rate, TARGET_RATE);
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: TARGET_RATE,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        let mut w = hound::WavWriter::create(&active.part_path, spec)
-            .map_err(|e| MacError::Audio(e.to_string()))?;
-        for s in &resampled {
-            w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                .map_err(|e| MacError::Audio(e.to_string()))?;
-        }
-        w.finalize().map_err(|e| MacError::Audio(e.to_string()))?;
-        Ok((active.part_path, resampled.len() as f32 / TARGET_RATE as f32))
+        write_wav(&active.part_path, &resampled)?;
+        Ok(Recording {
+            path: active.part_path,
+            secs: resampled.len() as f32 / TARGET_RATE as f32,
+            peak: resampled.iter().fold(0.0f32, |m, s| m.max(s.abs())),
+        })
     }
+}
+
+pub struct Recording {
+    pub path: PathBuf,
+    pub secs: f32,
+    /// Max |sample|. Exactly 0 means macOS fed digital silence: no microphone permission.
+    pub peak: f32,
+}
+
+/// 16-bit PCM mono WAV at TARGET_RATE, the format whisper reads directly.
+fn write_wav(path: &Path, samples: &[f32]) -> Result<()> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: TARGET_RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let audio = |e: hound::Error| MacError::Audio(e.to_string());
+    let mut w = hound::WavWriter::create(path, spec).map_err(audio)?;
+    for s in samples {
+        w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).map_err(audio)?;
+    }
+    w.finalize().map_err(audio)
 }
 
 /// Linear resampling with a simple box low-pass when downsampling. Good enough for speech.
@@ -256,9 +271,49 @@ fn resample_linear(input: &[f32], from: u32, to: u32) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn resample_length() {
+    fn resample_length_and_identity() {
         let v = vec![0.0f32; 48_000];
-        assert_eq!(super::resample_linear(&v, 48_000, 16_000).len(), 16_000);
+        assert_eq!(resample_linear(&v, 48_000, 16_000).len(), 16_000);
+        assert_eq!(resample_linear(&v, 44_100, 16_000).len(), 16_000 * 48_000 / 44_100);
+        let x = vec![0.1, 0.2, 0.3];
+        assert_eq!(resample_linear(&x, 16_000, 16_000), x);
+        assert!(resample_linear(&[], 48_000, 16_000).is_empty());
+    }
+
+    #[test]
+    fn resample_keeps_low_tone_and_damps_aliasing() {
+        let tone = |hz: f32| -> Vec<f32> {
+            (0..48_000).map(|i| (2.0 * std::f32::consts::PI * hz * i as f32 / 48_000.0).sin()).collect()
+        };
+        let peak = |v: &[f32]| v[100..v.len() - 100].iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        // 440 Hz speech-band tone survives almost unchanged.
+        assert!(peak(&resample_linear(&tone(440.0), 48_000, 16_000)) > 0.9);
+        // 16 kHz tone (above the new Nyquist of 8 kHz) is filtered out.
+        assert!(peak(&resample_linear(&tone(16_000.0), 48_000, 16_000)) < 0.05);
+    }
+
+    #[test]
+    fn wav_is_16k_mono_pcm16_and_clamped() {
+        let dir = std::env::temp_dir().join(format!("pos-wav-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.wav");
+        write_wav(&path, &[0.0, 0.5, 2.0, -2.0]).unwrap();
+        let mut r = hound::WavReader::open(&path).unwrap();
+        let spec = r.spec();
+        assert_eq!((spec.channels, spec.sample_rate, spec.bits_per_sample), (1, 16_000, 16));
+        let s: Vec<i16> = r.samples::<i16>().map(|s| s.unwrap()).collect();
+        assert_eq!(s, vec![0, i16::MAX / 2, i16::MAX, -i16::MAX]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn recorder_stop_without_start_errors() {
+        let r = Recorder::default();
+        assert!(!r.is_recording());
+        assert_eq!(r.elapsed_secs(), None);
+        assert!(matches!(r.stop(), Err(MacError::NotRecording)));
     }
 }

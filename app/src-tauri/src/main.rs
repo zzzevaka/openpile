@@ -1,11 +1,15 @@
 // Tauri commands are a thin transport: parse args, call storage/ai/macos, return DTOs.
 
+mod pipeline;
+
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use putonstack_ai::{Ai, RuntimeStatus};
 use putonstack_core::{CaptureKind, ItemView};
+use pipeline::JobOutcome;
 use putonstack_macos::{MacError, Recorder};
 use putonstack_storage::{ListQuery, Storage, TagStat, UserField};
 use serde::Serialize;
@@ -30,6 +34,10 @@ struct AppState {
     data_dir: PathBuf,
     jobs: Arc<Notify>,
     tray: std::sync::Mutex<Option<TrayItems>>,
+    /// One screenshot selection at a time.
+    capturing: AtomicBool,
+    /// Bumped on each recording start; a timer loop stops when it is stale.
+    recording_gen: AtomicU64,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -67,11 +75,6 @@ fn refresh_tray(app: &AppHandle) {
 #[tauri::command]
 fn list_items(state: tauri::State<AppState>, query: ListQuery) -> CmdResult<Vec<ItemView>> {
     state.storage.list_items(&query).map_err(err)
-}
-
-#[tauri::command]
-fn get_item(state: tauri::State<AppState>, id: String) -> CmdResult<ItemView> {
-    state.storage.get_item(&id).map_err(err)
 }
 
 #[tauri::command]
@@ -247,42 +250,30 @@ fn show_quick_add(app: &AppHandle) {
     }
 }
 
-fn move_into(staging: &std::path::Path, dir: &std::path::Path, name: &str) -> std::io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    let dst = dir.join(name);
-    std::fs::rename(staging, &dst)?;
-    Ok(dst)
-}
-
 fn start_screenshot(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.capturing.swap(true, Ordering::SeqCst) {
+        return; // selection already on screen
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
-        let id = uuid::Uuid::now_v7().to_string();
-        let staging = state.data_dir.join("staging");
-        let _ = std::fs::create_dir_all(&staging);
-        let tmp = staging.join(format!("{id}.png"));
-        match putonstack_macos::capture_area(&tmp) {
-            Ok(true) => {
-                let res = (|| -> Result<String, String> {
-                    let dst = move_into(&tmp, &state.data_dir.join("attachments/images"), &format!("{id}.png")).map_err(err)?;
-                    let thumbs = state.data_dir.join("attachments/thumbs");
-                    let _ = std::fs::create_dir_all(&thumbs);
-                    let _ = putonstack_macos::make_thumbnail(&dst, &thumbs.join(format!("{id}.png")), 480);
-                    state
-                        .storage
-                        .create_item(CaptureKind::Screenshot, None, Some(&dst.to_string_lossy()))
-                        .map_err(err)
-                })();
-                match res {
-                    Ok(item_id) => {
+        let name = format!("{}.png", uuid::Uuid::now_v7());
+        let result = pipeline::staging_path(&state.data_dir, &name)
+            .map_err(MacError::Io)
+            .and_then(|tmp| putonstack_macos::capture_area(&tmp).map(|ok| (ok, tmp)));
+        state.capturing.store(false, Ordering::SeqCst);
+        match result {
+            Ok((true, tmp)) => {
+                match pipeline::store_attachment(&state.storage, &state.data_dir, CaptureKind::Screenshot, &tmp, &name) {
+                    Ok(id) => {
                         state.jobs.notify_one();
-                        notify_changed(&app, Some(&item_id));
+                        notify_changed(&app, Some(&id));
                     }
                     Err(e) => tracing::error!("screenshot save failed: {e}"),
                 }
             }
-            Ok(false) => tracing::info!("screenshot cancelled"),
+            Ok((false, _)) => tracing::info!("screenshot cancelled"),
             Err(MacError::NoScreenPermission) => {
                 putonstack_macos::request_screen_capture();
                 show_inbox(&app);
@@ -296,66 +287,77 @@ fn start_screenshot(app: &AppHandle) {
 fn do_toggle_recording(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.recorder.is_recording() {
-        match state.recorder.stop() {
-            Ok((part, secs)) => {
-                let name = part
-                    .file_name()
-                    .map(|n| n.to_string_lossy().trim_end_matches(".part").to_string())
-                    .unwrap_or_else(|| format!("{}.wav", uuid::Uuid::now_v7()));
-                if secs < 0.5 {
-                    tracing::info!("recording too short ({secs}s), dropped");
-                    let _ = std::fs::remove_file(&part);
-                } else {
-                    match move_into(&part, &state.data_dir.join("attachments/audio"), &name)
-                        .map_err(err)
-                        .and_then(|dst| {
-                            state
-                                .storage
-                                .create_item(CaptureKind::Audio, None, Some(&dst.to_string_lossy()))
-                                .map_err(err)
-                        }) {
-                        Ok(id) => {
-                            state.jobs.notify_one();
-                            notify_changed(app, Some(&id));
-                        }
-                        Err(e) => tracing::error!("audio save failed: {e}"),
-                    }
-                }
-            }
-            Err(e) => tracing::error!("stop recording: {e}"),
-        }
-        refresh_tray(app);
+        stop_recording(app);
     } else {
-        let staging = state.data_dir.join("staging");
-        let _ = std::fs::create_dir_all(&staging);
-        let part = staging.join(format!("{}.wav.part", uuid::Uuid::now_v7()));
-        match state.recorder.start(part) {
-            Ok(()) => {
-                refresh_tray(app);
-                // Tray timer + 15-minute limit.
-                let app2 = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                        let st = app2.state::<AppState>();
-                        match st.recorder.elapsed_secs() {
-                            Some(s) if s >= putonstack_macos::MAX_RECORDING_SECS => {
-                                do_toggle_recording(&app2);
-                                break;
-                            }
-                            Some(_) => refresh_tray(&app2),
-                            None => break,
-                        }
-                    }
-                });
+        start_recording(app);
+    }
+    refresh_tray(app);
+}
+
+fn stop_recording(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let rec = match state.recorder.stop() {
+        Ok(r) => r,
+        Err(e) => return tracing::error!("stop recording: {e}"),
+    };
+    if rec.peak == 0.0 {
+        // macOS delivers digital silence when microphone access is denied.
+        let _ = std::fs::remove_file(&rec.path);
+        show_inbox(app);
+        let _ = app.emit("permission-needed", "microphone");
+        return;
+    }
+    if rec.secs < 0.5 {
+        tracing::info!("recording too short ({}s), dropped", rec.secs);
+        let _ = std::fs::remove_file(&rec.path);
+        return;
+    }
+    let name = rec
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().trim_end_matches(".part").to_string())
+        .unwrap_or_else(|| format!("{}.wav", uuid::Uuid::now_v7()));
+    match pipeline::store_attachment(&state.storage, &state.data_dir, CaptureKind::Audio, &rec.path, &name) {
+        Ok(id) => {
+            state.jobs.notify_one();
+            notify_changed(app, Some(&id));
+        }
+        Err(e) => tracing::error!("audio save failed: {e}"),
+    }
+}
+
+fn start_recording(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let part = match pipeline::staging_path(&state.data_dir, &format!("{}.wav.part", uuid::Uuid::now_v7())) {
+        Ok(p) => p,
+        Err(e) => return tracing::error!("staging dir: {e}"),
+    };
+    if let Err(e) = state.recorder.start(part) {
+        tracing::error!("start recording: {e}");
+        show_inbox(app);
+        let _ = app.emit("permission-needed", "microphone");
+        return;
+    }
+    // Tray timer + 15-minute limit; stops when a newer recording starts.
+    let gen = state.recording_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let st = app.state::<AppState>();
+            if st.recording_gen.load(Ordering::SeqCst) != gen {
+                break;
             }
-            Err(e) => {
-                tracing::error!("start recording: {e}");
-                show_inbox(app);
-                let _ = app.emit("permission-needed", "microphone");
+            match st.recorder.elapsed_secs() {
+                Some(s) if s >= putonstack_macos::MAX_RECORDING_SECS => {
+                    do_toggle_recording(&app);
+                    break;
+                }
+                Some(_) => refresh_tray(&app),
+                None => break,
             }
         }
-    }
+    });
 }
 
 fn spawn_worker(app: AppHandle) {
@@ -378,37 +380,11 @@ fn spawn_worker(app: AppHandle) {
                 }
             };
             notify_changed(&app, Some(&job.item_id));
-            let tags = storage.frequent_tag_names(50).unwrap_or_default();
-            let started = std::time::Instant::now();
-            let res = tokio::time::timeout(Duration::from_secs(120), ai.process(&job, &tags)).await;
-            match res {
-                Ok(Ok((out, transcript))) => {
-                    tracing::info!("job {} done in {:?}", job.id, started.elapsed());
-                    if let Err(e) = storage.complete_job(
-                        &job,
-                        &out,
-                        transcript.as_deref(),
-                        ai.model_label(),
-                        putonstack_ai::PROMPT_VERSION,
-                    ) {
-                        tracing::error!("save result: {e}");
-                    }
-                }
-                Ok(Err(e)) => {
-                    // attempts was incremented on claim: up to 2 retries.
-                    let retry = e.retryable() && job.attempts + 1 < 3;
-                    tracing::warn!("job {} failed (retry={retry}): {e}", job.id);
-                    let _ = storage.fail_job(&job.id, &e.to_string(), retry);
-                    if retry {
-                        tokio::time::sleep(Duration::from_secs(2)).await;
-                    }
-                }
-                Err(_) => {
-                    tracing::warn!("job {} timed out", job.id);
-                    let _ = storage.fail_job(&job.id, "timeout 120 s", false);
-                }
-            }
+            let outcome = pipeline::run_job(&storage, &ai, &job).await;
             notify_changed(&app, Some(&job.item_id));
+            if outcome == JobOutcome::Retry {
+                tokio::time::sleep(pipeline::RETRY_DELAY).await;
+            }
         }
     });
 }
@@ -488,7 +464,6 @@ fn main() {
 
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            // Leftovers of an interrupted capture are not lost: they stay in staging/.
             let storage = Arc::new(Storage::open(&data_dir.join("putonstack.sqlite"))?);
             let recovered = storage.recover_running_jobs()?;
             if recovered > 0 {
@@ -506,6 +481,8 @@ fn main() {
                 data_dir,
                 jobs: Arc::new(Notify::new()),
                 tray: std::sync::Mutex::new(None),
+                capturing: AtomicBool::new(false),
+                recording_gen: AtomicU64::new(0),
             });
             let items = build_tray(app.handle())?;
             *app.state::<AppState>().tray.lock().unwrap() = Some(items);
@@ -532,7 +509,6 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_items,
-            get_item,
             quick_add,
             set_field,
             set_archived,

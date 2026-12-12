@@ -4,8 +4,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use putonstack_core::{
-    new_id, normalize_tag, now_ms, placeholder_title, resolve_field, AiOutput, CaptureKind,
-    FieldSource, Id, ItemView, Job, JobStatus, Tag, TagError,
+    new_id, normalize_tag, now_ms, placeholder_title, resolve_field, AiOutput, CaptureKind, Id, ItemView, Job, JobStatus, Tag, TagError,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
@@ -46,7 +45,6 @@ pub struct TagStat {
     pub id: Id,
     pub name: String,
     pub count: i64,
-    pub last_used: Option<i64>,
 }
 
 pub struct Storage {
@@ -59,6 +57,7 @@ impl Storage {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let existed = path.is_file() && std::fs::metadata(path)?.len() > 0;
         let conn = Connection::open(path)?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
@@ -66,23 +65,18 @@ impl Storage {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);",
         )?;
-        let needs_migration = MIGRATIONS.iter().any(|(name, _)| {
-            conn.query_row("SELECT 1 FROM _migrations WHERE name=?1", [name], |_| Ok(()))
-                .optional()
-                .ok()
-                .flatten()
-                .is_none()
-        });
-        if needs_migration && path.exists() && std::fs::metadata(path)?.len() > 0 {
-            // Backup before migrating an existing database.
-            let backup = path.with_extension(format!("bak-{}", now_ms()));
-            conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
-        }
+        let mut backed_up = false;
         for (name, sql) in MIGRATIONS {
             let done: Option<i64> = conn
                 .query_row("SELECT 1 FROM _migrations WHERE name=?1", [name], |r| r.get(0))
                 .optional()?;
             if done.is_none() {
+                if existed && !backed_up {
+                    // Copy of an existing database before the first pending migration.
+                    let backup = path.with_extension(format!("bak-{}", now_ms()));
+                    conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
+                    backed_up = true;
+                }
                 let tx = conn.unchecked_transaction()?;
                 tx.execute_batch(sql)?;
                 tx.execute(
@@ -233,7 +227,7 @@ impl Storage {
     pub fn set_archived(&self, id: &str, archived: bool) -> Result<()> {
         let now = now_ms();
         let n = self.conn().execute(
-            "UPDATE items SET archived_at=?1, updated_at=?2, revision=revision+1 WHERE id=?3",
+            "UPDATE items SET archived_at=?1, updated_at=?2, revision=revision+1 WHERE id=?3 AND deleted_at IS NULL",
             params![archived.then_some(now), now, id],
         )?;
         if n == 0 {
@@ -297,7 +291,7 @@ impl Storage {
     pub fn list_tags(&self) -> Result<Vec<TagStat>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT t.id, t.name, COUNT(i.id), MAX(it.created_at)
+            "SELECT t.id, t.name, COUNT(i.id)
              FROM tags t
              LEFT JOIN item_tags it ON it.tag_id=t.id
              LEFT JOIN items i ON i.id=it.item_id AND i.deleted_at IS NULL
@@ -305,7 +299,7 @@ impl Storage {
              GROUP BY t.id ORDER BY COUNT(i.id) DESC, t.name",
         )?;
         let rows = stmt.query_map([], |r| {
-            Ok(TagStat { id: r.get(0)?, name: r.get(1)?, count: r.get(2)?, last_used: r.get(3)? })
+            Ok(TagStat { id: r.get(0)?, name: r.get(1)?, count: r.get(2)? })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -316,12 +310,35 @@ impl Storage {
     }
 
     /// "Reprocess": a new job; old results stay in history.
+    /// If the item already has a pending or running job, returns that one instead.
     pub fn enqueue_job(&self, item_id: &str) -> Result<Id> {
-        let id = new_id();
-        self.conn().execute(
-            "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
-            params![id, item_id, now_ms()],
-        )?;
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let alive: Option<i64> = tx
+            .query_row("SELECT 1 FROM items WHERE id=?1 AND deleted_at IS NULL", [item_id], |r| r.get(0))
+            .optional()?;
+        if alive.is_none() {
+            return Err(StorageError::NotFound);
+        }
+        let open: Option<String> = tx
+            .query_row(
+                "SELECT id FROM processing_jobs WHERE item_id=?1 AND status IN ('pending','running')",
+                [item_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match open {
+            Some(id) => id,
+            None => {
+                let id = new_id();
+                tx.execute(
+                    "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
+                    params![id, item_id, now_ms()],
+                )?;
+                id
+            }
+        };
+        tx.commit()?;
         Ok(id)
     }
 
@@ -384,6 +401,15 @@ impl Storage {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let now = now_ms();
+        // Only a running job can complete (a cancelled or recovered one is ignored).
+        let n = tx.execute(
+            "UPDATE processing_jobs SET status='completed', finished_at=?1, model=?2, prompt_version=?3
+             WHERE id=?4 AND status='running'",
+            params![now, model, prompt_version, job.id],
+        )?;
+        if n == 0 {
+            return Err(StorageError::NotFound);
+        }
         let rid = new_id();
         tx.execute(
             "INSERT INTO processing_results(id, job_id, item_id, title, description, suggested_tags, transcript, image_text, created_at)
@@ -401,10 +427,6 @@ impl Storage {
             ],
         )?;
         tx.execute(
-            "UPDATE processing_jobs SET status='completed', finished_at=?1, model=?2, prompt_version=?3 WHERE id=?4",
-            params![now, model, prompt_version, job.id],
-        )?;
-        tx.execute(
             "UPDATE items SET current_result_id=?1, updated_at=?2, revision=revision+1 WHERE id=?3",
             params![rid, now, job.item_id],
         )?;
@@ -415,10 +437,14 @@ impl Storage {
 
     /// retry=true puts the job back to pending (runtime crash), else failed.
     pub fn fail_job(&self, job_id: &str, error: &str, retry: bool) -> Result<()> {
-        let status = if retry { JobStatus::Pending } else { JobStatus::Failed };
+        let (status, finished) = if retry {
+            (JobStatus::Pending, None)
+        } else {
+            (JobStatus::Failed, Some(now_ms()))
+        };
         self.conn().execute(
-            "UPDATE processing_jobs SET status=?1, error=?2, finished_at=?3 WHERE id=?4",
-            params![status.as_str(), error, now_ms(), job_id],
+            "UPDATE processing_jobs SET status=?1, error=?2, finished_at=?3 WHERE id=?4 AND status='running'",
+            params![status.as_str(), error, finished, job_id],
         )?;
         Ok(())
     }
@@ -471,6 +497,14 @@ fn created_label(ms: i64) -> String {
         }
         None => String::new(),
     }
+}
+
+struct LatestJob {
+    status: String,
+    error: Option<String>,
+    model: Option<String>,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
 }
 
 struct RawItem {
@@ -531,12 +565,20 @@ fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
         rows.collect::<std::result::Result<_, _>>()?
     };
 
-    let job: Option<(String, Option<String>, Option<String>, Option<i64>, Option<i64>)> = conn
+    let job: Option<LatestJob> = conn
         .query_row(
             "SELECT status, error, model, started_at, finished_at FROM processing_jobs
              WHERE item_id=?1 ORDER BY created_at DESC LIMIT 1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| {
+                Ok(LatestJob {
+                    status: r.get(0)?,
+                    error: r.get(1)?,
+                    model: r.get(2)?,
+                    started_at: r.get(3)?,
+                    finished_at: r.get(4)?,
+                })
+            },
         )
         .optional()?;
 
@@ -561,13 +603,13 @@ fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
         String::new,
     );
     let (job_status, job_error, model, processing_ms) = match job {
-        Some((status, error, model, started, finished)) => {
-            let st = JobStatus::parse(&status);
-            let ms = match (st, started, finished) {
+        Some(j) => {
+            let st = JobStatus::parse(&j.status);
+            let ms = match (st, j.started_at, j.finished_at) {
                 (Some(JobStatus::Completed), Some(s), Some(f)) => Some(f - s),
                 _ => None,
             };
-            (st, error, model, ms)
+            (st, j.error, j.model, ms)
         }
         None => (None, None, None, None),
     };
@@ -580,11 +622,7 @@ fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
         title,
         title_source,
         description,
-        description_source: if description_source == FieldSource::Placeholder {
-            FieldSource::Placeholder
-        } else {
-            description_source
-        },
+        description_source,
         content_text: raw.content_text,
         attachment_path: raw.attachment_path,
         transcript: raw.transcript,
@@ -618,6 +656,7 @@ fn reindex(conn: &Connection, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use putonstack_core::FieldSource;
 
     fn store() -> (tempfile::TempDir, Storage) {
         let dir = tempfile::tempdir().unwrap();
@@ -706,5 +745,149 @@ mod tests {
         s.delete_item(&id).unwrap();
         assert!(s.list_items(&ListQuery { archived: true, ..Default::default() }).unwrap().is_empty());
         assert_eq!(s.pending_count().unwrap(), 0);
+    }
+
+    fn q(text: &str) -> ListQuery {
+        ListQuery { query: Some(text.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn reopen_keeps_data_without_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite");
+        let (id, device) = {
+            let s = Storage::open(&path).unwrap();
+            (s.create_item(CaptureKind::Text, Some("x"), None).unwrap(), s.device_id.clone())
+        };
+        let s = Storage::open(&path).unwrap();
+        assert_eq!(s.device_id, device);
+        assert_eq!(s.get_item(&id).unwrap().content_text.as_deref(), Some("x"));
+        let backups = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("bak-"))
+            .count();
+        assert_eq!(backups, 0, "no pending migrations, no backup");
+    }
+
+    #[test]
+    fn settings_roundtrip() {
+        let (_d, s) = store();
+        assert_eq!(s.get_setting("k").unwrap(), None);
+        s.set_setting("k", "1").unwrap();
+        s.set_setting("k", "2").unwrap();
+        assert_eq!(s.get_setting("k").unwrap().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn enqueue_dedupes_open_jobs_and_rejects_deleted() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
+        let first = s.enqueue_job(&id).unwrap();
+        assert_eq!(s.enqueue_job(&id).unwrap(), first);
+        assert_eq!(s.pending_count().unwrap(), 1);
+        s.delete_item(&id).unwrap();
+        assert!(matches!(s.enqueue_job(&id), Err(StorageError::NotFound)));
+        assert!(s.claim_next_job().unwrap().is_none(), "jobs of deleted items are cancelled");
+    }
+
+    #[test]
+    fn retry_then_fail_is_visible_on_card() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Screenshot, None, Some("/tmp/x.png")).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        assert_eq!(job.attempts, 0);
+        s.fail_job(&job.id, "crash", true).unwrap();
+        assert_eq!(s.get_item(&id).unwrap().job_status, Some(JobStatus::Pending));
+        let job = s.claim_next_job().unwrap().unwrap();
+        assert_eq!(job.attempts, 1);
+        s.fail_job(&job.id, "bad output", false).unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!(item.job_status, Some(JobStatus::Failed));
+        assert_eq!(item.job_error.as_deref(), Some("bad output"));
+        assert!(item.title.starts_with("Скриншот, "));
+        assert!(s.claim_next_job().unwrap().is_none());
+    }
+
+    #[test]
+    fn stale_job_result_is_rejected() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.recover_running_jobs().unwrap(); // e.g. app restarted meanwhile
+        assert!(matches!(
+            s.complete_job(&job, &ai("t"), None, "m", "v"),
+            Err(StorageError::NotFound)
+        ));
+        assert_eq!(s.get_item(&id).unwrap().title_source, FieldSource::Placeholder);
+    }
+
+    #[test]
+    fn completed_job_reports_model_and_time() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Audio, None, Some("/tmp/a.wav")).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.complete_job(&job, &ai("Голос"), Some("расшифровка встречи"), "Qwen", "card.v1").unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!(item.job_status, Some(JobStatus::Completed));
+        assert_eq!(item.model.as_deref(), Some("Qwen"));
+        assert!(item.processing_ms.is_some());
+        assert_eq!(item.transcript.as_deref(), Some("расшифровка встречи"));
+        assert_eq!(s.list_items(&q("встреч")).unwrap().len(), 1, "transcript is searchable");
+    }
+
+    #[test]
+    fn search_follows_edits_tags_and_archive() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Text, Some("alpha"), None).unwrap();
+        s.set_user_field(&id, UserField::Title, Some("Квартальный отчёт")).unwrap();
+        assert_eq!(s.list_items(&q("квартал")).unwrap().len(), 1, "user title indexed");
+        s.set_user_field(&id, UserField::Description, Some("про бюджет")).unwrap();
+        assert_eq!(s.list_items(&q("бюджет")).unwrap().len(), 1, "user description indexed");
+        s.assign_tag(&id, "финансы").unwrap();
+        assert_eq!(s.list_items(&q("финанс")).unwrap().len(), 1, "tag names indexed");
+        s.set_archived(&id, true).unwrap();
+        assert!(s.list_items(&q("финанс")).unwrap().is_empty());
+        let archived = ListQuery { archived: true, query: Some("финанс".into()), tag_id: None };
+        assert_eq!(s.list_items(&archived).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn search_escapes_special_characters() {
+        let (_d, s) = store();
+        s.create_item(CaptureKind::Text, Some("скидка 50% на всё"), None).unwrap();
+        s.create_item(CaptureKind::Text, Some("цена 500"), None).unwrap();
+        assert_eq!(s.list_items(&q("0%")).unwrap().len(), 1, "% is literal in LIKE");
+        assert_eq!(s.list_items(&q("\"50%")).unwrap().len(), 0, "quote does not break FTS");
+        assert_eq!(s.list_items(&q("  ")).unwrap().len(), 2, "blank query = no filter");
+    }
+
+    #[test]
+    fn unassign_and_counts_ignore_deleted_items() {
+        let (_d, s) = store();
+        let a = s.create_item(CaptureKind::Text, Some("a"), None).unwrap();
+        let b = s.create_item(CaptureKind::Text, Some("b"), None).unwrap();
+        let t = s.assign_tag(&a, "work").unwrap();
+        s.assign_tag(&b, "Work").unwrap();
+        assert_eq!(s.list_tags().unwrap()[0].count, 2);
+        s.delete_item(&b).unwrap();
+        assert_eq!(s.list_tags().unwrap()[0].count, 1);
+        assert_eq!(s.frequent_tag_names(5).unwrap(), vec!["work".to_string()]);
+        s.unassign_tag(&a, &t.id).unwrap();
+        assert!(s.get_item(&a).unwrap().tags.is_empty());
+        assert!(s.frequent_tag_names(5).unwrap().is_empty());
+        assert!(matches!(s.assign_tag(&a, " # "), Err(StorageError::Tag(TagError::Empty))));
+    }
+
+    #[test]
+    fn edits_on_deleted_items_fail() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
+        s.delete_item(&id).unwrap();
+        assert!(matches!(s.get_item(&id), Err(StorageError::NotFound)));
+        assert!(matches!(s.set_archived(&id, true), Err(StorageError::NotFound)));
+        assert!(matches!(
+            s.set_user_field(&id, UserField::Title, Some("t")),
+            Err(StorageError::NotFound)
+        ));
     }
 }

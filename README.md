@@ -24,6 +24,15 @@ open ../target/debug/bundle/macos/putonstack.app
 ```
 Signed with the Apple Development identity in `tauri.conf.json`, so permissions survive rebuilds.
 
+## Tests
+```bash
+cargo test --workspace        # core, storage, ai (fake model server), macos, app pipeline
+cargo clippy --workspace --all-targets
+cd app && npm test            # Vitest: formatting, Quick Add, Inbox with mocked Tauri IPC
+```
+Not covered by automated tests (check by hand): real screen capture and permission prompts,
+microphone recording, global shortcuts, tray menu, multi-monitor Quick Add placement.
+
 ## Hotkeys
 Ctrl+Option+Space Inbox · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctrl+Option+R voice start/stop
 

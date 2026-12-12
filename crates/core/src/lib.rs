@@ -73,20 +73,6 @@ impl JobStatus {
             _ => None,
         }
     }
-    /// Allowed transitions: pending → running → completed | failed | cancelled;
-    /// running → pending (recovery after crash / retry).
-    pub fn can_transition_to(&self, next: JobStatus) -> bool {
-        use JobStatus::*;
-        matches!(
-            (self, next),
-            (Pending, Running)
-                | (Pending, Cancelled)
-                | (Running, Completed)
-                | (Running, Failed)
-                | (Running, Cancelled)
-                | (Running, Pending)
-        )
-    }
 }
 
 /// What the model returned for one job, after validation.
@@ -102,6 +88,8 @@ pub struct AiOutput {
 
 pub const TITLE_MAX: usize = 120;
 pub const DESCRIPTION_MAX: usize = 1000;
+/// Max AI-suggested tags per card (also the JSON schema's maxItems).
+pub const MAX_SUGGESTED_TAGS: usize = 4;
 
 impl AiOutput {
     /// Validate and trim model output: lengths, empty tags, duplicates.
@@ -116,7 +104,7 @@ impl AiOutput {
                 let key = normalize_tag(&t).ok()?;
                 seen.insert(key).then(|| clean_display_name(&t))
             })
-            .take(5)
+            .take(MAX_SUGGESTED_TAGS)
             .collect();
         self
     }
@@ -262,10 +250,51 @@ mod tests {
     }
 
     #[test]
-    fn job_transitions() {
-        assert!(JobStatus::Pending.can_transition_to(JobStatus::Running));
-        assert!(JobStatus::Running.can_transition_to(JobStatus::Completed));
-        assert!(!JobStatus::Completed.can_transition_to(JobStatus::Running));
+    fn enums_roundtrip_through_strings() {
+        for k in [CaptureKind::Text, CaptureKind::Screenshot, CaptureKind::Audio] {
+            assert_eq!(CaptureKind::parse(k.as_str()), Some(k));
+        }
+        for s in [
+            JobStatus::Pending,
+            JobStatus::Running,
+            JobStatus::Completed,
+            JobStatus::Failed,
+            JobStatus::Cancelled,
+        ] {
+            assert_eq!(JobStatus::parse(s.as_str()), Some(s));
+        }
+        assert_eq!(CaptureKind::parse("video"), None);
+        assert_eq!(JobStatus::parse(""), None);
+    }
+
+    #[test]
+    fn placeholder_titles() {
+        assert_eq!(placeholder_title(CaptureKind::Text, Some("  a\n b "), "x"), "a b");
+        assert_eq!(placeholder_title(CaptureKind::Text, Some("   "), "x"), "Заметка");
+        assert_eq!(placeholder_title(CaptureKind::Text, Some(&"я".repeat(100)), "x").chars().count(), 60);
+        assert_eq!(placeholder_title(CaptureKind::Screenshot, None, "12 дек 14:05"), "Скриншот, 12 дек 14:05");
+        assert_eq!(placeholder_title(CaptureKind::Audio, None, "1 янв 00:00"), "Аудио, 1 янв 00:00");
+    }
+
+    #[test]
+    fn ai_output_truncates_and_caps_tags() {
+        let o = AiOutput {
+            title: "t".repeat(500),
+            description: "d".repeat(5000),
+            tags: (0..10).map(|i| format!("tag{i}")).collect(),
+            image_text: String::new(),
+        }
+        .normalized();
+        assert_eq!(o.title.chars().count(), TITLE_MAX);
+        assert_eq!(o.description.chars().count(), DESCRIPTION_MAX);
+        assert_eq!(o.tags.len(), MAX_SUGGESTED_TAGS);
+    }
+
+    #[test]
+    fn tag_normalization_nfc() {
+        // "й" as decomposed (и + combining breve) equals precomposed.
+        assert_eq!(normalize_tag("и\u{0306}").unwrap(), normalize_tag("й").unwrap());
+        assert_eq!(clean_display_name("  ##  Мой   тег "), "Мой тег");
     }
 
     #[test]
