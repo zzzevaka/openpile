@@ -18,8 +18,8 @@ use tokio::sync::Mutex;
 
 use models::{Downloader, InstalledModel};
 
-pub const PROMPT_VERSION: &str = "card.v1";
-const PROMPT: &str = include_str!("../prompts/card.v1.md");
+pub const PROMPT_VERSION: &str = "card.v2";
+const PROMPT: &str = include_str!("../prompts/card.v2.md");
 const REMINDER_PROMPT: &str = include_str!("../prompts/reminder.v2.md");
 /// One HTTP request to a model.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -547,6 +547,22 @@ impl Ai {
         known_tags: &[String],
         fallback_lang: &str,
     ) -> Result<AiOutput> {
+        let mut card = self.card_of_kind(job, transcript, known_tags, fallback_lang).await?;
+        // The card shows the note itself: a description that only repeats it says nothing.
+        let source = transcript.or(job.content_text.as_deref()).unwrap_or_default();
+        if same_words(&card.description, source) || same_words(&card.description, &card.title) {
+            card.description.clear();
+        }
+        Ok(card)
+    }
+
+    async fn card_of_kind(
+        &self,
+        job: &Job,
+        transcript: Option<&str>,
+        known_tags: &[String],
+        fallback_lang: &str,
+    ) -> Result<AiOutput> {
         match job.kind {
             CaptureKind::Text => {
                 let text = job.content_text.as_deref().unwrap_or_default();
@@ -678,6 +694,14 @@ impl Ai {
     }
 }
 
+/// Equal apart from case, punctuation and spacing.
+fn same_words(a: &str, b: &str) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+    };
+    !a.trim().is_empty() && words(a) == words(b)
+}
+
 fn attachment(job: &Job) -> Result<&Path> {
     job.attachment_path.as_deref().map(Path::new).ok_or_else(|| AiError::BadOutput("job has no attachment".into()))
 }
@@ -773,6 +797,13 @@ fn parse_chat_response<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_text_is_no_description() {
+        assert!(same_words("Позвонить маме.", "позвонить  маме"));
+        assert!(!same_words("Позвонить маме, код 12", "позвонить маме"));
+        assert!(!same_words("", ""));
+    }
 
     #[test]
     fn only_words_about_reminding_cost_a_request() {
