@@ -1,0 +1,148 @@
+//! Tauri commands: a thin transport. Parse args, call storage/ai/macos, return DTOs.
+
+use putonstack_ai::RuntimeStatus;
+use putonstack_core::{CaptureKind, ItemView};
+use putonstack_storage::{ListQuery, TagStat, UserField};
+use serde::Serialize;
+use tauri::AppHandle;
+
+use crate::state::{idle_minutes, AppState, IDLE_KEY, MAX_IDLE_MIN};
+use crate::tray::notify_changed;
+use crate::{capture, windows};
+
+pub type CmdResult<T> = Result<T, String>;
+
+pub fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+#[tauri::command]
+pub fn list_items(state: tauri::State<AppState>, query: ListQuery) -> CmdResult<Vec<ItemView>> {
+    state.storage.list_items(&query).map_err(err)
+}
+
+#[tauri::command]
+pub fn quick_add(app: AppHandle, state: tauri::State<AppState>, text: String, tags: Vec<String>) -> CmdResult<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("пустая заметка".into());
+    }
+    // Item, job and tags in one transaction: a bad tag leaves nothing behind.
+    let id = state.storage.create_item_tagged(CaptureKind::Text, Some(text), None, &tags).map_err(err)?;
+    state.jobs.notify_one();
+    windows::hide_quick_add(&app);
+    notify_changed(&app, Some(&id));
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn set_field(app: AppHandle, state: tauri::State<AppState>, id: String, field: UserField, value: Option<String>) -> CmdResult<()> {
+    state.storage.set_user_field(&id, field, value.as_deref()).map_err(err)?;
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_archived(app: AppHandle, state: tauri::State<AppState>, id: String, archived: bool) -> CmdResult<()> {
+    state.storage.set_archived(&id, archived).map_err(err)?;
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_item(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
+    state.storage.delete_item(&id).map_err(err)?;
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn add_tag(app: AppHandle, state: tauri::State<AppState>, id: String, name: String) -> CmdResult<()> {
+    state.storage.assign_tag(&id, &name).map_err(err)?;
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn remove_tag(app: AppHandle, state: tauri::State<AppState>, id: String, tag_id: String) -> CmdResult<()> {
+    state.storage.unassign_tag(&id, &tag_id).map_err(err)?;
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_tags(state: tauri::State<AppState>) -> CmdResult<Vec<TagStat>> {
+    state.storage.list_tags().map_err(err)
+}
+
+#[tauri::command]
+pub fn reprocess(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
+    state.storage.enqueue_job(&id).map_err(err)?;
+    state.jobs.notify_one();
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn capture_screenshot(app: AppHandle) {
+    capture::start_screenshot(&app);
+}
+
+#[tauri::command]
+pub fn toggle_recording(app: AppHandle) {
+    capture::toggle_recording(&app);
+}
+
+#[derive(Serialize)]
+pub struct Status {
+    runtimes: Vec<RuntimeStatus>,
+    pending: i64,
+    recording_secs: Option<u64>,
+    screen_permission: bool,
+    idle_minutes: u64,
+    data_dir: String,
+}
+
+#[tauri::command]
+pub async fn status(state: tauri::State<'_, AppState>) -> CmdResult<Status> {
+    Ok(Status {
+        runtimes: state.ai.statuses().await,
+        pending: state.storage.pending_count().map_err(err)?,
+        recording_secs: state.recorder.elapsed_secs(),
+        screen_permission: putonstack_macos::screen_capture_allowed(),
+        idle_minutes: idle_minutes(&state.storage),
+        data_dir: state.data_dir.display().to_string(),
+    })
+}
+
+#[tauri::command]
+pub fn set_idle_minutes(state: tauri::State<AppState>, minutes: u64) -> CmdResult<()> {
+    state.storage.set_setting(IDLE_KEY, &minutes.clamp(1, MAX_IDLE_MIN).to_string()).map_err(err)
+}
+
+#[tauri::command]
+pub async fn stop_runtimes(state: tauri::State<'_, AppState>) -> CmdResult<()> {
+    state.ai.shutdown().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_permission_settings(pane: String) {
+    let pane = if pane == "microphone" { "Privacy_Microphone" } else { "Privacy_ScreenCapture" };
+    putonstack_macos::open_privacy_settings(pane);
+}
+
+#[tauri::command]
+pub fn reveal_data_dir(state: tauri::State<AppState>) {
+    let _ = std::process::Command::new("/usr/bin/open").arg(&state.data_dir).spawn();
+}
+
+#[tauri::command]
+pub fn hide_quick_add(app: AppHandle) {
+    windows::hide_quick_add(&app);
+}
+
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.restart();
+}

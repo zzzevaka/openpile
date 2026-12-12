@@ -176,7 +176,7 @@ impl Storage {
 
     pub fn list_items(&self, q: &ListQuery) -> Result<Vec<ItemView>> {
         let conn = self.conn();
-        let mut sql = String::from("SELECT i.id FROM items i WHERE i.deleted_at IS NULL");
+        let mut sql = format!("{ITEM_SELECT} WHERE i.deleted_at IS NULL");
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         sql.push_str(if q.archived {
             " AND i.archived_at IS NOT NULL"
@@ -208,21 +208,19 @@ impl Storage {
             }
         }
         sql.push_str(" ORDER BY i.created_at DESC LIMIT 500");
-        let ids: Vec<String> = {
-            let mut stmt = conn.prepare(&sql)?;
-            let rows = stmt.query_map(
-                rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())),
-                |r| r.get::<_, String>(0),
-            )?;
-            rows.collect::<std::result::Result<_, _>>()?
-        };
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(item) = load_item(&conn, &id)? {
-                out.push(item);
-            }
-        }
-        Ok(out)
+        let mut stmt = conn.prepare(&sql)?;
+        let raws: Vec<RawItem> = stmt
+            .query_map(rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())), raw_from_row)?
+            .collect::<std::result::Result<_, _>>()?;
+        let ids: Vec<&str> = raws.iter().map(|r| r.id.as_str()).collect();
+        let mut tags = tags_of(&conn, &ids)?;
+        Ok(raws
+            .into_iter()
+            .map(|raw| {
+                let t = tags.remove(&raw.id).unwrap_or_default();
+                assemble(raw, t)
+            })
+            .collect())
     }
 
     /// Set (Some) or clear (None → "return AI variant") a manual field.
@@ -552,9 +550,21 @@ struct RawItem {
     suggested_tags: Option<String>,
     transcript: Option<String>,
     image_text: Option<String>,
+    job: Option<LatestJob>,
 }
 
+/// Item + current AI result + latest job in one row. Callers append WHERE/ORDER.
+const ITEM_SELECT: &str = "SELECT i.id, i.kind, i.created_at, i.updated_at, i.archived_at, i.content_text, i.attachment_path,
+        i.title_user, i.description_user, r.title, r.description, r.suggested_tags, r.transcript, r.image_text,
+        j.status, j.error, j.model, j.started_at, j.finished_at
+ FROM items i
+ LEFT JOIN processing_results r ON r.id=i.current_result_id
+ LEFT JOIN processing_jobs j ON j.id=(SELECT id FROM processing_jobs WHERE item_id=i.id ORDER BY created_at DESC LIMIT 1)";
+
 fn raw_from_row(r: &Row) -> rusqlite::Result<RawItem> {
+    let job = r.get::<_, Option<String>>(14)?.map(|status| -> rusqlite::Result<LatestJob> {
+        Ok(LatestJob { status, error: r.get(15)?, model: r.get(16)?, started_at: r.get(17)?, finished_at: r.get(18)? })
+    });
     Ok(RawItem {
         id: r.get(0)?,
         kind: CaptureKind::parse(&r.get::<_, String>(1)?).unwrap_or(CaptureKind::Text),
@@ -570,48 +580,41 @@ fn raw_from_row(r: &Row) -> rusqlite::Result<RawItem> {
         suggested_tags: r.get(11)?,
         transcript: r.get(12)?,
         image_text: r.get(13)?,
+        job: job.transpose()?,
     })
+}
+
+/// Tags of many items in one query, in assignment order.
+fn tags_of(conn: &Connection, ids: &[&str]) -> Result<std::collections::HashMap<String, Vec<Tag>>> {
+    let mut out: std::collections::HashMap<String, Vec<Tag>> = std::collections::HashMap::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    let json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
+    let mut stmt = conn.prepare_cached(
+        "SELECT it.item_id, t.id, t.name FROM item_tags it JOIN tags t ON t.id=it.tag_id
+         WHERE t.deleted_at IS NULL AND it.item_id IN (SELECT value FROM json_each(?1))
+         ORDER BY it.created_at",
+    )?;
+    let rows = stmt.query_map([json], |r| Ok((r.get::<_, String>(0)?, Tag { id: r.get(1)?, name: r.get(2)? })))?;
+    for row in rows {
+        let (item, tag) = row?;
+        out.entry(item).or_default().push(tag);
+    }
+    Ok(out)
 }
 
 fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
     let raw = conn
-        .query_row(
-            "SELECT i.id, i.kind, i.created_at, i.updated_at, i.archived_at, i.content_text, i.attachment_path,
-                    i.title_user, i.description_user, r.title, r.description, r.suggested_tags, r.transcript, r.image_text
-             FROM items i LEFT JOIN processing_results r ON r.id=i.current_result_id
-             WHERE i.id=?1 AND i.deleted_at IS NULL",
-            [id],
-            raw_from_row,
-        )
+        .query_row(&format!("{ITEM_SELECT} WHERE i.id=?1 AND i.deleted_at IS NULL"), [id], raw_from_row)
         .optional()?;
     let Some(raw) = raw else { return Ok(None) };
+    let tags = tags_of(conn, &[id])?.remove(id).unwrap_or_default();
+    Ok(Some(assemble(raw, tags)))
+}
 
-    let tags: Vec<Tag> = {
-        let mut stmt = conn.prepare(
-            "SELECT t.id, t.name FROM item_tags it JOIN tags t ON t.id=it.tag_id
-             WHERE it.item_id=?1 AND t.deleted_at IS NULL ORDER BY it.created_at",
-        )?;
-        let rows = stmt.query_map([id], |r| Ok(Tag { id: r.get(0)?, name: r.get(1)? }))?;
-        rows.collect::<std::result::Result<_, _>>()?
-    };
-
-    let job: Option<LatestJob> = conn
-        .query_row(
-            "SELECT status, error, model, started_at, finished_at FROM processing_jobs
-             WHERE item_id=?1 ORDER BY created_at DESC LIMIT 1",
-            [id],
-            |r| {
-                Ok(LatestJob {
-                    status: r.get(0)?,
-                    error: r.get(1)?,
-                    model: r.get(2)?,
-                    started_at: r.get(3)?,
-                    finished_at: r.get(4)?,
-                })
-            },
-        )
-        .optional()?;
-
+/// Resolves user/AI/placeholder fields and filters suggestions already assigned.
+fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
     let assigned: std::collections::HashSet<String> =
         tags.iter().filter_map(|t| normalize_tag(&t.name).ok()).collect();
     let suggested_tags: Vec<String> = raw
@@ -632,7 +635,7 @@ fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
         raw.ai_description.as_deref(),
         String::new,
     );
-    let (job_status, job_error, model, processing_ms) = match job {
+    let (job_status, job_error, model, processing_ms) = match raw.job {
         Some(j) => {
             let st = JobStatus::parse(&j.status);
             let ms = match (st, j.started_at, j.finished_at) {
@@ -643,7 +646,7 @@ fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
         }
         None => (None, None, None, None),
     };
-    Ok(Some(ItemView {
+    ItemView {
         id: raw.id,
         kind: raw.kind,
         created_at: raw.created_at,
@@ -663,7 +666,7 @@ fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
         job_error,
         model,
         processing_ms,
-    }))
+    }
 }
 
 /// Rebuild the FTS row of one item from the resolved card fields.
@@ -944,6 +947,25 @@ mod tests {
         assert_eq!(s.pending_count().unwrap(), 0);
         assert!(matches!(s.complete_job(&job, &ai("t"), None, "m", "v"), Err(StorageError::NotFound)));
         assert!(matches!(s.delete_item(&id), Err(StorageError::NotFound)));
+    }
+
+    #[test]
+    fn list_batches_tags_and_jobs_per_item() {
+        let (_d, s) = store();
+        let a = s.create_item(CaptureKind::Text, Some("a"), None).unwrap();
+        let b = s.create_item(CaptureKind::Text, Some("b"), None).unwrap();
+        s.assign_tag(&a, "one").unwrap();
+        s.assign_tag(&a, "two").unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.complete_job(&job, &ai("A"), None, "m", "v").unwrap();
+        let list = s.list_items(&ListQuery::default()).unwrap();
+        let get = |id: &str| list.iter().find(|i| i.id == id).unwrap();
+        let names: Vec<_> = get(&a).tags.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["one", "two"], "assignment order kept");
+        assert!(get(&b).tags.is_empty());
+        assert_eq!(get(&a).job_status, Some(JobStatus::Completed));
+        assert_eq!(get(&b).job_status, Some(JobStatus::Pending));
+        assert_eq!(get(&a).title, "A");
     }
 
     #[test]
