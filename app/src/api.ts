@@ -58,9 +58,7 @@ export interface Status {
 }
 
 export interface ListQuery {
-  archived: boolean;
   query?: string;
-  tag_id?: string;
 }
 
 export const api = {
@@ -68,7 +66,6 @@ export const api = {
   quickAdd: (text: string, tags: string[]) => invoke<string>("quick_add", { text, tags }),
   setField: (id: string, field: "title" | "description", value: string | null) =>
     invoke<void>("set_field", { id, field, value }),
-  setArchived: (id: string, archived: boolean) => invoke<void>("set_archived", { id, archived }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
   addTag: (id: string, name: string) => invoke<void>("add_tag", { id, name }),
   removeTag: (id: string, tagId: string) => invoke<void>("remove_tag", { id, tagId }),

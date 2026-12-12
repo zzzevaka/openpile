@@ -54,11 +54,6 @@ input, textarea { font: inherit; color: inherit; }
 
 .cols { flex: 1; display: flex; min-height: 0; }
 
-.side { width: 210px; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-.side-h { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding: 14px 10px 4px; }
-.side-link { display: flex; justify-content: space-between; gap: 8px; align-items: center; width: 100%; text-align: left; height: 30px; padding: 0 10px; border: 0; background: transparent; border-radius: 6px; }
-.side-link:hover { background: #eeece7; }
-.side-link.active { background: var(--accent-bg); font-weight: 600; }
 .err-count { color: var(--err); font-weight: 600; }
 .models-toggle { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; justify-content: flex-start; color: var(--muted); }
 .rt-dots { display: inline-flex; gap: 4px; }

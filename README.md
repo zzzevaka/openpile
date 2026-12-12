@@ -1,14 +1,14 @@
 # putonstack — PoC
 
 Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, process locally
-(llama-server + whisper-server on Metal), triage in Inbox.
+(llama-server + whisper-server on Metal), triage in one Stack.
 
 ## Layout
 - `crates/core` — domain types, tag normalization, field priority (user > AI > placeholder)
 - `crates/storage` — SQLite (WAL) + FTS5 trigram, the only DB owner
 - `crates/ai` — supervisor for llama-server / whisper-server, prompts, JSON-schema output
 - `crates/macos` — screen capture permission + `screencapture -i`, mic recording (cpal → 16 kHz WAV)
-- `app/` — Tauri 2 + React UI (Inbox, Quick Add), tray menu, global shortcuts
+- `app/` — Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
 
 ## Prerequisites
 `brew install llama.cpp whisper-cpp`, rustup, Node. Models in
@@ -28,15 +28,15 @@ Signed with the Apple Development identity in `tauri.conf.json`, so permissions 
 ```bash
 cargo test --workspace        # core, storage, ai (fake model server), macos, app pipeline
 cargo clippy --workspace --all-targets
-cd app && npm test            # Vitest: formatting, Quick Add, Inbox with mocked Tauri IPC
+cd app && npm test            # Vitest: formatting, Quick Add, Stack with mocked Tauri IPC
 ```
 Not covered by automated tests (check by hand): real screen capture and permission prompts,
 microphone recording, global shortcuts, tray menu, multi-monitor Quick Add placement.
 
 ## Hotkeys
-Ctrl+Option+Space Inbox · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctrl+Option+R voice start/stop
+Ctrl+Option+Space Stack · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctrl+Option+R voice start/stop
 
 ## PoC deviations from the design doc
 - llama/whisper binaries come from Homebrew, not vendored sidecars.
 - rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
-- Models downloaded manually (no in-app download UI yet); no clipboard paste / drag & drop; no Settings window (Models panel in Inbox).
+- Models downloaded manually (no in-app download UI yet); no clipboard paste / drag & drop; no Settings window (Models panel in Stack).

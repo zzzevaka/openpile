@@ -43,13 +43,6 @@ pub fn set_field(app: AppHandle, state: tauri::State<AppState>, id: String, fiel
 }
 
 #[tauri::command]
-pub fn set_archived(app: AppHandle, state: tauri::State<AppState>, id: String, archived: bool) -> CmdResult<()> {
-    state.storage.set_archived(&id, archived).map_err(err)?;
-    notify_changed(&app, Some(&id));
-    Ok(())
-}
-
-#[tauri::command]
 pub fn delete_item(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
     state.storage.delete_item(&id).map_err(err)?;
     notify_changed(&app, Some(&id));

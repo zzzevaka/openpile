@@ -27,7 +27,7 @@ fn main() {
         .init();
 
     let ctrl_alt = Some(Modifiers::CONTROL | Modifiers::ALT);
-    let sc_inbox = Shortcut::new(ctrl_alt, Code::Space);
+    let sc_stack = Shortcut::new(ctrl_alt, Code::Space);
     let sc_add = Shortcut::new(ctrl_alt, Code::KeyT);
     let sc_shot = Shortcut::new(ctrl_alt, Code::KeyS);
     let sc_rec = Shortcut::new(ctrl_alt, Code::KeyR);
@@ -35,15 +35,15 @@ fn main() {
     let app = tauri::Builder::default()
         // First plugin: a second launch must not start its own worker and model processes
         // (it would also kill the first instance's runtimes via the pid files).
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| windows::show_inbox(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| windows::show_stack(app)))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, sc, ev| {
                     if ev.state() != ShortcutState::Pressed {
                         return;
                     }
-                    if sc == &sc_inbox {
-                        windows::show_inbox(app);
+                    if sc == &sc_stack {
+                        windows::show_stack(app);
                     } else if sc == &sc_add {
                         windows::show_quick_add(app);
                     } else if sc == &sc_shot {
@@ -75,14 +75,14 @@ fn main() {
             let items = tray::build_tray(app.handle())?;
             *app.state::<AppState>().tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(items);
 
-            for sc in [sc_inbox, sc_add, sc_shot, sc_rec] {
+            for sc in [sc_stack, sc_add, sc_shot, sc_rec] {
                 if let Err(e) = app.global_shortcut().register(sc) {
                     tracing::warn!("shortcut {sc:?} not registered: {e}");
                 }
             }
             worker::spawn_worker(app.handle().clone());
             tray::refresh_tray(app.handle());
-            windows::show_inbox(app.handle());
+            windows::show_stack(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -99,7 +99,6 @@ fn main() {
             commands::list_items,
             commands::quick_add,
             commands::set_field,
-            commands::set_archived,
             commands::delete_item,
             commands::add_tag,
             commands::remove_tag,

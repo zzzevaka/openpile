@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::pipeline;
 use crate::state::AppState;
 use crate::tray::{notify_changed, refresh_tray};
-use crate::windows::show_inbox;
+use crate::windows::show_stack;
 
 /// Common tail of every file capture: store, wake the worker, tell the UI.
 fn finish(app: &AppHandle, kind: CaptureKind, staged: &Path, name: &str) {
@@ -43,7 +43,7 @@ pub fn start_screenshot(app: &AppHandle) {
             Ok((false, _)) => tracing::info!("screenshot cancelled"),
             Err(MacError::NoScreenPermission) => {
                 putonstack_macos::request_screen_capture();
-                show_inbox(&app);
+                show_stack(&app);
                 let _ = app.emit("permission-needed", "screen");
             }
             Err(e) => tracing::error!("screenshot failed: {e}"),
@@ -70,7 +70,7 @@ fn stop_recording(app: &AppHandle) {
     if rec.peak == 0.0 {
         // macOS delivers digital silence when microphone access is denied.
         let _ = std::fs::remove_file(&rec.path);
-        show_inbox(app);
+        show_stack(app);
         let _ = app.emit("permission-needed", "microphone");
         return;
     }
@@ -102,7 +102,7 @@ fn start_recording(app: &AppHandle) {
             _ => None,
         };
         if let Some(b) = banner {
-            show_inbox(app);
+            show_stack(app);
             let _ = app.emit("permission-needed", b);
         }
         return;

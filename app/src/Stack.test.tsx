@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Item, Status } from "./api";
 import { calls, emit, handlers, resetMock } from "./tauriMock";
-import { Inbox } from "./Inbox";
+import { Stack } from "./Stack";
 
 // jsdom has no layout.
 Element.prototype.scrollIntoView = () => {};
@@ -54,48 +54,55 @@ afterEach(cleanup);
 
 const cmds = (name: string) => calls.filter((c) => c.cmd === name).map((c) => c.args);
 
-describe("Inbox", () => {
+describe("Stack", () => {
   it("lists items, shows the first card and failed status", async () => {
-    render(<Inbox />);
+    render(<Stack />);
     await screen.findAllByText("Заметка a");
     expect(screen.getByText("Не удалось обработать: timeout")).toBeTruthy();
     expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка a");
     expect(screen.getByText("3 записи")).toBeTruthy();
   });
 
-  it("keyboard triage: arrows move, E archives, Cmd+Backspace deletes", async () => {
-    render(<Inbox />);
+  it("keyboard triage: arrows move, Cmd+Backspace deletes, no archive", async () => {
+    render(<Stack />);
     await screen.findAllByText("Заметка a");
     fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
     await waitFor(() => expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка b"));
-    // Russian layout: E key produces "у"; shortcuts go by the physical key.
+    // E used to archive; the stack has no archive any more.
     fireEvent.keyDown(window, { key: "у", code: "KeyE" });
     fireEvent.keyDown(window, { key: "Backspace", code: "Backspace", metaKey: true });
-    await waitFor(() => {
-      expect(cmds("set_archived")).toEqual([{ id: "b", archived: true }]);
-      expect(cmds("delete_item")).toHaveLength(1);
-    });
+    await waitFor(() => expect(cmds("delete_item")).toEqual([{ id: "b" }]));
+    expect(cmds("set_archived")).toHaveLength(0);
+    expect(screen.queryByText("В архив")).toBeNull();
   });
 
-  it("search and tag filter are sent to the backend", async () => {
-    render(<Inbox />);
+  it("one stack: no sidebar filters, search goes to the backend", async () => {
+    render(<Stack />);
     await screen.findAllByText("Заметка a");
+    expect(screen.getByRole("heading", { name: "Stack" })).toBeTruthy();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByText("Архив")).toBeNull();
+    expect(cmds("list_items")[0]).toEqual({ query: {} });
     fireEvent.change(screen.getByPlaceholderText(/Поиск/), { target: { value: "банк" } });
-    fireEvent.click(screen.getByText("# работа"));
-    await waitFor(() =>
-      expect(cmds("list_items")).toContainEqual({ query: { archived: false, query: "банк", tag_id: "t1" } }),
-    );
+    await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: { query: "банк" } }));
+  });
+
+  it("Russian layout: physical keys still drive shortcuts", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.keyDown(window, { key: "о", code: "KeyJ" });
+    await waitFor(() => expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка b"));
   });
 
   it("adds a suggested tag in one click", async () => {
-    render(<Inbox />);
+    render(<Stack />);
     fireEvent.click(await screen.findByText(/\+ покупки/));
     await waitFor(() => expect(cmds("add_tag")).toEqual([{ id: "a", name: "покупки" }]));
   });
 
   it("does not overwrite a title being edited when the AI result arrives", async () => {
     items = [mk("a", { title: "Заметка", title_source: "placeholder", job_status: "running" })];
-    render(<Inbox />);
+    render(<Stack />);
     const title = (await screen.findByLabelText("Заголовок")) as HTMLTextAreaElement;
     fireEvent.focus(title);
     fireEvent.change(title, { target: { value: "Мой заголовок" } });
@@ -108,7 +115,7 @@ describe("Inbox", () => {
   });
 
   it("shows the permission banner when capture is denied", async () => {
-    render(<Inbox />);
+    render(<Stack />);
     await screen.findAllByText("Заметка a");
     await act(async () => emit("permission-needed", "screen"));
     fireEvent.click(screen.getByText("Открыть настройки"));
@@ -116,7 +123,7 @@ describe("Inbox", () => {
   });
 
   it("no microphone: banner without a settings button", async () => {
-    render(<Inbox />);
+    render(<Stack />);
     await screen.findAllByText("Заметка a");
     await act(async () => emit("permission-needed", "no-input"));
     expect(screen.getByText(/Не найден микрофон/)).toBeTruthy();
@@ -127,7 +134,7 @@ describe("Inbox", () => {
     let release: (v: Item[]) => void = () => {};
     handlers.list_items = (args: { query: { query?: string } }) =>
       args.query.query === "ба" ? new Promise<Item[]>((r) => (release = r)) : args.query.query === "банк" ? [mk("z")] : items;
-    render(<Inbox />);
+    render(<Stack />);
     await screen.findAllByText("Заметка a");
     const search = screen.getByPlaceholderText(/Поиск/);
     fireEvent.change(search, { target: { value: "ба" } });

@@ -1,16 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, fileUrl, Item, Kind, Status, TagStat, thumbUrl } from "./api";
+import { api, fileUrl, Item, Status, TagStat, thumbUrl } from "./api";
 import { fmtSecs, kindLabel, plural, timeLabel, toMarkdown } from "./format";
 
-type StatusFilter = "queue" | "failed" | null;
-
-export function Inbox() {
-  const [archived, setArchived] = useState(false);
+/** One stack of captures, newest first: list on the left, card on the right. */
+export function Stack() {
   const [query, setQuery] = useState("");
-  const [tagId, setTagId] = useState<string | null>(null);
-  const [kind, setKind] = useState<Kind | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [tags, setTags] = useState<TagStat[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -26,7 +21,7 @@ export function Inbox() {
     const seq = ++loadSeq.current;
     try {
       const [list, tagList] = await Promise.all([
-        api.listItems({ archived, query: query || undefined, tag_id: tagId ?? undefined }),
+        api.listItems({ query: query || undefined }),
         api.listTags(),
       ]);
       if (seq !== loadSeq.current) return;
@@ -35,7 +30,7 @@ export function Inbox() {
     } catch (e) {
       console.error("load failed", e);
     }
-  }, [archived, query, tagId]);
+  }, [query]);
 
   const loadStatus = useCallback(async () => setStatus(await api.status()), []);
 
@@ -57,20 +52,10 @@ export function Inbox() {
     };
   }, [load, loadStatus, showModels]);
 
-  const visible = useMemo(
-    () =>
-      items.filter(
-        (i) =>
-          (!kind || i.kind === kind) &&
-          (statusFilter !== "queue" || i.job_status === "pending" || i.job_status === "running") &&
-          (statusFilter !== "failed" || i.job_status === "failed"),
-      ),
-    [items, kind, statusFilter],
-  );
+  const visible = items;
 
   const selected = visible.find((i) => i.id === selectedId) ?? visible[0] ?? null;
   const queued = items.filter((i) => i.job_status === "pending" || i.job_status === "running").length;
-  const failed = items.filter((i) => i.job_status === "failed").length;
 
   const move = (delta: number) => {
     if (!visible.length) return;
@@ -85,12 +70,6 @@ export function Inbox() {
     const idx = visible.findIndex((i) => i.id === selected.id);
     const next = visible[idx + 1] ?? visible[idx - 1];
     setSelectedId(next?.id ?? null);
-  };
-
-  const archive = async () => {
-    if (!selected) return;
-    selectAfterRemoval();
-    await api.setArchived(selected.id, !selected.archived);
   };
 
   const remove = async () => {
@@ -124,8 +103,6 @@ export function Inbox() {
       } else if (e.key === "ArrowUp" || e.code === "KeyK") {
         e.preventDefault();
         move(-1);
-      } else if (e.code === "KeyE" && !e.metaKey) {
-        archive();
       } else if (e.code === "KeyT" && !e.metaKey) {
         e.preventDefault();
         tagInputRef.current?.focus();
@@ -141,20 +118,18 @@ export function Inbox() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const nav = (fn: () => void) => () => {
-    fn();
-    setSelectedId(null);
-  };
-
   return (
     <div className="app">
       <header className="top">
-        <h1>{archived ? "Архив" : "Inbox"}</h1>
+        <h1>Stack</h1>
         <span className="muted">
           {visible.length} {plural(visible.length, "запись", "записи", "записей")}
           {queued > 0 && ` · ${queued} в обработке`}
         </span>
         <div className="grow" />
+        <button className="models-toggle" onClick={() => setShowModels(!showModels)} title="Модели и настройки">
+          <RuntimeDots status={status} /> Модели
+        </button>
         <div className="capture-buttons">
           <button onClick={() => api.captureScreenshot()} title="Ctrl+Option+S">Скриншот</button>
           <button
@@ -198,49 +173,11 @@ export function Inbox() {
       )}
 
       <div className="cols">
-        <nav className="side" aria-label="Фильтры">
-          <SideLink active={!archived && !tagId && !kind && !statusFilter} onClick={nav(() => { setArchived(false); setTagId(null); setKind(null); setStatusFilter(null); })}>
-            <span>Inbox</span>
-          </SideLink>
-          <SideLink active={archived && !tagId && !kind && !statusFilter} onClick={nav(() => { setArchived(true); setTagId(null); setKind(null); setStatusFilter(null); })}>
-            <span>Архив</span>
-          </SideLink>
-
-          <div className="side-h">Тип</div>
-          {(["text", "screenshot", "audio"] as Kind[]).map((k) => (
-            <SideLink key={k} active={kind === k} onClick={nav(() => setKind(kind === k ? null : k))}>
-              <span>{k === "text" ? "Текст" : k === "screenshot" ? "Скриншоты" : "Аудио"}</span>
-            </SideLink>
-          ))}
-
-          <div className="side-h">Обработка</div>
-          <SideLink active={statusFilter === "queue"} onClick={nav(() => setStatusFilter(statusFilter === "queue" ? null : "queue"))}>
-            <span>В очереди</span>
-            <span className="muted">{queued || ""}</span>
-          </SideLink>
-          <SideLink active={statusFilter === "failed"} onClick={nav(() => setStatusFilter(statusFilter === "failed" ? null : "failed"))}>
-            <span>С ошибкой</span>
-            <span className="err-count">{failed || ""}</span>
-          </SideLink>
-
-          <div className="side-h">Теги</div>
-          {tags.filter((t) => t.count > 0).map((t) => (
-            <SideLink key={t.id} active={tagId === t.id} onClick={nav(() => setTagId(tagId === t.id ? null : t.id))}>
-              <span className="ellipsis"># {t.name}</span>
-              <span className="muted">{t.count}</span>
-            </SideLink>
-          ))}
-
-          <div className="grow" />
-          <button className="models-toggle" onClick={() => setShowModels(!showModels)}>
-            <RuntimeDots status={status} /> Модели
-          </button>
-        </nav>
 
         <div className="list" role="listbox" aria-label="Записи">
           {visible.length === 0 && (
             <div className="empty">
-              {query ? "Ничего не найдено" : archived ? "Архив пуст" : "Пусто. Ctrl+Option+T — заметка, Ctrl+Option+S — скриншот, Ctrl+Option+R — голос."}
+              {query ? "Ничего не найдено" : "Пусто. Ctrl+Option+T — заметка, Ctrl+Option+S — скриншот, Ctrl+Option+R — голос."}
             </div>
           )}
           {visible.map((it) => (
@@ -257,7 +194,6 @@ export function Inbox() {
               item={selected}
               allTags={tags}
               tagInputRef={tagInputRef}
-              onArchive={archive}
               onDelete={remove}
               onCopy={copyMd}
             />
@@ -269,21 +205,12 @@ export function Inbox() {
 
       <footer className="keys">
         <span>↑ ↓ выбор</span>
-        <span>E архив</span>
         <span>T теги</span>
         <span>⌘C Markdown</span>
         <span>⌘⌫ удалить</span>
         <span>⌘F поиск</span>
       </footer>
     </div>
-  );
-}
-
-function SideLink({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button className={"side-link" + (active ? " active" : "")} onClick={onClick}>
-      {children}
-    </button>
   );
 }
 
@@ -332,14 +259,12 @@ function Detail({
   item,
   allTags,
   tagInputRef,
-  onArchive,
   onDelete,
   onCopy,
 }: {
   item: Item;
   allTags: TagStat[];
   tagInputRef: React.RefObject<HTMLInputElement | null>;
-  onArchive: () => void;
   onDelete: () => void;
   onCopy: () => void;
 }) {
@@ -381,9 +306,6 @@ function Detail({
           {item.updated_at - item.created_at > 2000 && ` · изменено ${timeLabel(item.updated_at)}`}
         </span>
         <div className="grow" />
-        <button onClick={onArchive}>
-          {item.archived ? "В Inbox" : "В архив"} <span className="muted">E</span>
-        </button>
         <button
           onClick={() => {
             onCopy();
@@ -628,7 +550,7 @@ function ModelsPanel({ status, onClose }: { status: Status; onClose: () => void 
         <button onClick={() => api.revealDataDir()}>Показать в Finder</button>
       </div>
       <p className="muted small">
-        Хоткеи: Ctrl+Option+Space — Inbox, Ctrl+Option+T — заметка, Ctrl+Option+S — скриншот, Ctrl+Option+R — запись голоса.
+        Хоткеи: Ctrl+Option+Space — Stack, Ctrl+Option+T — заметка, Ctrl+Option+S — скриншот, Ctrl+Option+R — запись голоса.
       </p>
     </div>
   );

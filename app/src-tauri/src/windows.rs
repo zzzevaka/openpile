@@ -1,9 +1,9 @@
-//! Inbox and Quick Add windows.
+//! Stack and Quick Add windows.
 
 use tauri::{AppHandle, Emitter, Manager};
 
-pub fn show_inbox(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("inbox") {
+pub fn show_stack(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("stack") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();

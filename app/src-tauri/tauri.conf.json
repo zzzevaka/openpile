@@ -13,7 +13,7 @@
     "macOSPrivateApi": true,
     "windows": [
       {
-        "label": "inbox",
+        "label": "stack",
         "title": "putonstack",
         "width": 1180,
         "height": 760,

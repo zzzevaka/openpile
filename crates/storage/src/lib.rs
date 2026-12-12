@@ -30,8 +30,9 @@ pub type Result<T> = std::result::Result<T, StorageError>;
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct ListQuery {
+    /// None = archived and active together (the UI shows one stack).
     #[serde(default)]
-    pub archived: bool,
+    pub archived: Option<bool>,
     pub query: Option<String>,
     pub tag_id: Option<String>,
 }
@@ -199,11 +200,11 @@ impl Storage {
         let conn = self.read();
         let mut sql = format!("{ITEM_SELECT} WHERE i.deleted_at IS NULL");
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
-        sql.push_str(if q.archived {
-            " AND i.archived_at IS NOT NULL"
-        } else {
-            " AND i.archived_at IS NULL"
-        });
+        match q.archived {
+            Some(true) => sql.push_str(" AND i.archived_at IS NOT NULL"),
+            Some(false) => sql.push_str(" AND i.archived_at IS NULL"),
+            None => {}
+        }
         if let Some(tag) = q.tag_id.as_deref().filter(|t| !t.is_empty()) {
             args.push(Box::new(tag.to_string()));
             sql.push_str(&format!(
@@ -826,10 +827,11 @@ mod tests {
         s.claim_next_job().unwrap().unwrap();
         assert_eq!(s.recover_running_jobs().unwrap(), 1);
         s.set_archived(&id, true).unwrap();
-        assert!(s.list_items(&ListQuery::default()).unwrap().is_empty());
-        assert_eq!(s.list_items(&ListQuery { archived: true, ..Default::default() }).unwrap().len(), 1);
+        assert_eq!(s.list_items(&ListQuery::default()).unwrap().len(), 1, "default = one stack, archived included");
+        assert!(s.list_items(&ListQuery { archived: Some(false), ..Default::default() }).unwrap().is_empty());
+        assert_eq!(s.list_items(&ListQuery { archived: Some(true), ..Default::default() }).unwrap().len(), 1);
         s.delete_item(&id).unwrap();
-        assert!(s.list_items(&ListQuery { archived: true, ..Default::default() }).unwrap().is_empty());
+        assert!(s.list_items(&ListQuery::default()).unwrap().is_empty());
         assert_eq!(s.pending_count().unwrap(), 0);
     }
 
@@ -939,8 +941,9 @@ mod tests {
         s.assign_tag(&id, "финансы").unwrap();
         assert_eq!(s.list_items(&q("финанс")).unwrap().len(), 1, "tag names indexed");
         s.set_archived(&id, true).unwrap();
-        assert!(s.list_items(&q("финанс")).unwrap().is_empty());
-        let archived = ListQuery { archived: true, query: Some("финанс".into()), tag_id: None };
+        let active = ListQuery { archived: Some(false), query: Some("финанс".into()), tag_id: None };
+        assert!(s.list_items(&active).unwrap().is_empty());
+        let archived = ListQuery { archived: Some(true), query: Some("финанс".into()), tag_id: None };
         assert_eq!(s.list_items(&archived).unwrap().len(), 1);
     }
 

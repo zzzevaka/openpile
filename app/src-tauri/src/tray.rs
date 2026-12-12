@@ -46,7 +46,7 @@ pub fn refresh_tray(app: &AppHandle) {
 }
 
 pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
-    let inbox = MenuItem::with_id(app, "inbox", "Show Inbox", true, Some("Ctrl+Alt+Space"))?;
+    let stack = MenuItem::with_id(app, "stack", "Show Stack", true, Some("Ctrl+Alt+Space"))?;
     let add = MenuItem::with_id(app, "add", "Add Text", true, Some("Ctrl+Alt+T"))?;
     let shot = MenuItem::with_id(app, "shot", "Capture Screenshot", true, Some("Ctrl+Alt+S"))?;
     let record = MenuItem::with_id(app, "record", "Record Audio", true, Some("Ctrl+Alt+R"))?;
@@ -55,7 +55,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
     let menu = Menu::with_items(
         app,
         &[
-            &inbox,
+            &stack,
             &add,
             &shot,
             &record,
@@ -70,7 +70,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
-            "inbox" => windows::show_inbox(app),
+            "stack" => windows::show_stack(app),
             "add" => windows::show_quick_add(app),
             "shot" => capture::start_screenshot(app),
             "record" => capture::toggle_recording(app),
