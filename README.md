@@ -8,6 +8,8 @@ Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, pr
 - `crates/storage` — SQLite (WAL) + FTS5 trigram, the only DB owner
 - `crates/ai` — supervisor for llama-server / whisper-server, prompts, JSON-schema output
 - `crates/macos` — screen capture permission + `screencapture -i`, mic recording (cpal → 16 kHz WAV)
+- Recording uses the default input. What is playing is paused first and goes on afterwards (`crates/macos/src/playback.rs`,
+  through the private MediaRemote framework), because Bluetooth headphones change their volume when their microphone opens
 - Reminders: rules in `crates/core/src/reminder.rs`, scheduling in `app/src-tauri/src/reminders.rs`; macOS delivers them (`UNUserNotificationCenter`), also while the app is closed
 - `app/` — Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
 

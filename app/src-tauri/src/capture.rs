@@ -93,7 +93,7 @@ pub fn start_dictation(app: &AppHandle) -> Result<(), String> {
     if !pipeline::processing_enabled(&state.storage, CaptureKind::Audio) {
         return Err("audio_off".into());
     }
-    if state.recorder.is_recording() {
+    if state.starting.load(Ordering::SeqCst) || state.recorder.is_recording() {
         return Err("recorder_busy".into());
     }
     let part = pipeline::staging_path(&state.data_dir, &format!("{}.wav.part", uuid::Uuid::now_v7()))
@@ -109,6 +109,11 @@ pub fn start_dictation(app: &AppHandle) -> Result<(), String> {
             e => e.to_string(),
         });
     }
+    if !state.dictating.load(Ordering::SeqCst) {
+        // The dialog was closed while the microphone was opening.
+        let _ = state.recorder.stop();
+        return Ok(());
+    }
     watch_recording(app);
     refresh_tray(app);
     Ok(())
@@ -122,7 +127,10 @@ pub async fn stop_dictation(app: &AppHandle) -> Result<String, String> {
     }
     let stopped = state.recorder.stop();
     refresh_tray(app);
-    let rec = stopped.and_then(Stopped::save).map_err(|e| e.to_string())?;
+    let rec = match stopped.and_then(Stopped::save) {
+        Err(MacError::NotRecording) => return Ok(String::new()), // stopped before it had started
+        other => other.map_err(|e| e.to_string())?,
+    };
     let result = match unusable(&rec) {
         Some(Unusable::Silent) => Err("no_mic_access".into()),
         Some(Unusable::Short) => Ok(String::new()),
@@ -145,6 +153,9 @@ fn cancel_dictation(app: &AppHandle) {
 
 pub fn toggle_recording(app: &AppHandle) {
     let state = app.state::<AppState>();
+    if state.starting.load(Ordering::SeqCst) {
+        return; // pressed twice
+    }
     let note_running = state.recorder.is_recording() && !state.dictating.load(Ordering::SeqCst);
     if state.comment_target().is_some() && !note_running {
         // With the comment dialog open, the hotkey and the tray dictate into it.
@@ -154,10 +165,15 @@ pub fn toggle_recording(app: &AppHandle) {
     }
     if note_running {
         stop_recording(app);
-    } else {
-        start_recording(app);
+        refresh_tray(app);
+    } else if !state.starting.swap(true, Ordering::SeqCst) {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            start_recording(&app);
+            app.state::<AppState>().starting.store(false, Ordering::SeqCst);
+            refresh_tray(&app);
+        });
     }
-    refresh_tray(app);
 }
 
 /// Stops without saving (recorder window: Esc / Cancel).
@@ -234,10 +250,10 @@ fn save_stopped(app: &AppHandle, profile: &str, stopped: Stopped) {
 
 /// Quitting during a voice note keeps it; it is processed after the next start.
 pub fn save_on_exit(state: &AppState) {
+    let Ok(stopped) = state.recorder.stop_on_exit() else { return };
     if state.dictating.load(Ordering::SeqCst) {
         return;
     }
-    let Ok(stopped) = state.recorder.stop() else { return };
     let profile = lock(&state.recording_profile).clone();
     let saved = stopped.save().map_err(|e| e.to_string()).and_then(|rec| match unusable(&rec) {
         Some(_) => Ok(()),
@@ -255,6 +271,7 @@ fn start_recording(app: &AppHandle) {
         Ok(p) => p,
         Err(e) => return tracing::error!("staging dir: {e}"),
     };
+    let profile = state.storage.active_profile().unwrap_or_default();
     if let Err(e) = state.recorder.start(part) {
         tracing::error!("start recording: {e}");
         // Banner kinds: "microphone" = permission, "no-input" = no device; other errors only log.
@@ -269,7 +286,7 @@ fn start_recording(app: &AppHandle) {
         }
         return;
     }
-    *lock(&state.recording_profile) = state.storage.active_profile().unwrap_or_default();
+    *lock(&state.recording_profile) = profile;
     show_recorder(app);
     watch_recording(app);
 }

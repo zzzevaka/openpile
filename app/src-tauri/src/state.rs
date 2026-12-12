@@ -56,6 +56,8 @@ pub struct AppState {
     pub capturing: AtomicBool,
     /// Screenshot whose comment dialog is open.
     pub commenting: Mutex<Option<CommentTarget>>,
+    /// The microphone is being opened, which takes a moment.
+    pub starting: AtomicBool,
     /// The running recording is dictation for that comment, not a voice note.
     pub dictating: AtomicBool,
     /// Profile of the running voice note: the one it was started in.
@@ -89,6 +91,7 @@ impl AppState {
             tray: Default::default(),
             capturing: AtomicBool::new(false),
             commenting: Default::default(),
+            starting: AtomicBool::new(false),
             dictating: AtomicBool::new(false),
             recording_profile: Default::default(),
             recording_gen: AtomicU64::new(0),

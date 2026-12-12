@@ -1,7 +1,7 @@
 //! macOS integration: screen capture permission + area screenshot, microphone recording.
 
-mod input;
 pub mod notifications;
+mod playback;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -109,6 +109,7 @@ struct Active {
 #[derive(Default)]
 pub struct Recorder {
     active: Mutex<Option<Active>>,
+    playback: playback::Playback,
 }
 
 fn input_stream<T>(
@@ -136,13 +137,13 @@ where
     )
 }
 
-/// Opens the microphone (`input::device`) and runs until `stop_rx` fires; returns mono samples.
+/// Opens the default input and runs until `stop_rx` fires; returns mono samples.
 fn record_thread(
     stop_rx: std::sync::mpsc::Receiver<()>,
     ready_tx: std::sync::mpsc::Sender<Result<u32>>,
     level: std::sync::Arc<std::sync::atomic::AtomicU32>,
 ) -> Vec<f32> {
-    use cpal::traits::{DeviceTrait, StreamTrait};
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let fail = |e: MacError| {
         let _ = ready_tx.send(Err(e));
         Vec::new()
@@ -151,7 +152,7 @@ fn record_thread(
         cpal::ErrorKind::PermissionDenied => MacError::NoMicrophonePermission,
         _ => MacError::Audio(e.to_string()),
     };
-    let Some(device) = input::device() else {
+    let Some(device) = cpal::default_host().default_input_device() else {
         return fail(MacError::NoMicrophone);
     };
     let supported = match device.default_input_config() {
@@ -217,8 +218,22 @@ impl Recorder {
         self.active.lock().ok()?.as_ref().map(|a| a.started.elapsed().as_secs())
     }
 
+    /// Pauses what is playing and opens the microphone; can take a second or two,
+    /// so not on the main thread.
     /// `part_path`: where the WAV is written on stop (renamed by the caller after).
     pub fn start(&self, part_path: PathBuf) -> Result<()> {
+        if self.is_recording() {
+            return Err(MacError::AlreadyRecording);
+        }
+        self.playback.pause();
+        let started = self.open(part_path);
+        if started.is_err() {
+            self.playback.resume();
+        }
+        started
+    }
+
+    fn open(&self, part_path: PathBuf) -> Result<()> {
         let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_some() {
             return Err(MacError::AlreadyRecording);
@@ -242,8 +257,23 @@ impl Recorder {
         Ok(())
     }
 
-    /// Stops recording. Fast; the samples are kept by `Stopped::save`.
+    /// Stops recording; what was paused goes on. Fast: `Stopped::save` does the work.
     pub fn stop(&self) -> Result<Stopped> {
+        let stopped = self.close();
+        if stopped.is_ok() {
+            self.playback.resume();
+        }
+        stopped
+    }
+
+    /// `stop` for an app that is quitting.
+    pub fn stop_on_exit(&self) -> Result<Stopped> {
+        let stopped = self.close();
+        self.playback.resume_after_exit();
+        stopped
+    }
+
+    fn close(&self) -> Result<Stopped> {
         let active = self
             .active
             .lock()
