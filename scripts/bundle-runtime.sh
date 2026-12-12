@@ -52,6 +52,22 @@ collect "$BREW/opt/whisper.cpp/bin/whisper-server" whisper-server
 # ggml loads its backends (Metal, CPU) at run time from the executable's directory.
 for so in "$BREW"/opt/ggml/libexec/*.so; do collect "$so" "${so:t}"; done
 
+# libggml has Homebrew's backend directory compiled in and looks there before the
+# executable's directory. On a Mac with Homebrew's ggml it would pick that Metal
+# library, macOS would refuse it (another signature), and everything would
+# silently run on the CPU. Point the path at a directory that is always empty.
+/usr/bin/python3 - "$OUT/Helpers/libggml.1.dylib" "$BREW/Cellar/ggml/" <<'PY'
+import re, sys
+path, prefix = sys.argv[1], sys.argv[2].encode()
+data = open(path, "rb").read()
+def blank(m):
+    return b"/var/empty/".ljust(len(m.group(0)), b"x")  # same length: the size may be compiled in too
+data, n = re.subn(re.escape(prefix) + rb"[^\0]*", blank, data)
+if n == 0 or prefix in data:
+    sys.exit("libggml: backend directory not found, check how ggml looks for backends")
+open(path, "wb").write(data)
+PY
+
 for f in llama.cpp whisper.cpp ggml openssl@4 libomp; do
   cp "$BREW/opt/$f"/LICENSE* "$OUT/licenses/$f.txt"
 done
@@ -64,4 +80,9 @@ fi
 for f in "$OUT"/Helpers/*; do
   codesign --force --options runtime --timestamp=none -s "$IDENTITY" "$f" 2>/dev/null || { echo "cannot sign $f" >&2; exit 1; }
 done
+# Checked after signing, with Homebrew present: the case that goes wrong silently.
+if ! "$OUT/Helpers/llama-server" --list-devices 2>&1 | grep -q MTL; then
+  echo "the bundled llama-server does not see the GPU" >&2
+  exit 1
+fi
 echo "runtime: $(ls "$OUT/Helpers" | wc -l | tr -d ' ') files, $(du -sh "$OUT" | cut -f1)"
