@@ -89,7 +89,7 @@
       "icons/icon.png"
     ],
     "macOS": {
-      "minimumSystemVersion": "26.0",
+      "minimumSystemVersion": "14.5",
       "entitlements": "Entitlements.plist",
       "files": {
         "Helpers": "runtime/Helpers",

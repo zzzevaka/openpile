@@ -1,6 +1,6 @@
 # Put On Stack
 
-Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, process locally
+Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text / screenshot / voice, process locally
 (llama-server + whisper-server on Metal), triage in one Stack.
 
 ## Layout
@@ -15,7 +15,7 @@ Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, pr
 - `app/` — Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
 
 ## Prerequisites
-`brew install llama.cpp whisper-cpp`, rustup, Node. Models: download and switch them
+Xcode, cmake (`brew install cmake`), rustup, Node. The first build also compiles the model servers (a minute or two). Models: download and switch them
 in Settings (Hugging Face repositories), or put files in
 `~/Library/Application Support/app.putonstack.dev/models`. The defaults:
 Qwen3VL-8B-Instruct-Q4_K_M.gguf + mmproj-Qwen3VL-8B-Instruct-F16.gguf (Qwen/Qwen3-VL-8B-Instruct-GGUF),
@@ -35,8 +35,8 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 
 ## GitHub Actions
 - `test.yml`: clippy, Rust and frontend tests on every push to `main` and every pull request.
-- `release.yml`: publish a GitHub release with a tag like `v0.2.0`; the DMG of that version is attached to it
-  in some minutes. "Run workflow" builds the DMG without a release and keeps it as an artifact.
+- `release.yml`: builds the DMG, runs it on macOS 15 and 26, then attaches it. To release, publish a GitHub release with a tag like `v0.2.0`.
+  "Run workflow" builds the DMG without a release and keeps it as an artifact.
 
 These DMGs are signed ad-hoc: after an update macOS asks for the screen recording and microphone permissions again.
 
@@ -69,6 +69,6 @@ Ctrl+Option+Space Stack · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctr
 - Deleting a note moves its file to the Trash; its text stays in the database, marked as deleted, for a later sync.
 - The list shows the newest 500 notes; older ones are found by search.
 - No automatic updates; the DMG is not notarized.
-- llama/whisper binaries are copied from Homebrew at build time (`scripts/bundle-runtime.sh`), not built from pinned sources.
+- Never run on macOS 14 itself: GitHub has no such machines, releases are checked on macOS 15 and 26 (`scripts/check-dmg.sh`).
 - rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
 - Split GGUFs and gated Hugging Face repositories are not supported; no clipboard paste / drag & drop; no Settings window (a settings view in Stack).

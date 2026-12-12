@@ -119,7 +119,7 @@ pub enum ServerKind {
 /// Where a ManagedServer looks for its executable.
 #[derive(Clone, Debug)]
 pub enum BinarySource {
-    /// Inside the app bundle, then Homebrew, then PATH (development builds).
+    /// Inside the app bundle, else (development) what scripts/bundle-runtime.sh built, else PATH.
     Lookup,
     Fixed(PathBuf),
 }
@@ -151,8 +151,9 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
             }
         }
     }
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
-        let p = Path::new(dir).join(name);
+    #[cfg(debug_assertions)]
+    {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/runtime/Helpers").join(name);
         if p.is_file() {
             return Some(p);
         }

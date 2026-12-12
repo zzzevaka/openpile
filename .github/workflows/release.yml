@@ -13,8 +13,6 @@ jobs:
   dmg:
     runs-on: macos-26
     timeout-minutes: 60
-    permissions:
-      contents: write # attaches the DMG to the release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,20 +31,40 @@ jobs:
       - run: npm ci
         working-directory: app
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Model servers to bundle
-        run: brew update && brew install llama.cpp whisper.cpp
       - run: zsh scripts/release.sh "${VERSION:-}"
-      - name: Check the signature
-        run: codesign --verify --deep --strict "target/release/bundle/macos/Put On Stack.app"
-      - name: Attach to the release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" target/release/bundle/dmg/*.dmg --clobber
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'workflow_dispatch'
         with:
           name: dmg
           path: target/release/bundle/dmg/*.dmg
           if-no-files-found: error
+
+  # The oldest macOS that GitHub offers; the app allows 14.5.
+  check:
+    needs: dmg
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh run download "$GITHUB_RUN_ID" -n dmg -D dmg -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: zsh scripts/check-dmg.sh dmg/*.dmg
+
+  attach:
+    if: github.event_name == 'release'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: |
+          gh run download "$GITHUB_RUN_ID" -n dmg -D dmg -R "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" dmg/*.dmg --clobber -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}

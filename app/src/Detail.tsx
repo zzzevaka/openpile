@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, fileUrl, Item, TagStat } from "./api";
 import { AudioPlayer } from "./AudioPlayer";
 import { useDraft } from "./draft";
+import { useAutosize } from "./autosize";
 import { displayTitle } from "./format";
 import { t } from "./i18n";
 import { CheckIcon, CopyIcon, TrashIcon } from "./icons";
@@ -42,6 +43,7 @@ export function Detail({
       <div className="d-fields">
         <div className="d-head">
           <textarea
+            ref={useAutosize(title.value)}
             className="d-title"
             rows={1}
             {...title}
@@ -78,6 +80,7 @@ export function Detail({
           </button>
         )}
         <textarea
+          ref={useAutosize(desc.value)}
           className="d-desc"
           rows={3}
           {...desc}
