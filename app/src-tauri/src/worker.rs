@@ -35,10 +35,10 @@ pub fn spawn_worker(app: AppHandle) {
                 }
             };
             notify_changed(&app, Some(&job.item_id));
-            pipeline::run_job(&storage, &ai, &job, app.state::<AppState>().lang().english_name()).await;
-            // The note can have set a reminder; then notifications must be allowed.
-            let reminded = storage.get_item(&job.item_id).is_ok_and(|i| i.reminder.is_some_and(|r| r.next_at.is_some()));
-            reminders::changed(&app, &job.item_id, reminded);
+            let lang = app.state::<AppState>().lang().english_name();
+            // Shows the reminder at once and asks for the permission to notify.
+            pipeline::run_job(&storage, &ai, &job, lang, || reminders::changed(&app, &job.item_id, true)).await;
+            notify_changed(&app, Some(&job.item_id));
         }
     });
 }

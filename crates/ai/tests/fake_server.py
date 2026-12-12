@@ -60,7 +60,7 @@ class H(BaseHTTPRequestHandler):
         if "CRASH" in prompt:
             os._exit(1)
         if req["response_format"]["json_schema"]["name"] == "reminder":
-            spoken = {"1_time_words": "через полчаса", "3_when": "delay", "4_amount": 30, "5_unit": "minute"}
+            spoken = {"a": "через полчаса", "c": "delay", "d": 30, "e": "minute"}
             self.send(200, {"choices": [{"message": {"content": json.dumps(spoken)}}]})
             return
         schema = req["response_format"]["json_schema"]["schema"]

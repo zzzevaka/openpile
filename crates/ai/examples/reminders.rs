@@ -2,7 +2,7 @@
 //! cargo run -p putonstack-ai --example reminders -- <data_dir>
 //! (a directory of its own with `models` linked into it: the one of a running app would stop its servers)
 use putonstack_ai::Ai;
-use putonstack_core::reminder::Repeat;
+use putonstack_core::reminder::{Reminder, Repeat};
 
 /// Recorded on Saturday, 12 December 2026, 21:40 local time.
 const CASES: &[(&str, &str)] = &[
@@ -58,18 +58,26 @@ const CASES: &[(&str, &str)] = &[
     ("Recuérdame cada lunes a las 9 enviar el informe", "2026-12-14T09:00 1 week"),
 ];
 
+fn local_minute(ms: i64) -> String {
+    putonstack_core::local_time(ms).replace(' ', "T")
+}
+
 #[tokio::main]
 async fn main() {
     let ai = Ai::new(std::path::Path::new(&std::env::args().nth(1).expect("data dir")));
     let recorded = putonstack_core::reminder::local_ms("2026-12-12T21:40").unwrap();
     let mut wrong = 0;
+    let total = std::time::Instant::now();
     for (text, want) in CASES {
         let t = std::time::Instant::now();
-        let spoken = ai.spoken_reminder(text, recorded).await.unwrap();
-        let got = spoken.as_ref().and_then(|s| s.resolve(recorded)).map_or("none".to_string(), |(start, repeat)| {
+        let spoken = ai.spoken_reminder(text).await.unwrap();
+        // The first time it comes, as the card shows it.
+        let got = spoken.as_ref().and_then(|s| s.resolve(recorded)).and_then(|(start, repeat)| {
+            let next = Reminder::new(&start, repeat, recorded)?.next_at?;
             let repeat = repeat.map(|Repeat { every, unit }| format!(" {every} {}", unit.as_str())).unwrap_or_default();
-            format!("{}{repeat}", &start[..16])
+            Some(format!("{}{repeat}", local_minute(next)))
         });
+        let got = got.unwrap_or_else(|| "none".into());
         if got != *want {
             wrong += 1;
             println!("WRONG {text}\n   want {want}\n   got  {got}\n   {spoken:?}");
@@ -77,6 +85,7 @@ async fn main() {
             println!("ok    {:.1}s {text}", t.elapsed().as_secs_f32());
         }
     }
+    println!("{:.1}s on average", total.elapsed().as_secs_f32() / CASES.len() as f32);
     println!("{} of {} right", CASES.len() - wrong, CASES.len());
     ai.shutdown().await;
 }

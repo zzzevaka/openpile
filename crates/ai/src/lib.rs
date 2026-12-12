@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use putonstack_core::reminder::{calendar, Spoken};
+use putonstack_core::reminder::Spoken;
 use putonstack_core::{AiOutput, CaptureKind, Job, MAX_SUGGESTED_TAGS};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -20,7 +20,7 @@ use models::{Downloader, InstalledModel};
 
 pub const PROMPT_VERSION: &str = "card.v1";
 const PROMPT: &str = include_str!("../prompts/card.v1.md");
-const REMINDER_PROMPT: &str = include_str!("../prompts/reminder.v1.md");
+const REMINDER_PROMPT: &str = include_str!("../prompts/reminder.v2.md");
 /// One HTTP request to a model.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cold start of a model process, until /health is ok.
@@ -525,29 +525,41 @@ impl Ai {
         models::delete(&self.models_dir, kind, file)
     }
 
-    /// Runs one job end to end. Returns model output + transcript (audio only).
+    /// Runs one job end to end. Returns the card and the transcript (audio only).
     pub async fn process(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<(AiOutput, Option<String>)> {
-        let attachment = || {
-            job.attachment_path
-                .as_deref()
-                .map(Path::new)
-                .ok_or_else(|| AiError::BadOutput("job has no attachment".into()))
-        };
+        let transcript = self.transcript(job).await?;
+        let card = self.card_for(job, transcript.as_deref(), known_tags, fallback_lang).await?;
+        Ok((card, transcript))
+    }
+
+    /// What was said in a voice note; None for other kinds.
+    pub async fn transcript(&self, job: &Job) -> Result<Option<String>> {
+        match job.kind {
+            CaptureKind::Audio => Ok(Some(self.transcribe(attachment(job)?).await?)),
+            CaptureKind::Text | CaptureKind::Screenshot => Ok(None),
+        }
+    }
+
+    pub async fn card_for(
+        &self,
+        job: &Job,
+        transcript: Option<&str>,
+        known_tags: &[String],
+        fallback_lang: &str,
+    ) -> Result<AiOutput> {
         match job.kind {
             CaptureKind::Text => {
                 let text = job.content_text.as_deref().unwrap_or_default();
-                Ok((self.card_from_text(text, known_tags, "a text note", fallback_lang).await?, None))
+                self.card_from_text(text, known_tags, "a text note", fallback_lang).await
             }
-            CaptureKind::Audio => {
-                let transcript = self.transcribe(attachment()?).await?;
-                if transcript.is_empty() {
-                    // The UI says "no speech" in its own language.
-                    return Ok((AiOutput::default(), Some(transcript)));
-                }
-                let out = self.card_from_text(&transcript, known_tags, "a voice memo transcript", fallback_lang).await?;
-                Ok((out, Some(transcript)))
+            CaptureKind::Audio => match transcript.unwrap_or_default() {
+                // The UI says "no speech" in its own language.
+                "" => Ok(AiOutput::default()),
+                text => self.card_from_text(text, known_tags, "a voice memo transcript", fallback_lang).await,
+            },
+            CaptureKind::Screenshot => {
+                self.card_from_image(attachment(job)?, job.content_text.as_deref(), known_tags, fallback_lang).await
             }
-            CaptureKind::Screenshot => Ok((self.card_from_image(attachment()?, job.content_text.as_deref(), known_tags, fallback_lang).await?, None)),
         }
     }
 
@@ -560,15 +572,14 @@ impl Ai {
         self.card(messages, false).await
     }
 
-    /// The reminder that the user's own words ask for, if they do. `written_at`: UTC ms.
-    pub async fn spoken_reminder(&self, text: &str, written_at: i64) -> Result<Option<Spoken>> {
+    /// The reminder that the user's own words ask for, if they do.
+    pub async fn spoken_reminder(&self, text: &str) -> Result<Option<Spoken>> {
         if !mentions_reminder(text) {
             return Ok(None);
         }
-        let (now, days) = calendar(written_at);
         let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
         let messages = json!([
-            {"role": "system", "content": REMINDER_PROMPT.replace("{{NOW}}", &now).replace("{{DAYS}}", &days)},
+            {"role": "system", "content": REMINDER_PROMPT},
             {"role": "user", "content": text}
         ]);
         let spoken: Spoken = self.chat(&chat_body(messages, "reminder", reminder_schema())).await?;
@@ -667,6 +678,10 @@ impl Ai {
     }
 }
 
+fn attachment(job: &Job) -> Result<&Path> {
+    job.attachment_path.as_deref().map(Path::new).ok_or_else(|| AiError::BadOutput("job has no attachment".into()))
+}
+
 fn image_intro(comment: Option<&str>) -> String {
     match comment {
         Some(c) => {
@@ -712,24 +727,23 @@ fn mentions_reminder(text: &str) -> bool {
     ["remind", "напомн", "напомин", "recuerd", "recuérd", "recordar", "recordator"].iter().any(|s| text.contains(s))
 }
 
-/// The model fills the fields in alphabetical order. The numbers make it quote the
-/// words first; without that it invents repeats.
+/// The model fills the fields in alphabetical order: it quotes the words first,
+/// without that it invents repeats. One letter each, since every token takes time.
 fn reminder_schema() -> Value {
-    let units = json!(["minute", "hour", "day", "week", "month"]);
     json!({
         "type": "object",
         "properties": {
-            "1_time_words": {"type": "string"},
-            "2_repeat_words": {"type": "string"},
-            "3_when": {"type": "string", "enum": ["none", "delay", "clock", "before"]},
-            "4_amount": {"type": "integer"},
-            "5_unit": {"type": "string", "enum": units},
-            "6_date": {"type": "string"},
-            "7_time": {"type": "string"},
-            "8_every": {"type": "integer"},
-            "9_repeat": {"type": "string", "enum": ["none", "hour", "day", "week", "month"]}
+            "a": {"type": "string"},
+            "b": {"type": "string"},
+            "c": {"type": "string", "enum": ["none", "delay", "clock", "before"]},
+            "d": {"type": "integer"},
+            "e": {"type": "string", "enum": ["minute", "hour", "day", "week", "month"]},
+            "f": {"type": "string"},
+            "g": {"type": "string"},
+            "h": {"type": "integer"},
+            "i": {"type": "string", "enum": ["hour", "day", "week", "month"]}
         },
-        "required": ["1_time_words", "2_repeat_words", "3_when", "4_amount", "5_unit", "6_date", "7_time", "8_every", "9_repeat"],
+        "required": ["a", "b", "c"],
         "additionalProperties": false
     })
 }

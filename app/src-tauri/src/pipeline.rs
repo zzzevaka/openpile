@@ -88,18 +88,28 @@ pub fn set_processing(storage: &Storage, kind: CaptureKind, on: bool) -> putonst
 
 /// Runs one claimed job through the model and records the outcome.
 /// `fallback_lang`: language for the card when the capture has no clear language.
-pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str) -> JobOutcome {
+/// `on_reminder` is called if a reminder has been set, usually before the card is ready.
+pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str, on_reminder: impl Fn()) -> JobOutcome {
     // Checked here, not at capture: covers jobs that were queued before the switch.
     if !processing_enabled(storage, job.kind) {
         if let Err(e) = storage.cancel_job(&job.id) {
             tracing::error!("cancel job {}: {e}", job.id);
         }
-        set_spoken_reminder(storage, ai, job, None).await; // the comment is the user's, not the screenshot
+        set_spoken_reminder(storage, ai, job, None, &on_reminder).await; // the comment is the user's, not the screenshot
         return JobOutcome::Skipped;
     }
     let tags = storage.frequent_tag_names(&job.item_id, PROMPT_TAGS).unwrap_or_default();
     let started = Instant::now();
-    let res = tokio::time::timeout(putonstack_ai::JOB_TIMEOUT, ai.process(job, &tags, fallback_lang)).await;
+    let work = async {
+        let transcript = ai.transcript(job).await?;
+        // Two questions to the model at once; each answer is shown when it is there.
+        let (card, ()) = tokio::join!(
+            ai.card_for(job, transcript.as_deref(), &tags, fallback_lang),
+            set_spoken_reminder(storage, ai, job, transcript.as_deref(), &on_reminder),
+        );
+        Ok((card?, transcript))
+    };
+    let res: Result<putonstack_ai::Result<_>, _> = tokio::time::timeout(putonstack_ai::JOB_TIMEOUT, work).await;
     // attempts was incremented on claim.
     let can_retry = job.attempts + 1 < MAX_ATTEMPTS;
     match res {
@@ -112,10 +122,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
                 &ai.llama.model().label,
                 putonstack_ai::PROMPT_VERSION,
             ) {
-                Ok(()) => {
-                    set_spoken_reminder(storage, ai, job, transcript.as_deref()).await;
-                    JobOutcome::Completed
-                }
+                Ok(()) => JobOutcome::Completed,
                 Err(StorageError::NotFound) => {
                     // Item deleted (job cancelled) while the model was busy.
                     tracing::info!("job {} was cancelled, result dropped", job.id);
@@ -143,12 +150,15 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
 }
 
 /// Sets the reminder that a note, a voice note or the comment on a screenshot asks for; the text in the
-/// screenshot itself does not count. The card is already saved: a failure here only costs the reminder.
-async fn set_spoken_reminder(storage: &Storage, ai: &Ai, job: &Job, transcript: Option<&str>) {
+/// screenshot itself does not count. A failure here only costs the reminder, not the card.
+async fn set_spoken_reminder(storage: &Storage, ai: &Ai, job: &Job, transcript: Option<&str>, on_reminder: &impl Fn()) {
     let Some(text) = transcript.or(job.content_text.as_deref()) else { return };
     let item_id = &job.item_id;
     let Ok(item) = storage.get_item(item_id) else { return }; // deleted meanwhile
-    let spoken = match ai.spoken_reminder(text, item.created_at).await {
+    if item.reminder.is_some() {
+        return; // set by hand, or by an earlier attempt at this job
+    }
+    let spoken = match ai.spoken_reminder(text).await {
         Ok(Some(s)) => s,
         Ok(None) => return,
         Err(e) => return tracing::warn!("reminder of {item_id} not recognized: {e}"),
@@ -167,7 +177,10 @@ async fn set_spoken_reminder(storage: &Storage, ai: &Ai, job: &Job, transcript: 
         }
     }
     match result {
-        Ok(()) => tracing::info!("reminder of {item_id}: {start}, {repeat:?}"),
+        Ok(()) => {
+            tracing::info!("reminder of {item_id}: {start}, {repeat:?}");
+            on_reminder();
+        }
         Err(e) => tracing::warn!("reminder of {item_id} ({start}): {e}"),
     }
 }
@@ -219,7 +232,7 @@ mod tests {
         let ai = fake_ai(d.path(), true);
         let id = storage.create_item(&storage.active_profile().unwrap(), CaptureKind::Text, Some("молоко"), None).unwrap();
         let job = storage.claim_next_job().unwrap().unwrap();
-        assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Completed);
+        assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Completed);
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.title, "Купить молоко");
         assert_eq!(item.title_source, FieldSource::Ai);
@@ -239,7 +252,7 @@ mod tests {
         let item = storage.get_item(&id).unwrap();
         assert!(item.attachment_path.unwrap().ends_with("attachments/audio/a.wav"));
         let job = storage.claim_next_job().unwrap().unwrap();
-        assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Completed);
+        assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Completed);
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.transcript.as_deref(), Some("Купить молоко по дороге домой."));
         assert_eq!(storage.list_items(&storage.active_profile().unwrap(), Some("дороге")).unwrap().len(), 1);
@@ -262,7 +275,7 @@ mod tests {
                     storage.set_reminder(&id, "2099-01-01T09:00", None).unwrap();
                 }
                 let job = storage.claim_next_job().unwrap().unwrap();
-                assert_eq!(run_job(storage, ai, &job, "English").await, JobOutcome::Completed);
+                assert_eq!(run_job(storage, ai, &job, "English", || ()).await, JobOutcome::Completed);
                 storage.get_item(&id).unwrap()
             }
         };
@@ -273,7 +286,7 @@ mod tests {
 
         let run_next = async || {
             let job = storage.claim_next_job().unwrap().unwrap();
-            run_job(&storage, &ai, &job, "English").await;
+            run_job(&storage, &ai, &job, "English", || ()).await;
             storage.get_item(&job.item_id).unwrap().reminder
         };
         let text = |t: &str| storage.create_item(&profile, CaptureKind::Text, Some(t), None).unwrap();
@@ -304,7 +317,7 @@ mod tests {
         set_processing(&storage, CaptureKind::Audio, false).unwrap();
         assert!(processing_enabled(&storage, CaptureKind::Screenshot));
         let job = storage.claim_next_job().unwrap().unwrap();
-        assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Skipped);
+        assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Skipped);
         let item = storage.get_item(&id).unwrap();
         assert_eq!((item.job_status, item.job_error), (Some(JobStatus::Cancelled), None));
         assert_eq!(storage.pending_count().unwrap(), 0);
@@ -334,7 +347,7 @@ mod tests {
         let ai = fake_ai(d.path(), false);
         let id = storage.create_item(&storage.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
         let job = storage.claim_next_job().unwrap().unwrap();
-        assert_eq!(run_job(&storage, &ai, &job, "English").await, JobOutcome::Failed);
+        assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Failed);
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.job_status, Some(JobStatus::Failed));
         assert!(item.job_error.unwrap().contains("model file missing"));
@@ -345,7 +358,7 @@ mod tests {
         let mut outcomes = vec![];
         // Claim "in the future" so the retry delays do not slow the test.
         while let Some(job) = storage.claim_next_job_at(i64::MAX).unwrap() {
-            outcomes.push(run_job(&storage, &ai, &job, "English").await);
+            outcomes.push(run_job(&storage, &ai, &job, "English", || ()).await);
         }
         assert_eq!(outcomes, vec![JobOutcome::Retry, JobOutcome::Retry, JobOutcome::Failed]);
         assert_eq!(storage.get_item(&id).unwrap().job_status, Some(JobStatus::Failed));
