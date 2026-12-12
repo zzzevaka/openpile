@@ -497,7 +497,7 @@ fn main() {
             let ai = Ai::new(&data_dir);
             {
                 let st = Arc::clone(&storage);
-                ai.spawn_idle_reaper(move || Duration::from_secs(idle_minutes(&st) * 60));
+                tauri::async_runtime::spawn(ai.idle_reaper(move || Duration::from_secs(idle_minutes(&st) * 60)));
             }
             app.manage(AppState {
                 storage,

@@ -330,16 +330,20 @@ impl Ai {
     }
 
     /// Background task: unload models after `idle` without use.
-    pub fn spawn_idle_reaper(self: &Arc<Self>, idle: impl Fn() -> Duration + Send + 'static) {
+    /// Returns the loop future; the caller spawns it on its runtime.
+    pub fn idle_reaper(
+        self: &Arc<Self>,
+        idle: impl Fn() -> Duration + Send + 'static,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
         let me = Arc::clone(self);
-        tokio::spawn(async move {
+        async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(15)).await;
                 let d = idle();
                 me.llama.stop_if_idle(d).await;
                 me.whisper.stop_if_idle(d).await;
             }
-        });
+        }
     }
 
     pub async fn shutdown(&self) {

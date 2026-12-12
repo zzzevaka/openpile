@@ -1,0 +1,33 @@
+# putonstack — PoC
+
+Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, process locally
+(llama-server + whisper-server on Metal), triage in Inbox.
+
+## Layout
+- `crates/core` — domain types, tag normalization, field priority (user > AI > placeholder)
+- `crates/storage` — SQLite (WAL) + FTS5 trigram, the only DB owner
+- `crates/ai` — supervisor for llama-server / whisper-server, prompts, JSON-schema output
+- `crates/macos` — screen capture permission + `screencapture -i`, mic recording (cpal → 16 kHz WAV)
+- `app/` — Tauri 2 + React UI (Inbox, Quick Add), tray menu, global shortcuts
+
+## Prerequisites
+`brew install llama.cpp whisper-cpp`, rustup, Node. Models in
+`~/Library/Application Support/app.putonstack.dev/models` (see `SHA256SUMS` there):
+Qwen3VL-8B-Instruct-Q4_K_M.gguf + mmproj-Qwen3VL-8B-Instruct-F16.gguf (Qwen/Qwen3-VL-8B-Instruct-GGUF),
+ggml-large-v3-turbo-q5_0.bin (ggerganov/whisper.cpp).
+
+## Build & run
+```bash
+cd app && npm install
+PATH="/usr/bin:$PATH" npx tauri build --debug --bundles app   # /usr/bin first: a pip `xattr` breaks bundling
+open ../target/debug/bundle/macos/putonstack.app
+```
+Signed with the Apple Development identity in `tauri.conf.json`, so permissions survive rebuilds.
+
+## Hotkeys
+Ctrl+Option+Space Inbox · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctrl+Option+R voice start/stop
+
+## PoC deviations from the design doc
+- llama/whisper binaries come from Homebrew, not vendored sidecars.
+- rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
+- Models downloaded manually (no in-app download UI yet); no clipboard paste / drag & drop; no Settings window (Models panel in Inbox).
