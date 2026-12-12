@@ -84,6 +84,15 @@ pub fn make_thumbnail(src: &Path, dst: &Path, px: u32) -> Result<()> {
     Ok(())
 }
 
+/// Moves a file to the user's Trash, like Finder does.
+pub fn move_to_trash(file: &Path) -> std::io::Result<()> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| std::io::Error::other(e.localizedDescription().to_string()))
+}
+
 // ---------------- Audio ----------------
 
 const TARGET_RATE: u32 = 16_000;
@@ -419,6 +428,17 @@ mod tests {
         assert!(rec.path.is_file());
         assert_eq!((rec.secs, rec.peak), (1.0, 0.5));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Leaves a file in the real Trash: `cargo test -p putonstack-macos trash -- --ignored`.
+    #[test]
+    #[ignore]
+    fn trash_takes_the_file() {
+        let file = std::env::temp_dir().join("put-on-stack-trash-test.txt");
+        std::fs::write(&file, b"test").unwrap();
+        move_to_trash(&file).unwrap();
+        assert!(!file.exists());
+        assert!(move_to_trash(&file).is_err(), "already gone");
     }
 
     #[test]

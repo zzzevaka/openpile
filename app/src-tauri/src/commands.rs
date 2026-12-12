@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter};
 use crate::state::{lock, model_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
 use crate::theme::{self, Theme};
-use crate::{agents, capture, pipeline, reminders, windows};
+use crate::{agents, capture, cleanup, pipeline, reminders, windows};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -50,6 +50,7 @@ pub fn set_field(app: AppHandle, state: tauri::State<AppState>, id: String, fiel
 #[tauri::command]
 pub fn delete_item(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
     state.storage.delete_item(&id).map_err(err)?;
+    cleanup::spawn(&app);
     notify_changed(&app, Some(&id));
     Ok(())
 }
@@ -80,6 +81,7 @@ pub fn take_open_item(state: tauri::State<AppState>) -> Option<Id> {
 #[tauri::command(async)]
 pub fn clear_stack(app: AppHandle, state: tauri::State<AppState>, profile: String) -> CmdResult<usize> {
     let n = state.storage.clear_items(&profile).map_err(err)?;
+    cleanup::spawn(&app);
     notify_changed(&app, None);
     Ok(n)
 }
@@ -198,6 +200,7 @@ pub fn rename_profile(app: AppHandle, state: tauri::State<AppState>, id: String,
 #[tauri::command(async)]
 pub fn delete_profile(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
     state.storage.delete_profile(&id).map_err(err)?;
+    cleanup::spawn(&app);
     profiles_changed(&app);
     Ok(())
 }

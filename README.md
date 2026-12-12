@@ -65,7 +65,7 @@ microphone recording, global shortcuts, tray menu, multi-monitor Quick Add place
 Ctrl+Option+Space Stack · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctrl+Option+R voice start/stop
 
 ## Known limits
-- Deleted notes keep their files on disk.
+- Deleting a note moves its file to the Trash; its text stays in the database, marked as deleted, for a later sync.
 - The list shows the newest 500 notes; older ones are found by search.
 - No automatic updates; the DMG is not notarized.
 - llama/whisper binaries are copied from Homebrew at build time (`scripts/bundle-runtime.sh`), not built from pinned sources.

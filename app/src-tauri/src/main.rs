@@ -2,6 +2,7 @@
 
 mod agents;
 mod capture;
+mod cleanup;
 mod commands;
 mod i18n;
 mod pipeline;
@@ -89,6 +90,7 @@ fn main() -> std::process::ExitCode {
             worker::spawn_worker(app.handle().clone());
             reminders::spawn(app.handle());
             agents::watch(app.handle());
+            cleanup::spawn(app.handle());
             tray::refresh_tray(app.handle());
             tray::refresh_profiles(app.handle());
             windows::show_stack(app.handle());

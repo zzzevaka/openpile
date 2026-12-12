@@ -435,7 +435,7 @@ impl Storage {
         ensure_alive(&self.read(), item_id)
     }
 
-    /// Soft delete. Files are kept.
+    /// Soft delete. The files are the caller's to remove, see `files_of_deleted_items`.
     pub fn delete_item(&self, id: &str) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -453,6 +453,26 @@ impl Storage {
         )?;
         tx.execute("DELETE FROM items_fts WHERE item_id=?1", [id])?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Id and file of deleted items that still have one no living item uses.
+    pub fn files_of_deleted_items(&self) -> Result<Vec<(Id, String)>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT id, attachment_path FROM items d WHERE deleted_at IS NOT NULL AND attachment_path IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM items i WHERE i.deleted_at IS NULL AND i.attachment_path=d.attachment_path)",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The file of a deleted item is gone.
+    pub fn forget_file(&self, id: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE items SET attachment_path=NULL, updated_at=?1, revision=revision+1 WHERE id=?2 AND deleted_at IS NOT NULL",
+            params![now_ms(), id],
+        )?;
         Ok(())
     }
 
