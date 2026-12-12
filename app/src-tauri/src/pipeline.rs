@@ -148,7 +148,6 @@ mod tests {
         assert_eq!(item.title, "Купить молоко");
         assert_eq!(item.title_source, FieldSource::Ai);
         assert_eq!(item.suggested_tags, vec!["Покупки".to_string(), "дом".to_string()]);
-        assert_eq!(item.model.as_deref(), Some(Catalog::VLM_NAME));
         ai.shutdown().await;
     }
 

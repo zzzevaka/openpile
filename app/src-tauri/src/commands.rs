@@ -69,14 +69,6 @@ pub fn list_tags(state: tauri::State<AppState>) -> CmdResult<Vec<TagStat>> {
 }
 
 #[tauri::command]
-pub fn reprocess(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
-    state.storage.enqueue_job(&id).map_err(err)?;
-    state.jobs.notify_one();
-    notify_changed(&app, Some(&id));
-    Ok(())
-}
-
-#[tauri::command]
 pub fn capture_screenshot(app: AppHandle) {
     capture::start_screenshot(&app);
 }

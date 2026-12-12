@@ -36,8 +36,6 @@ const mk = (id: string, over: Partial<Item> = {}): Item => ({
   suggested_tags: [],
   job_status: "completed",
   job_error: null,
-  model: "Qwen",
-  processing_ms: 2000,
   ...over,
 });
 

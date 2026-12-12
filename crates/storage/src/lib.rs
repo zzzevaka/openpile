@@ -357,33 +357,6 @@ impl Storage {
         Ok(self.list_tags()?.into_iter().filter(|t| t.count > 0).take(limit).map(|t| t.name).collect())
     }
 
-    /// "Reprocess": a new job; old results stay in history.
-    /// If the item already has a pending or running job, returns that one instead.
-    pub fn enqueue_job(&self, item_id: &str) -> Result<Id> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        ensure_alive(&tx, item_id)?;
-        let open: Option<String> = tx
-            .query_row(
-                "SELECT id FROM processing_jobs WHERE item_id=?1 AND status IN ('pending','running')",
-                [item_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let id = match open {
-            Some(id) => id,
-            None => {
-                let id = new_id();
-                tx.execute(
-                    "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
-                    params![id, item_id, now_ms()],
-                )?;
-                id
-            }
-        };
-        tx.commit()?;
-        Ok(id)
-    }
 
     pub fn pending_count(&self) -> Result<i64> {
         Ok(self.read().query_row(
@@ -584,9 +557,6 @@ fn created_label(ms: i64) -> String {
 struct LatestJob {
     status: String,
     error: Option<String>,
-    model: Option<String>,
-    started_at: Option<i64>,
-    finished_at: Option<i64>,
 }
 
 struct RawItem {
@@ -610,14 +580,14 @@ struct RawItem {
 /// Item + current AI result + latest job in one row. Callers append WHERE/ORDER.
 const ITEM_SELECT: &str = "SELECT i.id, i.kind, i.created_at, i.updated_at, i.archived_at, i.content_text, i.attachment_path,
         i.title_user, i.description_user, r.title, r.description, r.suggested_tags, r.transcript, r.image_text,
-        j.status, j.error, j.model, j.started_at, j.finished_at
+        j.status, j.error
  FROM items i
  LEFT JOIN processing_results r ON r.id=i.current_result_id
  LEFT JOIN processing_jobs j ON j.id=(SELECT id FROM processing_jobs WHERE item_id=i.id ORDER BY created_at DESC LIMIT 1)";
 
 fn raw_from_row(r: &Row) -> rusqlite::Result<RawItem> {
     let job = r.get::<_, Option<String>>(14)?.map(|status| -> rusqlite::Result<LatestJob> {
-        Ok(LatestJob { status, error: r.get(15)?, model: r.get(16)?, started_at: r.get(17)?, finished_at: r.get(18)? })
+        Ok(LatestJob { status, error: r.get(15)? })
     });
     Ok(RawItem {
         id: r.get(0)?,
@@ -689,16 +659,9 @@ fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
         raw.ai_description.as_deref(),
         String::new,
     );
-    let (job_status, job_error, model, processing_ms) = match raw.job {
-        Some(j) => {
-            let st = JobStatus::parse(&j.status);
-            let ms = match (st, j.started_at, j.finished_at) {
-                (Some(JobStatus::Completed), Some(s), Some(f)) => Some(f - s),
-                _ => None,
-            };
-            (st, j.error, j.model, ms)
-        }
-        None => (None, None, None, None),
+    let (job_status, job_error) = match raw.job {
+        Some(j) => (JobStatus::parse(&j.status), j.error),
+        None => (None, None),
     };
     ItemView {
         id: raw.id,
@@ -718,8 +681,6 @@ fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
         suggested_tags,
         job_status,
         job_error,
-        model,
-        processing_ms,
     }
 }
 
@@ -768,25 +729,20 @@ mod tests {
         assert_eq!(item.title_source, FieldSource::Placeholder);
         assert_eq!(item.job_status, Some(JobStatus::Pending));
 
+        // A title typed while the job runs must win over the AI result.
+        s.set_user_field(&id, UserField::Title, Some("Моё")).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         assert_eq!(job.item_id, id);
         s.complete_job(&job, &ai("Покупки"), None, "m", "text.v1").unwrap();
         let item = s.get_item(&id).unwrap();
-        assert_eq!(item.title, "Покупки");
-        assert_eq!(item.title_source, FieldSource::Ai);
-        assert_eq!(item.suggested_tags.len(), 2);
-
-        s.set_user_field(&id, UserField::Title, Some("Моё")).unwrap();
-        // Reprocess must not override the user title.
-        s.enqueue_job(&id).unwrap();
-        let job = s.claim_next_job().unwrap().unwrap();
-        s.complete_job(&job, &ai("Другое"), None, "m", "text.v1").unwrap();
-        let item = s.get_item(&id).unwrap();
         assert_eq!(item.title, "Моё");
         assert_eq!(item.title_source, FieldSource::User);
+        assert_eq!(item.suggested_tags.len(), 2);
         // "Return AI variant".
         s.set_user_field(&id, UserField::Title, None).unwrap();
-        assert_eq!(s.get_item(&id).unwrap().title, "Другое");
+        let item = s.get_item(&id).unwrap();
+        assert_eq!(item.title, "Покупки");
+        assert_eq!(item.title_source, FieldSource::Ai);
     }
 
     #[test]
@@ -866,17 +822,6 @@ mod tests {
         assert_eq!(s.get_setting("k").unwrap().as_deref(), Some("2"));
     }
 
-    #[test]
-    fn enqueue_dedupes_open_jobs_and_rejects_deleted() {
-        let (_d, s) = store();
-        let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
-        let first = s.enqueue_job(&id).unwrap();
-        assert_eq!(s.enqueue_job(&id).unwrap(), first);
-        assert_eq!(s.pending_count().unwrap(), 1);
-        s.delete_item(&id).unwrap();
-        assert!(matches!(s.enqueue_job(&id), Err(StorageError::NotFound)));
-        assert!(s.claim_next_job().unwrap().is_none(), "jobs of deleted items are cancelled");
-    }
 
     #[test]
     fn retry_then_fail_is_visible_on_card() {
@@ -917,15 +862,13 @@ mod tests {
     }
 
     #[test]
-    fn completed_job_reports_model_and_time() {
+    fn completed_job_indexes_transcript() {
         let (_d, s) = store();
         let id = s.create_item(CaptureKind::Audio, None, Some("/tmp/a.wav")).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         s.complete_job(&job, &ai("Голос"), Some("расшифровка встречи"), "Qwen", "card.v1").unwrap();
         let item = s.get_item(&id).unwrap();
         assert_eq!(item.job_status, Some(JobStatus::Completed));
-        assert_eq!(item.model.as_deref(), Some("Qwen"));
-        assert!(item.processing_ms.is_some());
         assert_eq!(item.transcript.as_deref(), Some("расшифровка встречи"));
         assert_eq!(s.list_items(&q("встреч")).unwrap().len(), 1, "transcript is searchable");
     }

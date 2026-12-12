@@ -112,7 +112,6 @@ input, textarea { font: inherit; color: inherit; }
 .orig.text { padding: 12px 14px; background: var(--panel); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .d-more summary { cursor: pointer; color: var(--ink-2); }
 .d-more p { margin-top: 8px; color: var(--muted); line-height: 1.5; }
-.d-proc { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 12px; color: var(--muted); }
 
 .h2 { margin: 0; font-size: 18px; }
 table.models { border-collapse: collapse; width: 100%; }

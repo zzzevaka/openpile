@@ -27,8 +27,6 @@ export interface Item {
   suggested_tags: string[];
   job_status: JobStatus | null;
   job_error: string | null;
-  model: string | null;
-  processing_ms: number | null;
 }
 
 export interface TagStat {
@@ -75,7 +73,6 @@ export const api = {
   addTag: (id: string, name: string) => invoke<void>("add_tag", { id, name }),
   removeTag: (id: string, tagId: string) => invoke<void>("remove_tag", { id, tagId }),
   listTags: () => invoke<TagStat[]>("list_tags"),
-  reprocess: (id: string) => invoke<void>("reprocess", { id }),
   captureScreenshot: () => invoke<void>("capture_screenshot"),
   toggleRecording: () => invoke<void>("toggle_recording"),
   saveRecording: () => invoke<void>("save_recording"),

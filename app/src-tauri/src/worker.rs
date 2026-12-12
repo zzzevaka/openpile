@@ -1,6 +1,6 @@
 //! Background job worker: claims queued jobs one at a time and runs them.
 //!
-//! Wakes on `AppState::jobs` (new capture, reprocess) or when the earliest
+//! Wakes on `AppState::jobs` (new capture) or when the earliest
 //! delayed retry is due; a slow poll is only a safety net.
 
 use std::sync::Arc;

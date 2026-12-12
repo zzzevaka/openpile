@@ -103,7 +103,6 @@ fn main() {
             commands::add_tag,
             commands::remove_tag,
             commands::list_tags,
-            commands::reprocess,
             commands::capture_screenshot,
             commands::toggle_recording,
             commands::save_recording,

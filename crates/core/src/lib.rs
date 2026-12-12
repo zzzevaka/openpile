@@ -211,8 +211,6 @@ pub struct ItemView {
     pub suggested_tags: Vec<String>,
     pub job_status: Option<JobStatus>,
     pub job_error: Option<String>,
-    pub model: Option<String>,
-    pub processing_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

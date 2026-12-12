@@ -20,8 +20,6 @@ const item = (over: Partial<Item> = {}): Item => ({
   suggested_tags: [],
   job_status: "completed",
   job_error: null,
-  model: null,
-  processing_ms: null,
   ...over,
 });
 

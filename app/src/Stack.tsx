@@ -470,25 +470,6 @@ function Detail({
         </details>
       )}
 
-      <div className="d-proc">
-        {processing ? (
-          <span>
-            <span className="dot amber" /> {item.job_status === "pending" ? "В очереди" : "Обрабатывается"} · первый запуск модели занимает до ~15 с
-          </span>
-        ) : item.job_status === "failed" ? (
-          <span className="err">Ошибка: {item.job_error}</span>
-        ) : item.model ? (
-          <span>
-            Обработано: {item.model} · {item.processing_ms != null ? `${(item.processing_ms / 1000).toFixed(1)} с` : ""}
-          </span>
-        ) : (
-          <span />
-        )}
-        <div className="grow" />
-        <button disabled={processing} onClick={() => api.reprocess(item.id)}>
-          {item.job_status === "failed" ? "Повторить" : "Переобработать"}
-        </button>
-      </div>
     </div>
   );
 }
