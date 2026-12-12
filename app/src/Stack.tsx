@@ -387,47 +387,45 @@ function Detail({
 
   return (
     <div className="detail-inner">
-      <div className="d-actions">
-        <div className="grow" />
-        <button
-          className={"icon-btn" + (copied ? " done" : "")}
-          onClick={() => {
-            onCopy();
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1200);
-          }}
-          title={copied ? t("copied") : t("copyMdHint")}
-          aria-label={t("copyMd")}
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </button>
-        <button className="icon-btn danger-icon" onClick={onDelete} title={t("deleteHint")} aria-label={t("delete")}>
-          <TrashIcon />
-        </button>
-      </div>
-
       <div className="d-fields">
+        <div className="d-head">
+          <textarea
+            className="d-title"
+            rows={1}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onFocus={() => setEditing("title")}
+            onBlur={saveTitle}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                (e.target as HTMLTextAreaElement).blur();
+              }
+            }}
+            placeholder={displayTitle(item)}
+            aria-label={t("title")}
+          />
+          <button
+            className={"icon-btn" + (copied ? " done" : "")}
+            onClick={() => {
+              onCopy();
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1200);
+            }}
+            title={copied ? t("copied") : t("copyMdHint")}
+            aria-label={t("copyMd")}
+          >
+            {copied ? <CheckIcon /> : <CopyIcon />}
+          </button>
+          <button className="icon-btn danger-icon" onClick={onDelete} title={t("deleteHint")} aria-label={t("delete")}>
+            <TrashIcon />
+          </button>
+        </div>
         {item.title_source === "user" && (
           <button className="link small" onClick={() => api.setField(item.id, "title", null)}>
             {t("resetAi")}
           </button>
         )}
-        <textarea
-          className="d-title"
-          rows={1}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onFocus={() => setEditing("title")}
-          onBlur={saveTitle}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              (e.target as HTMLTextAreaElement).blur();
-            }
-          }}
-          placeholder={displayTitle(item)}
-          aria-label={t("title")}
-        />
         <textarea
           className="d-desc"
           rows={3}
