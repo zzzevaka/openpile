@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use putonstack_ai::{Ai, AiError, BinarySource, Catalog, RuntimeState};
+use putonstack_ai::{Ai, AiError, BinarySource, Catalog, RuntimeState, ServerKind};
 use putonstack_core::{CaptureKind, Job};
 
 fn fake_bin() -> PathBuf {
@@ -124,6 +124,28 @@ async fn missing_model_or_binary_fails_fast() {
     );
     let err = ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap_err();
     assert!(matches!(err, AiError::BinaryMissing(_)));
+}
+
+#[tokio::test]
+async fn switching_the_model_restarts_the_runtime() {
+    let (d, ai) = setup(true);
+    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
+    let other = "hf/o/r/other-Q8.gguf";
+    let dir = d.path().join("models/hf/o/r");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("other-Q8.gguf"), b"fake").unwrap();
+    assert!(ai.select_model(ServerKind::Llama, other).await.is_err(), "no projector: not usable");
+    assert_eq!(ai.llama.status().await.state, RuntimeState::Running, "a refused switch changes nothing");
+    std::fs::write(dir.join("mmproj-F16.gguf"), b"fake").unwrap();
+
+    ai.select_model(ServerKind::Llama, other).await.unwrap();
+    let st = ai.llama.status().await;
+    assert_eq!((st.state, st.model.as_str()), (RuntimeState::Stopped, "other-Q8"));
+    assert_eq!(ai.delete_model(ServerKind::Llama, other).unwrap_err().to_string(), "model_active");
+    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
+    ai.delete_model(ServerKind::Llama, Catalog::VLM_FILE).unwrap();
+    assert_eq!(ai.installed_models(ServerKind::Llama).len(), 1);
+    ai.shutdown().await;
 }
 
 #[tokio::test]

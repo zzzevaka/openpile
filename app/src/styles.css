@@ -157,3 +157,10 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .dialog { width: 380px; padding: 20px; border-radius: 12px; background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
 .dialog p { margin: 8px 0 18px; line-height: 1.5; color: var(--ink-2); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.model-group { border: 0; margin: 0 0 18px; padding: 0; min-width: 0; }
+.model-row { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.hf-repo { flex: 1; min-width: 220px; height: 28px; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 8px; }
+.settings-row select { width: auto; max-width: 100%; }
+.settings-row .hf-file { flex: 1; min-width: 0; }
+.settings-row progress { width: 160px; }

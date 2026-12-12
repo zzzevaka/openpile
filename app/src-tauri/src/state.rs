@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 
-use putonstack_ai::Ai;
+use putonstack_ai::{Ai, ServerKind};
 use putonstack_core::Id;
 use putonstack_macos::Recorder;
 use putonstack_storage::Storage;
@@ -54,6 +54,14 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(storage: Arc<Storage>, ai: Arc<Ai>, data_dir: PathBuf) -> Self {
+        for kind in [ServerKind::Llama, ServerKind::Whisper] {
+            if let Some(file) = storage.get_setting(model_key(kind)).ok().flatten() {
+                // The file may be gone: the default model stays active then.
+                if let Err(e) = ai.set_model(kind, &file) {
+                    tracing::warn!("selected model: {e}");
+                }
+            }
+        }
         let lang = i18n::resolve(&i18n::setting(&storage));
         Self {
             storage,
@@ -80,6 +88,14 @@ impl AppState {
 
     pub fn set_lang(&self, lang: Lang) {
         self.lang.store(lang.to_u8(), Ordering::Relaxed);
+    }
+}
+
+/// Setting that keeps the selected model file.
+pub fn model_key(kind: ServerKind) -> &'static str {
+    match kind {
+        ServerKind::Llama => "model_llama",
+        ServerKind::Whisper => "model_whisper",
     }
 }
 

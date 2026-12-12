@@ -1,5 +1,7 @@
 //! Local AI: supervises llama-server / whisper-server processes and talks to them over HTTP.
 
+pub mod models;
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -8,10 +10,12 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use putonstack_core::{AiOutput, CaptureKind, Job, MAX_SUGGESTED_TAGS};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
+
+use models::{Downloader, InstalledModel};
 
 pub const PROMPT_VERSION: &str = "card.v1";
 const PROMPT: &str = include_str!("../prompts/card.v1.md");
@@ -40,6 +44,9 @@ pub enum AiError {
     Runtime(String),
     #[error("bad model output: {0}")]
     BadOutput(String),
+    /// Message code, translated by the UI.
+    #[error("{0}")]
+    Code(&'static str),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -53,13 +60,11 @@ impl AiError {
 
 pub type Result<T> = std::result::Result<T, AiError>;
 
-/// Model catalog of the PoC (hardcoded). Files live in <data>/models.
+/// Models used until another one is selected.
 pub struct Catalog;
 impl Catalog {
-    pub const VLM_NAME: &'static str = "Qwen3-VL-8B-Instruct Q4_K_M";
     pub const VLM_FILE: &'static str = "Qwen3VL-8B-Instruct-Q4_K_M.gguf";
     pub const VLM_MMPROJ: &'static str = "mmproj-Qwen3VL-8B-Instruct-F16.gguf";
-    pub const WHISPER_NAME: &'static str = "whisper large-v3-turbo q5_0";
     pub const WHISPER_FILE: &'static str = "ggml-large-v3-turbo-q5_0.bin";
 }
 
@@ -90,7 +95,8 @@ struct Running {
     last_used: Instant,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ServerKind {
     Llama,
     Whisper,
@@ -108,9 +114,8 @@ pub enum BinarySource {
 pub struct ManagedServer {
     kind: ServerKind,
     name: &'static str,
-    model_label: &'static str,
     binary: BinarySource,
-    models_dir: PathBuf,
+    model: std::sync::Mutex<InstalledModel>,
     logs_dir: PathBuf,
     inner: Mutex<Option<Running>>,
     starting: AtomicBool,
@@ -160,17 +165,16 @@ impl Drop for StartingFlag<'_> {
 }
 
 impl ManagedServer {
-    fn new(kind: ServerKind, binary: BinarySource, models_dir: PathBuf, logs_dir: PathBuf) -> Self {
-        let (name, model_label) = match kind {
-            ServerKind::Llama => ("llama-server", Catalog::VLM_NAME),
-            ServerKind::Whisper => ("whisper-server", Catalog::WHISPER_NAME),
+    fn new(kind: ServerKind, binary: BinarySource, models_dir: &Path, logs_dir: PathBuf) -> Self {
+        let name = match kind {
+            ServerKind::Llama => "llama-server",
+            ServerKind::Whisper => "whisper-server",
         };
         Self {
             kind,
             name,
-            model_label,
             binary,
-            models_dir,
+            model: std::sync::Mutex::new(models::default_model(kind, models_dir)),
             logs_dir,
             inner: Mutex::new(None),
             starting: AtomicBool::new(false),
@@ -187,13 +191,17 @@ impl ManagedServer {
     }
 
     fn model_files(&self) -> Vec<PathBuf> {
-        match self.kind {
-            ServerKind::Llama => vec![
-                self.models_dir.join(Catalog::VLM_FILE),
-                self.models_dir.join(Catalog::VLM_MMPROJ),
-            ],
-            ServerKind::Whisper => vec![self.models_dir.join(Catalog::WHISPER_FILE)],
-        }
+        self.model().paths
+    }
+
+    pub fn model(&self) -> InstalledModel {
+        self.model.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Takes effect on the next start of the process; see `Ai::select_model`.
+    fn set_model(&self, model: InstalledModel) {
+        *self.model.lock().unwrap_or_else(|p| p.into_inner()) = model;
+        self.set_error(None);
     }
 
     fn pid_file(&self) -> PathBuf {
@@ -369,7 +377,7 @@ impl ManagedServer {
         };
         RuntimeStatus {
             name: self.name.into(),
-            model: self.model_label.into(),
+            model: self.model().label,
             state,
             pid,
             model_present: self.model_files().iter().all(|f| f.is_file()),
@@ -384,7 +392,9 @@ impl ManagedServer {
 pub struct Ai {
     pub llama: ManagedServer,
     pub whisper: ManagedServer,
+    pub downloads: Arc<Downloader>,
     http: reqwest::Client,
+    models_dir: PathBuf,
     tmp_dir: PathBuf,
 }
 
@@ -397,8 +407,10 @@ impl Ai {
         let models = data_dir.join("models");
         let logs = data_dir.join("logs");
         let ai = Self {
-            llama: ManagedServer::new(ServerKind::Llama, llama, models.clone(), logs.clone()),
-            whisper: ManagedServer::new(ServerKind::Whisper, whisper, models, logs),
+            llama: ManagedServer::new(ServerKind::Llama, llama, &models, logs.clone()),
+            whisper: ManagedServer::new(ServerKind::Whisper, whisper, &models, logs),
+            downloads: Downloader::new(models.clone()),
+            models_dir: models,
             http: reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build().expect("http client"),
             tmp_dir: data_dir.join("staging"),
         };
@@ -433,8 +445,48 @@ impl Ai {
         vec![self.llama.status().await, self.whisper.status().await]
     }
 
-    pub fn model_label(&self) -> &'static str {
-        Catalog::VLM_NAME
+    fn server(&self, kind: ServerKind) -> &ManagedServer {
+        match kind {
+            ServerKind::Llama => &self.llama,
+            ServerKind::Whisper => &self.whisper,
+        }
+    }
+
+    pub fn active_model(&self, kind: ServerKind) -> InstalledModel {
+        self.server(kind).model()
+    }
+
+    pub fn installed_models(&self, kind: ServerKind) -> Vec<InstalledModel> {
+        models::installed(&self.models_dir, kind)
+    }
+
+    /// Switches to an installed model without touching the process (app start).
+    pub fn set_model(&self, kind: ServerKind, file: &str) -> Result<()> {
+        let model = self
+            .installed_models(kind)
+            .into_iter()
+            .find(|m| m.file == file)
+            .ok_or_else(|| AiError::ModelMissing(file.into()))?;
+        self.server(kind).set_model(model);
+        Ok(())
+    }
+
+    /// Switches the model and unloads the old one. A request in flight fails
+    /// as a runtime error and is retried with the new model.
+    pub async fn select_model(&self, kind: ServerKind, file: &str) -> Result<()> {
+        if self.active_model(kind).file == file {
+            return Ok(());
+        }
+        self.set_model(kind, file)?;
+        self.server(kind).stop().await;
+        Ok(())
+    }
+
+    pub fn delete_model(&self, kind: ServerKind, file: &str) -> Result<()> {
+        if self.active_model(kind).file == file {
+            return Err(AiError::Code("model_active"));
+        }
+        models::delete(&self.models_dir, kind, file)
     }
 
     /// Runs one job end to end. Returns model output + transcript (audio only).

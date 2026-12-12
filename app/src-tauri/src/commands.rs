@@ -1,12 +1,13 @@
 //! Tauri commands: a thin transport. Parse args, call storage/ai/macos, return DTOs.
 
-use putonstack_ai::RuntimeStatus;
+use putonstack_ai::models::{DownloadState, InstalledModel, RemoteFile};
+use putonstack_ai::{RuntimeStatus, ServerKind};
 use putonstack_core::{CaptureKind, ItemView};
 use putonstack_storage::{ListQuery, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::state::{AppState, CommentTarget};
+use crate::state::{model_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, refresh_tray};
 use crate::{capture, windows};
 
@@ -178,6 +179,67 @@ pub async fn status(state: tauri::State<'_, AppState>) -> CmdResult<Status> {
 pub async fn stop_runtimes(state: tauri::State<'_, AppState>) -> CmdResult<()> {
     state.ai.shutdown().await;
     Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Models {
+    active: String,
+    installed: Vec<InstalledModel>,
+}
+
+#[tauri::command]
+pub async fn list_models(state: tauri::State<'_, AppState>, kind: ServerKind) -> CmdResult<Models> {
+    Ok(Models { active: state.ai.active_model(kind).file, installed: state.ai.installed_models(kind) })
+}
+
+#[tauri::command]
+pub async fn select_model(app: AppHandle, state: tauri::State<'_, AppState>, kind: ServerKind, file: String) -> CmdResult<()> {
+    activate(&app, &state, kind, &file).await
+}
+
+async fn activate(app: &AppHandle, state: &AppState, kind: ServerKind, file: &str) -> CmdResult<()> {
+    state.ai.select_model(kind, file).await.map_err(err)?;
+    state.storage.set_setting(model_key(kind), file).map_err(err)?;
+    let _ = app.emit("models-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_model(app: AppHandle, state: tauri::State<'_, AppState>, kind: ServerKind, file: String) -> CmdResult<()> {
+    state.ai.delete_model(kind, &file).map_err(err)?;
+    let _ = app.emit("models-changed", ());
+    Ok(())
+}
+
+/// Model files of a Hugging Face repository.
+#[tauri::command]
+pub async fn hf_files(state: tauri::State<'_, AppState>, kind: ServerKind, repo: String) -> CmdResult<Vec<RemoteFile>> {
+    state.ai.downloads.files(kind, &repo).await.map_err(err)
+}
+
+/// Runs until the download ends; a finished model becomes the active one.
+#[tauri::command]
+pub async fn download_model(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    kind: ServerKind,
+    repo: String,
+    file: String,
+) -> CmdResult<()> {
+    match state.ai.downloads.download(kind, &repo, &file).await.map_err(err)? {
+        Some(id) => activate(&app, &state, kind, &id).await,
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub fn cancel_download(state: tauri::State<AppState>) {
+    state.ai.downloads.cancel();
+}
+
+#[tauri::command]
+pub fn download_state(state: tauri::State<AppState>) -> Option<DownloadState> {
+    state.ai.downloads.state()
 }
 
 #[tauri::command]

@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, fileUrl, Item, Language, Status, TagStat, thumbUrl } from "./api";
 import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 import { CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
+import { Models } from "./Models";
 import { errorText, LANG_NAMES, LANGS, t, useT } from "./i18n";
 
 /** One stack of captures, newest first: list on the left, card on the right. */
@@ -560,6 +561,7 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
       </div>
       <LanguagePicker />
       <h3 className="h3">{t("models")}</h3>
+      <Models />
       <table className="models">
         <thead>
           <tr>

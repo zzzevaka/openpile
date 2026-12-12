@@ -75,7 +75,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
                 job,
                 &out,
                 transcript.as_deref(),
-                ai.model_label(),
+                &ai.llama.model().label,
                 putonstack_ai::PROMPT_VERSION,
             ) {
                 Ok(()) => JobOutcome::Completed,

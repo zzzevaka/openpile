@@ -61,6 +61,29 @@ export interface CommentTarget {
   path: string;
 }
 
+/** llama: cards from text and images; whisper: speech. */
+export type ModelKind = "llama" | "whisper";
+
+export interface Models {
+  /** `file` of the model in use. */
+  active: string;
+  installed: { file: string; label: string; size: number }[];
+}
+
+export interface RemoteFile {
+  path: string;
+  size: number;
+}
+
+export interface DownloadState {
+  kind: ModelKind;
+  label: string;
+  done: number;
+  total: number;
+  phase: "downloading" | "verifying" | "failed";
+  error: string | null;
+}
+
 export interface RecordingState {
   secs: number;
   level: number;
@@ -98,6 +121,13 @@ export const api = {
   recordingState: () => invoke<RecordingState | null>("recording_state"),
   status: () => invoke<Status>("status"),
   stopRuntimes: () => invoke<void>("stop_runtimes"),
+  listModels: (kind: ModelKind) => invoke<Models>("list_models", { kind }),
+  selectModel: (kind: ModelKind, file: string) => invoke<void>("select_model", { kind, file }),
+  deleteModel: (kind: ModelKind, file: string) => invoke<void>("delete_model", { kind, file }),
+  hfFiles: (kind: ModelKind, repo: string) => invoke<RemoteFile[]>("hf_files", { kind, repo }),
+  downloadModel: (kind: ModelKind, repo: string, file: string) => invoke<void>("download_model", { kind, repo, file }),
+  cancelDownload: () => invoke<void>("cancel_download"),
+  downloadState: () => invoke<DownloadState | null>("download_state"),
   openPermissionSettings: (pane: "screen" | "microphone") =>
     invoke<void>("open_permission_settings", { pane }),
   revealDataDir: () => invoke<void>("reveal_data_dir"),

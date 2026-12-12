@@ -11,8 +11,9 @@ Menu-bar app for macOS 26 (Apple Silicon): capture text / screenshot / voice, pr
 - `app/` — Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
 
 ## Prerequisites
-`brew install llama.cpp whisper-cpp`, rustup, Node. Models in
-`~/Library/Application Support/app.putonstack.dev/models` (see `SHA256SUMS` there):
+`brew install llama.cpp whisper-cpp`, rustup, Node. Models: download and switch them
+in Settings (Hugging Face repositories), or put files in
+`~/Library/Application Support/app.putonstack.dev/models`. The defaults:
 Qwen3VL-8B-Instruct-Q4_K_M.gguf + mmproj-Qwen3VL-8B-Instruct-F16.gguf (Qwen/Qwen3-VL-8B-Instruct-GGUF),
 ggml-large-v3-turbo-q5_0.bin (ggerganov/whisper.cpp).
 
@@ -39,4 +40,4 @@ Ctrl+Option+Space Stack · Ctrl+Option+T note · Ctrl+Option+S screenshot · Ctr
 ## PoC deviations from the design doc
 - llama/whisper binaries come from Homebrew, not vendored sidecars.
 - rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
-- Models downloaded manually (no in-app download UI yet); no clipboard paste / drag & drop; no Settings window (a settings view in Stack).
+- Split GGUFs and gated Hugging Face repositories are not supported; no clipboard paste / drag & drop; no Settings window (a settings view in Stack).

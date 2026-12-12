@@ -110,6 +110,24 @@ const en = {
   clearText: "All items will be deleted, including those hidden by the search. This cannot be undone in the app.",
   clearConfirm: "Delete all",
   recorder_busy: "A voice recording is already running",
+  modelCards: "Cards: text and screenshots",
+  modelSpeech: "Speech recognition",
+  noModels: "No models installed",
+  hfRepo: "Hugging Face repository",
+  findFiles: "Find files",
+  modelFile: "Model file",
+  download: "Download",
+  progress: "{done} of {total}",
+  verifying: "checking the file…",
+  deleteModel: "Delete model",
+  deleteModelConfirm: "Delete from disk",
+  hf_bad_repo: "Enter a repository as owner/repo or a link to it",
+  hf_not_found: "Repository not found, or it needs a sign-in",
+  hf_no_models: "No fitting model files here: cards need a single-file GGUF, speech a whisper.cpp ggml-*.bin",
+  hf_no_mmproj: "This repository has no mmproj file, so the model cannot read screenshots",
+  bad_checksum: "The file is damaged: checksum mismatch. Download it again",
+  download_busy: "Another download is running",
+  model_active: "This model is in use",
 };
 
 export type Key = keyof typeof en;
@@ -216,6 +234,24 @@ const ru: Record<Key, string> = {
   clearText: "Будут удалены все записи, включая скрытые поиском. Отменить это в приложении нельзя.",
   clearConfirm: "Удалить все",
   recorder_busy: "Уже идёт запись голоса",
+  modelCards: "Карточки: текст и скриншоты",
+  modelSpeech: "Распознавание речи",
+  noModels: "Модели не установлены",
+  hfRepo: "Репозиторий Hugging Face",
+  findFiles: "Найти файлы",
+  modelFile: "Файл модели",
+  download: "Скачать",
+  progress: "{done} из {total}",
+  verifying: "проверка файла…",
+  deleteModel: "Удалить модель",
+  deleteModelConfirm: "Удалить с диска",
+  hf_bad_repo: "Укажите репозиторий как owner/repo или ссылку на него",
+  hf_not_found: "Репозиторий не найден или требует входа",
+  hf_no_models: "Нет подходящих файлов: для карточек нужен GGUF одним файлом, для речи — ggml-*.bin от whisper.cpp",
+  hf_no_mmproj: "В репозитории нет файла mmproj, без него модель не видит скриншоты",
+  bad_checksum: "Файл повреждён: контрольная сумма не совпала. Скачайте его ещё раз",
+  download_busy: "Уже идёт другая загрузка",
+  model_active: "Эта модель сейчас используется",
 };
 
 const es: Record<Key, string> = {
@@ -320,6 +356,24 @@ const es: Record<Key, string> = {
   clearText: "Se eliminarán todas las notas, también las ocultas por la búsqueda. No se puede deshacer en la app.",
   clearConfirm: "Eliminar todo",
   recorder_busy: "Ya hay una grabación de voz en curso",
+  modelCards: "Tarjetas: texto y capturas",
+  modelSpeech: "Reconocimiento de voz",
+  noModels: "No hay modelos instalados",
+  hfRepo: "Repositorio de Hugging Face",
+  findFiles: "Buscar archivos",
+  modelFile: "Archivo del modelo",
+  download: "Descargar",
+  progress: "{done} de {total}",
+  verifying: "comprobando el archivo…",
+  deleteModel: "Eliminar modelo",
+  deleteModelConfirm: "Eliminar del disco",
+  hf_bad_repo: "Indica el repositorio como owner/repo o su enlace",
+  hf_not_found: "Repositorio no encontrado o requiere iniciar sesión",
+  hf_no_models: "No hay archivos adecuados: las tarjetas necesitan un GGUF de un solo archivo; la voz, un ggml-*.bin de whisper.cpp",
+  hf_no_mmproj: "Este repositorio no tiene archivo mmproj; sin él el modelo no ve las capturas",
+  bad_checksum: "Archivo dañado: la suma de comprobación no coincide. Descárgalo de nuevo",
+  download_busy: "Ya hay otra descarga en curso",
+  model_active: "Este modelo está en uso",
 };
 
 const DICT: Record<Lang, Record<Key, string>> = { en, ru, es };
@@ -347,6 +401,19 @@ export function t(key: Key, vars?: Record<string, string | number>): string {
   return s;
 }
 
+/** Backend error codes that are dictionary keys themselves. */
+const CODES = [
+  "empty_note",
+  "recorder_busy",
+  "hf_bad_repo",
+  "hf_not_found",
+  "hf_no_models",
+  "hf_no_mmproj",
+  "bad_checksum",
+  "download_busy",
+  "model_active",
+] as const satisfies readonly Key[];
+
 /** Message for a backend error: a known code is translated, anything else shown as is. */
 export function errorText(e: unknown): string {
   const raw = String(e);
@@ -354,7 +421,7 @@ export function errorText(e: unknown): string {
   if (timeout) return t("errTimeout", { secs: timeout[1] });
   if (raw === "no_mic") return t("permNoInput");
   if (raw === "no_mic_access") return t("permMic");
-  return raw === "empty_note" || raw === "recorder_busy" ? t(raw) : raw;
+  return (CODES as readonly string[]).includes(raw) ? t(raw as Key) : raw;
 }
 
 /** Re-renders the component when the language changes; returns `t`. */
