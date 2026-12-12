@@ -174,7 +174,13 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .row-reminder { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
 .reminder-line { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
 .reminder-line.past { color: var(--muted); }
-.reminder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
-.reminder label { display: inline-flex; align-items: center; gap: 6px; }
+.reminder-menu { position: relative; flex: none; }
+.reminder { position: absolute; top: calc(100% + 6px); right: 0; z-index: 10; width: 300px; display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, .16); }
+.reminder-row { display: flex; align-items: center; gap: 8px; }
+.reminder-row select { flex: 1; min-width: 0; }
+.reminder input, .reminder select { height: 30px; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 8px; background: #fff; font: inherit; }
 .reminder input[type="number"] { width: 58px; }
-.reminder .err { flex-basis: 100%; margin: 0; }
+.reminder .err { margin: 0; }
+.reminder-actions { display: flex; align-items: center; gap: 8px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { background: #1d4aab; }

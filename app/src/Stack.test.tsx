@@ -257,31 +257,48 @@ describe("Stack", () => {
 describe("reminders", () => {
   const soon = new Date(2099, 0, 5, 9, 0).getTime();
 
-  it("sets a one-time, a preset and a custom repeat", async () => {
+  it("in an hour by default, other delays, repeats, and an exact date", async () => {
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     const open = () => fireEvent.click(screen.getByLabelText("Напомнить"));
+    const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     const save = async (n: number) => {
       fireEvent.click(screen.getByText("Сохранить"));
       await waitFor(() => expect(cmds("set_reminder")).toHaveLength(n));
       await waitFor(() => expect(screen.queryByText("Сохранить")).toBeNull());
+      const { start, repeat } = cmds("set_reminder")[n - 1] as { start: string; repeat: unknown };
+      return { repeat, start, minutes: Math.round((new Date(start).getTime() - Date.now()) / 60_000) };
     };
     open();
-    fireEvent.change(screen.getByLabelText("Дата и время"), { target: { value: "2099-01-05T09:00" } });
-    await save(1);
+    expect(await save(1)).toMatchObject({ minutes: 60, repeat: null });
     open();
-    fireEvent.change(screen.getByLabelText("Повтор"), { target: { value: "week" } });
-    await save(2);
+    set("Сколько", "15");
+    set("Напомнить через", "minute");
+    set("Повтор", "week");
+    expect(await save(2)).toMatchObject({ minutes: 15, repeat: { every: 1, unit: "week" } });
     open();
-    fireEvent.change(screen.getByLabelText("Повтор"), { target: { value: "custom" } });
-    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "0" } });
+    set("Сколько", "0");
     fireEvent.click(screen.getByText("Сохранить"));
     screen.getByText(/от 1 до 999/);
-    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "3" } });
-    await save(3);
-    expect(cmds("set_reminder")[0]).toEqual({ id: "a", start: "2099-01-05T09:00", repeat: null });
-    expect((cmds("set_reminder")[1] as any).repeat).toEqual({ every: 1, unit: "week" });
-    expect((cmds("set_reminder")[2] as any).repeat).toEqual({ every: 3, unit: "day" });
+    fireEvent.click(screen.getByText("Указать дату и время"));
+    set("Дата и время", "2099-01-05T09:00");
+    fireEvent.change(screen.getByRole("combobox", { name: "Повтор" }), { target: { value: "custom" } });
+    set("Раз в", "3");
+    expect(await save(3)).toMatchObject({ start: "2099-01-05T09:00", repeat: { every: 3, unit: "day" } });
+  });
+
+  it("the dropdown closes on Esc and on a click outside, without saving", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    const bell = screen.getByLabelText("Напомнить");
+    fireEvent.click(bell);
+    fireEvent.mouseDown(screen.getByLabelText("Сколько"));
+    fireEvent.keyDown(screen.getByLabelText("Сколько"), { key: "Escape" });
+    expect(screen.queryByText("Сохранить")).toBeNull();
+    fireEvent.click(bell);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByText("Сохранить")).toBeNull();
+    expect(cmds("set_reminder")).toEqual([]);
   });
 
   it("shows, explains a refusal and removes", async () => {

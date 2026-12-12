@@ -57,7 +57,7 @@ pub struct Repeat {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reminder {
-    /// "2026-12-13T09:00", local time.
+    /// "2026-12-13T09:00", optionally with seconds, local time.
     pub start: String,
     pub repeat: Option<Repeat>,
     /// Next occurrence, UTC ms. None: a one-time reminder that has passed.
@@ -173,5 +173,7 @@ mod tests {
         assert!(Reminder::new("tomorrow", None, 0).is_none());
         assert!(Reminder::new("2026-12-13T09:00", Some(Repeat { every: 0, unit: RepeatUnit::Day }), 0).is_none());
         assert!(Reminder::new("2026-12-13T09:00", None, 0).unwrap().next_at.is_some());
+        // "In 15 minutes" comes with seconds.
+        assert!(Reminder::new("2026-12-13T09:00:40", None, 0).unwrap().next_at.unwrap() % 60_000 == 40_000);
     }
 }

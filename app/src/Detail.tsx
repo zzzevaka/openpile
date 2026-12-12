@@ -4,8 +4,8 @@ import { AudioPlayer } from "./AudioPlayer";
 import { useDraft } from "./draft";
 import { displayTitle } from "./format";
 import { t } from "./i18n";
-import { BellIcon, CheckIcon, CopyIcon, TrashIcon } from "./icons";
-import { ReminderEditor, ReminderLine } from "./Reminder";
+import { CheckIcon, CopyIcon, TrashIcon } from "./icons";
+import { ReminderLine, ReminderMenu } from "./Reminder";
 
 /** The open card: editable title, description and tags, then the original. */
 export function Detail({
@@ -54,15 +54,7 @@ export function Detail({
             placeholder={displayTitle(item)}
             aria-label={t("title")}
           />
-          <button
-            className={"icon-btn" + (editReminder ? " on" : "")}
-            onClick={() => setEditReminder((v) => !v)}
-            title={t("remindMe")}
-            aria-label={t("remindMe")}
-            aria-expanded={editReminder}
-          >
-            <BellIcon />
-          </button>
+          <ReminderMenu item={item} open={editReminder} onToggle={setEditReminder} />
           <button
             className={"icon-btn" + (copied ? " done" : "")}
             onClick={() => {
@@ -79,11 +71,7 @@ export function Detail({
             <TrashIcon />
           </button>
         </div>
-        {editReminder ? (
-          <ReminderEditor item={item} onClose={() => setEditReminder(false)} />
-        ) : (
-          item.reminder && <ReminderLine reminder={item.reminder} onClick={() => setEditReminder(true)} />
-        )}
+        {item.reminder && <ReminderLine reminder={item.reminder} onClick={() => setEditReminder(true)} />}
         {item.title_source === "user" && (
           <button className="link small" onClick={() => api.setField(item.id, "title", null)}>
             {t("resetAi")}

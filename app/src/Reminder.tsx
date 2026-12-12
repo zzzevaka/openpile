@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, Item, Reminder, Repeat, RepeatUnit } from "./api";
 import { dateTimeLabel } from "./format";
 import { errorText, Key, t } from "./i18n";
@@ -18,17 +18,22 @@ export function reminderLabel(r: Reminder): string {
   return dateTimeLabel(r.next_at) + (r.repeat ? ` · ${repeatLabel(r.repeat)}` : "");
 }
 
-/** Value of a datetime-local input. */
-export function toLocalInput(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+type DelayUnit = "minute" | "hour" | "day";
+const DELAY: Record<DelayUnit, Key> = { minute: "inMinutes", hour: "inHours", day: "inDays" };
+
+/** Local time for the backend, with seconds: "in 15 minutes" is exactly that. */
+export function inDelay(n: number, unit: DelayUnit, now: Date = new Date()): string {
+  const d = new Date(now);
+  if (unit === "day") d.setDate(d.getDate() + n);
+  else d.setTime(d.getTime() + n * (unit === "hour" ? 3_600_000 : 60_000));
+  const p = (v: number) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-function tomorrowMorning(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(9, 0, 0, 0);
-  return toLocalInput(d);
+/** Number from a text field, or null if it is not a whole one from 1 to 999. */
+function count(text: string): number | null {
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1 && n <= 999 ? n : null;
 }
 
 export function ReminderLine({ reminder, onClick }: { reminder: Reminder; onClick: () => void }) {
@@ -40,10 +45,48 @@ export function ReminderLine({ reminder, onClick }: { reminder: Reminder; onClic
   );
 }
 
-export function ReminderEditor({ item, onClose }: { item: Item; onClose: () => void }) {
+/** Bell with its dropdown: when, how often, or an exact date instead. */
+export function ReminderMenu({ item, open, onToggle }: { item: Item; open: boolean; onToggle: (open: boolean) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => {
+      if (!root.current?.contains(e.target as Node)) onToggle(false);
+    };
+    document.addEventListener("mousedown", outside);
+    return () => document.removeEventListener("mousedown", outside);
+  }, [open, onToggle]);
+
+  return (
+    <div
+      className="reminder-menu"
+      ref={root}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        e.stopPropagation();
+        onToggle(false);
+      }}
+    >
+      <button
+        className={"icon-btn" + (open ? " on" : "")}
+        onClick={() => onToggle(!open)}
+        title={t("remindMe")}
+        aria-label={t("remindMe")}
+        aria-expanded={open}
+      >
+        <BellIcon />
+      </button>
+      {open && <ReminderEditor item={item} onClose={() => onToggle(false)} />}
+    </div>
+  );
+}
+
+function ReminderEditor({ item, onClose }: { item: Item; onClose: () => void }) {
   const current = item.reminder;
-  // A reminder that is over is no starting point for a new one.
-  const [start, setStart] = useState(current?.next_at ? current.start : tomorrowMorning());
+  // An exact date is shown for a reminder that is set; one that is over is no starting point.
+  const [date, setDate] = useState<string | null>(current?.next_at ? current.start.slice(0, 16) : null);
+  const [amount, setAmount] = useState("1");
+  const [delayUnit, setDelayUnit] = useState<DelayUnit>("hour");
   const repeat = current?.repeat ?? null;
   const [mode, setMode] = useState<"never" | "custom" | RepeatUnit>(
     !repeat ? "never" : repeat.every === 1 ? repeat.unit : "custom",
@@ -51,17 +94,40 @@ export function ReminderEditor({ item, onClose }: { item: Item; onClose: () => v
   const [every, setEvery] = useState(String(repeat && repeat.every > 1 ? repeat.every : 2));
   const [unit, setUnit] = useState<RepeatUnit>(repeat?.unit ?? "day");
   const [error, setError] = useState<string | null>(null);
+  const dateInput = useRef<HTMLInputElement>(null);
+  const openPicker = useRef(false);
+
+  useEffect(() => {
+    if (date === null || !openPicker.current) return;
+    openPicker.current = false;
+    dateInput.current?.focus();
+    try {
+      dateInput.current?.showPicker();
+    } catch {
+      // Not allowed or not supported: the field itself works too.
+    }
+  }, [date]);
+
+  /** The date field starts from the delay chosen so far. */
+  const pickDate = () => {
+    openPicker.current = true;
+    setError(null);
+    setDate(inDelay(count(amount) ?? 1, delayUnit).slice(0, 16));
+  };
 
   const save = async () => {
-    const n = Number(every);
-    if (!start || (mode === "custom" && !(Number.isInteger(n) && n >= 1 && n <= 999))) {
+    const delay = count(amount);
+    const n = count(every);
+    if ((date === null && delay === null) || date === "" || (mode === "custom" && n === null)) {
       return setError(t("reminder_invalid"));
     }
+    // An untouched date keeps the seconds it was set with.
+    const start = date === null ? inDelay(delay!, delayUnit) : current?.start.startsWith(date) ? current.start : date;
     try {
       await api.setReminder(
         item.id,
         start,
-        mode === "never" ? null : mode === "custom" ? { every: n, unit } : { every: 1, unit: mode },
+        mode === "never" ? null : mode === "custom" ? { every: n!, unit } : { every: 1, unit: mode },
       );
       onClose();
     } catch (e) {
@@ -78,8 +144,35 @@ export function ReminderEditor({ item, onClose }: { item: Item; onClose: () => v
         save();
       }}
     >
-      <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} aria-label={t("remindAt")} autoFocus />
-      <label>
+      {date === null ? (
+        <div className="reminder-row">
+          {t("remindIn")}
+          <input
+            type="number"
+            min={1}
+            max={999}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            aria-label={t("remindAmount")}
+            autoFocus
+          />
+          <select value={delayUnit} onChange={(e) => setDelayUnit(e.target.value as DelayUnit)} aria-label={t("remindIn")}>
+            {(Object.keys(DELAY) as DelayUnit[]).map((u) => (
+              <option key={u} value={u}>{t(DELAY[u])}</option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <input
+          ref={dateInput}
+          type="datetime-local"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          aria-label={t("remindAt")}
+        />
+      )}
+      <label className="reminder-row">
         {t("repeat")}
         <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
           <option value="never">{t("repeatNever")}</option>
@@ -90,24 +183,31 @@ export function ReminderEditor({ item, onClose }: { item: Item; onClose: () => v
         </select>
       </label>
       {mode === "custom" && (
-        <label>
+        <div className="reminder-row">
           {t("every")}
-          <input type="number" min={1} max={999} value={every} onChange={(e) => setEvery(e.target.value)} />
+          <input type="number" min={1} max={999} value={every} onChange={(e) => setEvery(e.target.value)} aria-label={t("every")} />
           <select value={unit} onChange={(e) => setUnit(e.target.value as RepeatUnit)} aria-label={t("repeat")}>
             {UNITS.map((u) => (
               <option key={u} value={u}>{t(UNIT[u])}</option>
             ))}
           </select>
-        </label>
+        </div>
       )}
-      <button type="submit">{t("save")}</button>
-      {current && (
-        <button type="button" onClick={() => api.removeReminder(item.id).then(onClose)}>
-          {t("removeReminder")}
-        </button>
+      {date === null ? (
+        <button type="button" onClick={pickDate}>{t("pickDate")}</button>
+      ) : (
+        <button type="button" onClick={() => setDate(null)}>{t("pickDelay")}</button>
       )}
-      <button type="button" onClick={onClose}>{t("cancel")}</button>
       {error && <p className="err small">{error}</p>}
+      <div className="reminder-actions">
+        {current && (
+          <button type="button" className="danger" onClick={() => api.removeReminder(item.id).then(onClose)}>
+            {t("removeReminder")}
+          </button>
+        )}
+        <span className="grow" />
+        <button type="submit" className="primary">{t("save")}</button>
+      </div>
     </form>
   );
 }
