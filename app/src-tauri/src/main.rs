@@ -4,6 +4,7 @@ mod agents;
 mod capture;
 mod cleanup;
 mod commands;
+mod hotkeys;
 mod i18n;
 mod pipeline;
 mod reminders;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 use putonstack_ai::Ai;
 use putonstack_storage::Storage;
 use tauri::{Manager, RunEvent, WindowEvent};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::ShortcutState;
 
 use state::{lock, AppState};
 
@@ -33,35 +34,20 @@ fn main() -> std::process::ExitCode {
         )
         .init();
 
-    let ctrl_alt = Some(Modifiers::CONTROL | Modifiers::ALT);
-    let sc_stack = Shortcut::new(ctrl_alt, Code::Space);
-    let sc_add = Shortcut::new(ctrl_alt, Code::KeyT);
-    let sc_shot = Shortcut::new(ctrl_alt, Code::KeyS);
-    let sc_rec = Shortcut::new(ctrl_alt, Code::KeyR);
-
     let app = tauri::Builder::default()
         // First plugin: a second launch must not start its own worker and model processes
         // (it would also kill the first instance's runtimes via the pid files).
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| windows::show_stack(app)))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, sc, ev| {
-                    if ev.state() != ShortcutState::Pressed {
-                        return;
-                    }
-                    if sc == &sc_stack {
-                        windows::show_stack(app);
-                    } else if sc == &sc_add {
-                        windows::show_quick_add(app);
-                    } else if sc == &sc_shot {
-                        capture::start_screenshot(app);
-                    } else if sc == &sc_rec {
-                        capture::toggle_recording(app);
+                .with_handler(|app, shortcut, ev| {
+                    if ev.state() == ShortcutState::Pressed {
+                        hotkeys::pressed(app, shortcut);
                     }
                 })
                 .build(),
         )
-        .setup(move |app| {
+        .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
@@ -82,11 +68,8 @@ fn main() -> std::process::ExitCode {
             let items = tray::build_tray(app.handle())?;
             *lock(&app.state::<AppState>().tray) = Some(items);
 
-            for sc in [sc_stack, sc_add, sc_shot, sc_rec] {
-                if let Err(e) = app.global_shortcut().register(sc) {
-                    tracing::warn!("shortcut {sc:?} not registered: {e}");
-                }
-            }
+            hotkeys::listen(app.handle(), true);
+            hotkeys::show_in_menu(app.handle());
             worker::spawn_worker(app.handle().clone());
             reminders::spawn(app.handle());
             agents::watch(app.handle());
@@ -153,6 +136,10 @@ fn main() -> std::process::ExitCode {
             commands::set_language,
             commands::get_theme,
             commands::set_theme,
+            commands::list_hotkeys,
+            commands::set_hotkey,
+            commands::reset_hotkeys,
+            commands::listen_hotkeys,
             commands::agent_access,
             commands::set_agent_access,
             commands::install_in_claude_desktop,

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AgentAccess, api, isUsed, Language, Profiles, Status, Theme } from "./api";
 import { fmtSecs } from "./format";
+import { HotkeySettings } from "./Hotkeys";
 import { errorText, Key, LANG_NAMES, LANGS, t } from "./i18n";
 import { Models } from "./Models";
 import { ProfileSettings } from "./Profiles";
@@ -69,12 +70,7 @@ export function Settings({ status, profiles, onClose }: { status: Status; profil
       </div>
       <AgentSettings />
       <h3 className="h3">{t("keys")}</h3>
-      <dl className="hotkeys">
-        <dt>Ctrl+Option+Space</dt><dd>{t("kOpen")}</dd>
-        <dt>Ctrl+Option+T</dt><dd>{t("kNote")}</dd>
-        <dt>Ctrl+Option+S</dt><dd>{t("kShot")}</dd>
-        <dt>Ctrl+Option+R</dt><dd>{t("kVoice")}</dd>
-      </dl>
+      <HotkeySettings />
     </div>
   );
 }

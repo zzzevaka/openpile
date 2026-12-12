@@ -82,12 +82,13 @@ pub fn profiles_changed(app: &AppHandle) {
     refresh_tray(app);
 }
 
+/// The hotkeys beside the items come from `hotkeys::show_in_menu`.
 pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
     let text = i18n::tray_text(app.state::<AppState>().lang());
-    let show = MenuItem::with_id(app, "stack", text.show, true, Some("Ctrl+Alt+Space"))?;
-    let add = MenuItem::with_id(app, "add", text.add, true, Some("Ctrl+Alt+T"))?;
-    let shot = MenuItem::with_id(app, "shot", text.shot, true, Some("Ctrl+Alt+S"))?;
-    let record = MenuItem::with_id(app, "record", text.record, true, Some("Ctrl+Alt+R"))?;
+    let show = MenuItem::with_id(app, "stack", text.show, true, None::<&str>)?;
+    let add = MenuItem::with_id(app, "add", text.add, true, None::<&str>)?;
+    let shot = MenuItem::with_id(app, "shot", text.shot, true, None::<&str>)?;
+    let record = MenuItem::with_id(app, "record", text.record, true, None::<&str>)?;
     let queue = MenuItem::with_id(app, "queue", text.queue.replace("{n}", "0"), false, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", text.settings, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", text.quit, true, Some("Cmd+Q"))?;

@@ -121,6 +121,15 @@ export interface RecordingState {
 
 export type Theme = "system" | "light" | "dark";
 
+export type HotkeyAction = "stack" | "note" | "screenshot" | "voice";
+
+export interface Hotkey {
+  action: HotkeyAction;
+  /** "control+alt+KeyT"; null: turned off. */
+  keys: string | null;
+  default: string;
+}
+
 /** MCP server for agents such as Claude Code. */
 export interface AgentAccess {
   on: boolean;
@@ -190,6 +199,10 @@ export const api = {
   setLanguage: (setting: string) => invoke<void>("set_language", { setting }),
   getTheme: () => invoke<Theme>("get_theme"),
   setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
+  hotkeys: () => invoke<Hotkey[]>("list_hotkeys"),
+  setHotkey: (action: HotkeyAction, keys: string | null) => invoke<void>("set_hotkey", { action, keys }),
+  resetHotkeys: () => invoke<void>("reset_hotkeys"),
+  listenHotkeys: (on: boolean) => invoke<void>("listen_hotkeys", { on }),
   agentAccess: () => invoke<AgentAccess>("agent_access"),
   installInClaudeDesktop: () => invoke<void>("install_in_claude_desktop"),
   setAgentAccess: (on: boolean) => invoke<void>("set_agent_access", { on }),

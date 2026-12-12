@@ -70,9 +70,10 @@ input, textarea { font: inherit; color: inherit; }
 
 .list { width: 380px; flex: none; border-right: 1px solid var(--line); overflow-y: auto; }
 .h3 { margin: 22px 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.hotkeys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; font-size: 13px; }
-.hotkeys dt { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; color: var(--muted); }
-.hotkeys dd { margin: 0; }
+.hotkeys { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+.hotkey { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.hotkey button { min-width: 190px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; }
+.hotkey button.recording { border-color: var(--accent); color: var(--accent); }
 .row { display: flex; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; cursor: default; }
 .row.active { background: var(--sel); border-left-color: var(--accent); }
 /* In the flow, also while hidden: the icon never covers the text, and the text does not rewrap on hover. */

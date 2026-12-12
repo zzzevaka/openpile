@@ -13,6 +13,7 @@ use tauri::menu::{MenuItem, Submenu};
 use tauri::Wry;
 use tokio::sync::Notify;
 
+use crate::hotkeys::{self, Hotkeys};
 use crate::i18n::{self, Lang};
 
 /// The data behind these locks stays valid if a holder panics, so poisoning is ignored.
@@ -52,6 +53,7 @@ pub struct AppState {
     /// Item of a clicked notification, until the Stack window takes it.
     pub open_item: Mutex<Option<Id>>,
     pub tray: Mutex<Option<TrayItems>>,
+    pub hotkeys: Mutex<Hotkeys>,
     /// One screenshot selection at a time.
     pub capturing: AtomicBool,
     /// Screenshot whose comment dialog is open.
@@ -79,6 +81,7 @@ impl AppState {
             }
         }
         let lang = i18n::resolve(&i18n::setting(&storage));
+        let hotkeys = Mutex::new(hotkeys::load(&storage));
         Self {
             storage,
             ai,
@@ -89,6 +92,7 @@ impl AppState {
             reschedule: Arc::new(AtomicBool::new(false)),
             open_item: Default::default(),
             tray: Default::default(),
+            hotkeys,
             capturing: AtomicBool::new(false),
             commenting: Default::default(),
             starting: AtomicBool::new(false),

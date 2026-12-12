@@ -3,6 +3,7 @@ import { api, Item, Profiles, Status, TagStat } from "./api";
 import { Detail } from "./Detail";
 import { useEvent } from "./events";
 import { toMarkdown } from "./format";
+import { hotkeyList, useHotkeys, withHotkey } from "./Hotkeys";
 import { Key, t, useT } from "./i18n";
 import { CameraIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
 import { ModelSetup } from "./ModelSetup";
@@ -31,6 +32,7 @@ export function Stack() {
   const [permission, setPermission] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const hotkeys = useHotkeys();
 
   // Responses can arrive out of order (typing in search): only the latest request wins.
   const loadSeq = useRef(0);
@@ -159,13 +161,13 @@ export function Stack() {
         <h1>Stack</h1>
         {profiles && <ProfileSwitch data={profiles} onManage={() => setShowSettings(true)} />}
         <div className="capture">
-          <button className="icon-btn" onClick={() => api.showQuickAdd()} title={t("textHint")} aria-label={t("text")}>
+          <button className="icon-btn" onClick={() => api.showQuickAdd()} title={withHotkey(t("text"), hotkeys, "note")} aria-label={t("text")}>
             <TextIcon />
           </button>
           <button
             className="icon-btn"
             onClick={() => api.captureScreenshot()}
-            title={t("screenshotHint")}
+            title={withHotkey(t("screenshot"), hotkeys, "screenshot")}
             aria-label={t("screenshot")}
           >
             <CameraIcon />
@@ -173,7 +175,7 @@ export function Stack() {
           <button
             className={"icon-btn" + (status?.recording_secs != null ? " rec" : "")}
             onClick={() => api.toggleRecording()}
-            title={status?.recording_secs != null ? t("stopHint") : t("recordHint")}
+            title={withHotkey(status?.recording_secs != null ? t("stopRecording") : t("recordVoice"), hotkeys, "voice")}
             aria-label={t("record")}
           >
             <MicIcon />
@@ -219,7 +221,7 @@ export function Stack() {
         <div className="list" role="listbox" aria-label={t("items")}>
           {items.length === 0 && (
             <div className="empty">
-              {query ? t("nothingFound") : t("emptyStack")}
+              {query ? t("nothingFound") : `${t("emptyStack")} ${hotkeyList(hotkeys)}`}
             </div>
           )}
           {items.map((it) => (

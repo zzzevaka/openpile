@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter};
 use crate::state::{lock, model_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
 use crate::theme::{self, Theme};
+use crate::hotkeys::{self, Action, Hotkey};
 use crate::{agents, capture, cleanup, pipeline, reminders, windows};
 
 type CmdResult<T> = Result<T, String>;
@@ -240,6 +241,27 @@ pub fn set_theme(app: AppHandle, state: tauri::State<AppState>, theme: Theme) ->
     theme::store(&state.storage, theme).map_err(err)?;
     theme::apply(&app, theme);
     Ok(())
+}
+
+#[tauri::command]
+pub fn list_hotkeys(app: AppHandle) -> Vec<Hotkey> {
+    hotkeys::list(&app)
+}
+
+#[tauri::command]
+pub fn set_hotkey(app: AppHandle, action: Action, keys: Option<String>) -> CmdResult<()> {
+    hotkeys::set(&app, action, keys.as_deref())
+}
+
+#[tauri::command]
+pub fn reset_hotkeys(app: AppHandle) -> CmdResult<()> {
+    hotkeys::reset(&app)
+}
+
+/// Off while the user presses a new combination.
+#[tauri::command]
+pub fn listen_hotkeys(app: AppHandle, on: bool) {
+    hotkeys::listen(&app, on);
 }
 
 #[tauri::command]
