@@ -10,6 +10,7 @@ A model file with the content "slow" never finishes loading.
 """
 import json
 import os
+import socketserver
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -68,4 +69,10 @@ class H(BaseHTTPRequestHandler):
         self.send(200, {"choices": [{"message": {"content": content}}]})
 
 
-ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer also looks up the host name, which takes half a minute on GitHub's Macs.
+        socketserver.TCPServer.server_bind(self)
+
+
+Server(("127.0.0.1", port), H).serve_forever()
