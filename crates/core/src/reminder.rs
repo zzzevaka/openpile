@@ -184,7 +184,17 @@ impl Spoken {
         let start = match self.when {
             SpokenWhen::None => return None,
             SpokenWhen::Delay => self.after_delay(tz, recorded, time)?,
-            SpokenWhen::Clock => self.clock(now, time)?,
+            SpokenWhen::Clock => match self.clock(now, time) {
+                Some(at) => at,
+                // "Every day" with no hour: at the usual morning hour; "every 3 hours": from now.
+                None => match RepeatUnit::parse(&self.repeat).filter(|_| !self.repeat_words.trim().is_empty())? {
+                    RepeatUnit::Hour => {
+                        let every = self.every.clamp(1, i64::from(MAX_EVERY));
+                        tz.to_datetime(recorded.checked_add(Span::new().hours(every)).ok()?)
+                    }
+                    _ => Spoken { time: "09:00".into(), ..self.clone() }.clock(now, Some(MORNING))?,
+                },
+            },
             SpokenWhen::Before => self.clock(now, time)?.checked_sub(self.span()?).ok()?,
         };
         let repeat = RepeatUnit::parse(&self.repeat)
@@ -370,6 +380,22 @@ mod tests {
         assert_eq!(before(1, "hour", clock("thu", "12:00")), "2026-12-17T11:00:00");
         assert_eq!(before(1, "day", clock("fri", "")), "2026-12-17T09:00:00");
         assert_eq!(before(1, "hour", clock("", "")), "", "before what?");
+    }
+
+    #[test]
+    fn a_repeat_without_an_hour_still_starts() {
+        let every = |unit: &str, every| Spoken {
+            time_words: "x".into(),
+            repeat_words: "y".into(),
+            when: SpokenWhen::Clock,
+            repeat: unit.into(),
+            every,
+            ..Default::default()
+        };
+        assert_eq!(spoken(every("day", 1)).unwrap().0, "2026-12-13T09:00:00");
+        assert_eq!(spoken(every("week", 1)).unwrap().0, "2026-12-13T09:00:00");
+        assert_eq!(spoken(every("hour", 3)).unwrap().0, "2026-12-13T00:40:00");
+        assert_eq!(spoken(Spoken { repeat_words: String::new(), ..every("day", 1) }), None, "nothing said, nothing set");
     }
 
     #[test]

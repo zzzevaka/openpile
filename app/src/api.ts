@@ -124,8 +124,16 @@ export type Theme = "system" | "light" | "dark";
 /** MCP server for agents such as Claude Code. */
 export interface AgentAccess {
   on: boolean;
-  /** Terminal command that connects Claude Code. */
-  command: string;
+  clients: AgentClient[];
+}
+
+export interface AgentClient {
+  id: string;
+  name: string;
+  /** "install": a button; "command": for Terminal; "config": for the `file` of the app. */
+  kind: "install" | "command" | "config";
+  text: string;
+  file: string | null;
 }
 
 export interface Language {
@@ -183,6 +191,7 @@ export const api = {
   getTheme: () => invoke<Theme>("get_theme"),
   setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
   agentAccess: () => invoke<AgentAccess>("agent_access"),
+  installInClaudeDesktop: () => invoke<void>("install_in_claude_desktop"),
   setAgentAccess: (on: boolean) => invoke<void>("set_agent_access", { on }),
   restartApp: () => invoke<void>("restart_app"),
 };

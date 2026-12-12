@@ -155,6 +155,7 @@ fn main() -> std::process::ExitCode {
             commands::set_theme,
             commands::agent_access,
             commands::set_agent_access,
+            commands::install_in_claude_desktop,
             commands::hide_quick_add,
             commands::restart_app
         ])

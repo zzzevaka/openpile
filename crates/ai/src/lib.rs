@@ -598,7 +598,7 @@ impl Ai {
             {"role": "system", "content": REMINDER_PROMPT},
             {"role": "user", "content": text}
         ]);
-        let spoken: Spoken = self.chat(&chat_body(messages, "reminder", reminder_schema())).await?;
+        let spoken: Spoken = self.chat(&chat_body(messages, "reminder", reminder_schema(), 0.0)).await?;
         Ok(Some(spoken))
     }
 
@@ -647,7 +647,7 @@ impl Ai {
     }
 
     async fn card(&self, messages: Value, image: bool) -> Result<AiOutput> {
-        let out: AiOutput = self.chat(&chat_body(messages, "card", card_schema(image))).await?;
+        let out: AiOutput = self.chat(&chat_body(messages, "card", card_schema(image), 0.2)).await?;
         Ok(out.normalized())
     }
 
@@ -773,10 +773,11 @@ fn reminder_schema() -> Value {
 }
 
 /// OpenAI-compatible request; llama-server turns the schema into a grammar.
-fn chat_body(messages: Value, name: &str, schema: Value) -> Value {
+/// `temperature` 0 for answers that must not vary.
+fn chat_body(messages: Value, name: &str, schema: Value, temperature: f64) -> Value {
     json!({
         "messages": messages,
-        "temperature": 0.2,
+        "temperature": temperature,
         // Title + 1000-char description + image_text in Cyrillic can pass 1024 tokens;
         // a cut-off reply is invalid JSON.
         "max_tokens": 2048,
@@ -845,7 +846,7 @@ mod tests {
         assert_eq!(s["properties"]["tags"]["maxItems"], MAX_SUGGESTED_TAGS);
         let s = card_schema(false);
         assert!(s["properties"].get("image_text").is_none());
-        let b = chat_body(json!([]), "card", card_schema(false));
+        let b = chat_body(json!([]), "card", card_schema(false), 0.2);
         assert_eq!(b["response_format"]["type"], "json_schema");
     }
 

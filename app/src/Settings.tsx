@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AgentAccess, api, isUsed, Language, Profiles, Status, Theme } from "./api";
 import { fmtSecs } from "./format";
-import { Key, LANG_NAMES, LANGS, t } from "./i18n";
+import { errorText, Key, LANG_NAMES, LANGS, t } from "./i18n";
 import { Models } from "./Models";
 import { ProfileSettings } from "./Profiles";
 
@@ -148,14 +148,17 @@ function ThemePicker() {
   );
 }
 
-/** Switch of the MCP server and how to connect to it. */
+/** Switch of the MCP server and how to connect each agent app to it. */
 function AgentSettings() {
   const [access, setAccess] = useState<AgentAccess | null>(null);
+  const [clientId, setClientId] = useState("claude-desktop");
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api.agentAccess().then((a) => a && setAccess(a));
   }, []);
   if (!access) return null;
+  const client = access.clients.find((c) => c.id === clientId) ?? access.clients[0];
   return (
     <>
       <h3 className="h3">{t("agents")}</h3>
@@ -172,21 +175,52 @@ function AgentSettings() {
           {t("agentAccess")}
         </label>
       </div>
-      {access.on && (
+      {access.on && client && (
         <>
-          <p className="muted small">{t("agentConnect")}</p>
           <div className="settings-row">
-            <code className="command">{access.command}</code>
-            <button
-              onClick={async () => {
-                await navigator.clipboard.writeText(access.command);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1200);
-              }}
-            >
-              {copied ? t("copied") : t("copy")}
-            </button>
+            <label>
+              {t("agentClient")}{" "}
+              <select
+                value={client.id}
+                onChange={(e) => {
+                  setClientId(e.target.value);
+                  setError(null);
+                }}
+              >
+                {access.clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+          {client.kind === "install" ? (
+            <div className="settings-row">
+              <button onClick={() => api.installInClaudeDesktop().then(() => setError(null), (e) => setError(errorText(e)))}>
+                {t("agentInstall")}
+              </button>
+            </div>
+          ) : (
+            <>
+              <p className="muted small">
+                {client.kind === "command" ? t("agentCommand") : client.file ? t("agentFile", { file: client.file }) : t("agentConfig")}
+              </p>
+              <div className="settings-row">
+                <code className="command">{client.text}</code>
+                <button
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(client.text);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1200);
+                  }}
+                >
+                  {copied ? t("copied") : t("copy")}
+                </button>
+              </div>
+            </>
+          )}
+          {error && <p className="err small">{error}</p>}
         </>
       )}
     </>

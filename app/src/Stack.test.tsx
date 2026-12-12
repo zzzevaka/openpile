@@ -197,17 +197,28 @@ describe("Stack", () => {
     expect(select.value).toBe("dark");
   });
 
-  it("agents get access only after the switch, which shows how to connect", async () => {
-    handlers.agent_access = () => ({ on: false, command: "claude mcp add x" });
+  it("agents get access only after the switch, then each app shows how to connect", async () => {
+    handlers.agent_access = () => ({
+      on: false,
+      clients: [
+        { id: "claude-desktop", name: "Claude Desktop", kind: "install", text: "", file: null },
+        { id: "codex", name: "Codex", kind: "command", text: "codex mcp add x", file: null },
+        { id: "opencode", name: "opencode", kind: "config", text: "{ }", file: "~/.config/opencode/opencode.json" },
+      ],
+    });
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
     const box = (await screen.findByLabelText(/Разрешить агентам/)) as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    expect(screen.queryByText("claude mcp add x")).toBeNull();
+    expect(screen.queryByText("Установить в Claude Desktop")).toBeNull();
     fireEvent.click(box);
     expect(cmds("set_agent_access")).toEqual([{ on: true }]);
-    expect(screen.getByText("claude mcp add x")).toBeTruthy();
+    fireEvent.click(screen.getByText("Установить в Claude Desktop"));
+    expect(cmds("install_in_claude_desktop")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText(/Подключить/), { target: { value: "codex" } });
+    expect(screen.getByText("codex mcp add x")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Подключить/), { target: { value: "opencode" } });
+    screen.getByText("Добавьте в ~/.config/opencode/opencode.json:");
   });
 
   it("trash button on a row deletes that item without opening it", async () => {

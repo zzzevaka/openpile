@@ -55,6 +55,8 @@ const CASES: &[(&str, &str)] = &[
     ("remind me tmrw 8am to book flights", "2026-12-13T08:00"),
     ("Hi Leo, just a friendly reminder that our meeting is on Tuesday at 4 pm. Best, Ann", "none"),
     ("Уважаемый клиент! Напоминаем, что 15 декабря в 10:00 будет отключена вода.", "none"),
+    ("напоминай каждый день", "2026-12-13T09:00 1 day"),
+    ("remind me every week", "2026-12-13T09:00 1 week"),
     ("Recuérdame cada lunes a las 9 enviar el informe", "2026-12-14T09:00 1 week"),
 ];
 

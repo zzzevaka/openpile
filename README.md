@@ -46,7 +46,8 @@ are shared. All profiles live in one database: rows carry `profile_id`, UUIDs, `
 and `deleted_at`, ready for a later sync. The active profile is a setting of this Mac.
 
 ## Agents (MCP)
-Turn it on in Settings > Agents, which also shows the command for Claude Code. Tools: `list_notes` (by tag, text,
+Turn it on in Settings > Agents: a button installs it in Claude Desktop (an MCPB extension), and there are the commands for
+Claude Code and Codex and the config for opencode and other apps. Tools: `list_notes` (by tag, text,
 profile), `get_note`, `list_tags`, `add_tag`, `remove_tag`. The server shares only the database with the app: no port,
 works while the app is closed, and cannot edit or delete notes.
 

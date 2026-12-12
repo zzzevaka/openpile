@@ -247,6 +247,12 @@ pub fn agent_access(state: tauri::State<AppState>) -> agents::Access {
     agents::access(&state)
 }
 
+/// Opens Claude Desktop's install dialog for the extension.
+#[tauri::command(async)]
+pub fn install_in_claude_desktop(state: tauri::State<AppState>) -> CmdResult<()> {
+    agents::install_in_claude_desktop(&state.data_dir).map_err(err)
+}
+
 #[tauri::command]
 pub fn set_agent_access(state: tauri::State<AppState>, on: bool) -> CmdResult<()> {
     putonstack_mcp::set_enabled(&state.storage, on).map_err(err)
