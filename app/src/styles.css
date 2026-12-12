@@ -114,11 +114,11 @@ table.models { border-collapse: collapse; width: 100%; }
 table.models th, table.models td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.models th { font-size: 12px; color: var(--muted); font-weight: 600; }
 .settings-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.settings-row select, .settings-row input[type=number] { width: 64px; height: 28px; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; }
+.settings-row select { width: 64px; height: 28px; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; }
 
 
 /* Quick Add window */
-body[data-window="quickadd"], body[data-window="quickadd"] #root { background: transparent; }
+body[data-window="quickadd"], body[data-window="quickadd"] #root, body[data-window="comment"], body[data-window="comment"] #root { background: transparent; }
 .qa { height: 100%; display: flex; flex-direction: column; background: rgba(255, 255, 255, .97); border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
 .qa-text { flex: 1; border: 0; outline: 0; resize: none; padding: 16px 18px 8px; font-size: 15px; line-height: 1.45; background: transparent; }
 .qa-bottom { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
@@ -147,3 +147,13 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .icon-btn.rec { color: #d93025; background: #fbe9e7; }
 .icon-btn.done { color: var(--ok, #3f9f4a); }
 .icon-btn.danger-icon:hover { color: var(--err); background: #f3e3e1; }
+
+/* Screenshot comment dialog, built on the Quick Add panel. */
+.cm-body { flex: 1; min-height: 0; display: flex; }
+.cm-body .qa-text { min-width: 0; }
+.cm-thumb { width: 132px; height: 96px; margin: 16px 0 0 16px; object-fit: contain; border-radius: 6px; background: var(--chip); flex: none; }
+
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .28); }
+.dialog { width: 380px; padding: 20px; border-radius: 12px; background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
+.dialog p { margin: 8px 0 18px; line-height: 1.5; color: var(--ink-2); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }

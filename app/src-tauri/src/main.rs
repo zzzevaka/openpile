@@ -10,7 +10,6 @@ mod windows;
 mod worker;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use putonstack_ai::Ai;
 use putonstack_storage::Storage;
@@ -63,15 +62,12 @@ fn main() {
             std::fs::create_dir_all(&data_dir)?;
             state::clear_staging(&data_dir);
             let storage = Arc::new(Storage::open(&data_dir.join("putonstack.sqlite"))?);
-            let recovered = storage.recover_running_jobs()?;
+            let recovered = storage.recover_jobs()?;
             if recovered > 0 {
-                tracing::info!("recovered {recovered} running jobs");
+                tracing::info!("recovered {recovered} interrupted jobs");
             }
             let ai = Ai::new(&data_dir);
-            {
-                let st = Arc::clone(&storage);
-                tauri::async_runtime::spawn(ai.idle_reaper(move || Duration::from_secs(state::idle_minutes(&st) * 60)));
-            }
+            tauri::async_runtime::spawn(ai.idle_reaper());
             app.manage(AppState::new(storage, ai, data_dir));
             let items = tray::build_tray(app.handle())?;
             *app.state::<AppState>().tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(items);
@@ -89,6 +85,9 @@ fn main() {
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
+                if window.label() == "comment" {
+                    capture::finish_comment(window.app_handle(), None);
+                }
                 let _ = window.hide();
             }
             WindowEvent::Focused(false) if window.label() == "quickadd" => {
@@ -101,6 +100,11 @@ fn main() {
             commands::quick_add,
             commands::set_field,
             commands::delete_item,
+            commands::clear_stack,
+            commands::comment_target,
+            commands::save_comment,
+            commands::start_dictation,
+            commands::stop_dictation,
             commands::add_tag,
             commands::remove_tag,
             commands::list_tags,
@@ -110,7 +114,6 @@ fn main() {
             commands::cancel_recording,
             commands::recording_state,
             commands::status,
-            commands::set_idle_minutes,
             commands::stop_runtimes,
             commands::open_permission_settings,
             commands::reveal_data_dir,

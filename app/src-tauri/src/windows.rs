@@ -37,6 +37,22 @@ pub fn show_quick_add(app: &AppHandle) {
     }
 }
 
+/// Dialog after a screenshot: optional comment, typed or dictated.
+pub fn show_comment(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("comment") {
+        place_on_active_screen(app, &w);
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = app.emit_to("comment", "comment-shown", ());
+    }
+}
+
+pub fn hide_comment(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("comment") {
+        let _ = w.hide();
+    }
+}
+
 /// Small always-on-top panel while recording: timer, level, save / cancel.
 /// Unlike Quick Add it stays open when focus moves to another app.
 pub fn show_recorder(app: &AppHandle) {

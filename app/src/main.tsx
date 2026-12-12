@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Stack } from "./Stack";
+import { Comment } from "./Comment";
 import { QuickAdd } from "./QuickAdd";
 import { Recorder } from "./Recorder";
 import { api } from "./api";
@@ -28,7 +29,7 @@ listen("language-changed", syncLanguage);
 syncLanguage().then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      {label === "quickadd" ? <QuickAdd /> : label === "recorder" ? <Recorder /> : <Stack />}
+      {label === "quickadd" ? <QuickAdd /> : label === "recorder" ? <Recorder /> : label === "comment" ? <Comment /> : <Stack />}
     </React.StrictMode>,
   );
 });

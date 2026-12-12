@@ -22,6 +22,8 @@ pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
 /// Upper bound for a whole job. Audio is the worst case: two cold starts
 /// (whisper + llama) and two requests.
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(2 * 180 + 2 * 120);
+/// A model is unloaded this long after it finished its last request.
+pub const IDLE_UNLOAD: Duration = Duration::from_secs(30);
 /// Image long side sent to the VLM (limits visual tokens).
 const VLM_IMAGE_PX: u32 = 1600;
 const MAX_INPUT_CHARS: usize = 12_000;
@@ -405,17 +407,14 @@ impl Ai {
         Arc::new(ai)
     }
 
-    /// Unloads models after `idle()` without use. Returns the loop future;
-    /// the caller spawns it on its runtime.
-    pub fn idle_reaper(
-        self: &Arc<Self>,
-        idle: impl Fn() -> Duration + Send + 'static,
-    ) -> impl std::future::Future<Output = ()> + Send + 'static {
+    /// Unloads models `IDLE_UNLOAD` after their last request. Returns the loop
+    /// future; the caller spawns it on its runtime.
+    pub fn idle_reaper(self: &Arc<Self>) -> impl std::future::Future<Output = ()> + Send + 'static {
         let me = Arc::clone(self);
         async move {
             loop {
-                tokio::time::sleep(Duration::from_secs(15)).await;
-                me.reap_idle(idle()).await;
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                me.reap_idle(IDLE_UNLOAD).await;
             }
         }
     }
@@ -454,16 +453,13 @@ impl Ai {
             CaptureKind::Audio => {
                 let transcript = self.transcribe(attachment()?).await?;
                 if transcript.is_empty() {
-                    let out = AiOutput {
-                        // Empty transcript: the UI says "no speech" in its own language.
-                        ..Default::default()
-                    };
-                    return Ok((out, Some(transcript)));
+                    // The UI says "no speech" in its own language.
+                    return Ok((AiOutput::default(), Some(transcript)));
                 }
                 let out = self.card_from_text(&transcript, known_tags, "a voice memo transcript", fallback_lang).await?;
                 Ok((out, Some(transcript)))
             }
-            CaptureKind::Screenshot => Ok((self.card_from_image(attachment()?, known_tags, fallback_lang).await?, None)),
+            CaptureKind::Screenshot => Ok((self.card_from_image(attachment()?, job.content_text.as_deref(), known_tags, fallback_lang).await?, None)),
         }
     }
 
@@ -476,13 +472,20 @@ impl Ai {
         self.chat(messages, false).await
     }
 
-    pub async fn card_from_image(&self, png: &Path, known_tags: &[String], fallback_lang: &str) -> Result<AiOutput> {
+    /// `comment`: what the user wrote or said about the screenshot.
+    pub async fn card_from_image(
+        &self,
+        png: &Path,
+        comment: Option<&str>,
+        known_tags: &[String],
+        fallback_lang: &str,
+    ) -> Result<AiOutput> {
         let bytes = self.downscaled_png(png).await?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         let messages = json!([
             {"role": "system", "content": system_prompt(known_tags, true, fallback_lang)},
             {"role": "user", "content": [
-                {"type": "text", "text": "Here is a screenshot the user captured:"},
+                {"type": "text", "text": image_intro(comment)},
                 {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}}
             ]}
         ]);
@@ -557,6 +560,20 @@ impl Ai {
     }
 }
 
+fn image_intro(comment: Option<&str>) -> String {
+    match comment {
+        Some(c) => {
+            let c: String = c.chars().take(MAX_INPUT_CHARS).collect();
+            format!(
+                "The user captured the screenshot below and commented on it:\n\n{c}\n\n\
+                 The comment says why it matters or what to do with it: base the title and description \
+                 on it first, write in its language, and take the details from the screenshot."
+            )
+        }
+        None => "Here is a screenshot the user captured:".into(),
+    }
+}
+
 fn system_prompt(known_tags: &[String], image: bool, fallback_lang: &str) -> String {
     let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
     let rule = if image {
@@ -619,6 +636,12 @@ mod tests {
         let p = system_prompt(&[], false, "English");
         assert!(p.contains("(none yet)"));
         assert!(!p.contains("image_text"));
+    }
+
+    #[test]
+    fn screenshot_comment_reaches_the_prompt() {
+        assert!(image_intro(Some("оплатить до пятницы")).contains("оплатить до пятницы"));
+        assert!(!image_intro(None).contains("comment"));
     }
 
     #[test]

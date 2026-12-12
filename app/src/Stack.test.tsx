@@ -15,7 +15,6 @@ const status: Status = {
   pending: 0,
   recording_secs: null,
   screen_permission: true,
-  idle_minutes: 10,
   data_dir: "/data",
 };
 
@@ -107,6 +106,29 @@ describe("Stack", () => {
     expect(cmds("list_items")[0]).toEqual({ query: {} });
     fireEvent.change(screen.getByPlaceholderText(/Поиск/), { target: { value: "банк" } });
     await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: { query: "банк" } }));
+  });
+
+  it("clears the stack only after confirmation", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    // Modal: the delete shortcut must not reach the list behind it.
+    fireEvent.keyDown(window, { key: "Backspace", code: "Backspace", metaKey: true });
+    fireEvent.click(screen.getByText("Отменить"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect([...cmds("clear_stack"), ...cmds("delete_item")]).toEqual([]);
+    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    fireEvent.click(screen.getByText("Удалить все"));
+    await waitFor(() => expect(cmds("clear_stack")).toHaveLength(1));
+  });
+
+  it("shows the comment of a screenshot", async () => {
+    items = [mk("s", { kind: "screenshot", content_text: "показать Ане", attachment_path: "/data/attachments/images/s.png" })];
+    render(<Stack />);
+    expect(await screen.findByText("показать Ане")).toBeTruthy();
   });
 
   it("switches language: picker saves it, the tree re-renders", async () => {

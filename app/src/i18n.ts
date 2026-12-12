@@ -72,7 +72,6 @@ const en = {
   running: "running · pid {pid}",
   loading: "loading…",
   unloaded: "unloaded",
-  idleUnload: "Unload models after idle, min:",
   unloadNow: "Unload now",
   screenRec: "Screen recording:",
   allowed: "allowed",
@@ -101,6 +100,16 @@ const en = {
   qaPlaceholder: "What to remember?",
   qaHint: "↵ save · ⇧↵ new line · esc",
   empty_note: "The note is empty",
+  comment: "Comment",
+  commentPlaceholder: "Comment, e.g. what to do with it (optional)",
+  commentHint: "↵ save · esc no comment",
+  dictate: "Dictate",
+  stopDictation: "Finish dictation",
+  clearStack: "Clear Stack",
+  clearTitle: "Clear the Stack?",
+  clearText: "All items will be deleted, including those hidden by the search. This cannot be undone in the app.",
+  clearConfirm: "Delete all",
+  recorder_busy: "A voice recording is already running",
 };
 
 export type Key = keyof typeof en;
@@ -169,7 +178,6 @@ const ru: Record<Key, string> = {
   running: "работает · pid {pid}",
   loading: "загружается…",
   unloaded: "выгружена",
-  idleUnload: "Выгружать модели после простоя, мин:",
   unloadNow: "Выгрузить сейчас",
   screenRec: "Запись экрана:",
   allowed: "разрешена",
@@ -198,6 +206,16 @@ const ru: Record<Key, string> = {
   qaPlaceholder: "Что запомнить?",
   qaHint: "↵ сохранить · ⇧↵ строка · esc",
   empty_note: "Пустая заметка",
+  comment: "Комментарий",
+  commentPlaceholder: "Комментарий, например, что с этим сделать (необязательно)",
+  commentHint: "↵ сохранить · esc без комментария",
+  dictate: "Надиктовать",
+  stopDictation: "Закончить диктовку",
+  clearStack: "Очистить Stack",
+  clearTitle: "Очистить Stack?",
+  clearText: "Будут удалены все записи, включая скрытые поиском. Отменить это в приложении нельзя.",
+  clearConfirm: "Удалить все",
+  recorder_busy: "Уже идёт запись голоса",
 };
 
 const es: Record<Key, string> = {
@@ -264,7 +282,6 @@ const es: Record<Key, string> = {
   running: "en marcha · pid {pid}",
   loading: "cargando…",
   unloaded: "descargado",
-  idleUnload: "Descargar modelos tras inactividad, min:",
   unloadNow: "Descargar ahora",
   screenRec: "Grabación de pantalla:",
   allowed: "permitida",
@@ -293,6 +310,16 @@ const es: Record<Key, string> = {
   qaPlaceholder: "¿Qué quieres recordar?",
   qaHint: "↵ guardar · ⇧↵ nueva línea · esc",
   empty_note: "La nota está vacía",
+  comment: "Comentario",
+  commentPlaceholder: "Comentario, p. ej. qué hacer con esto (opcional)",
+  commentHint: "↵ guardar · esc sin comentario",
+  dictate: "Dictar",
+  stopDictation: "Terminar el dictado",
+  clearStack: "Vaciar Stack",
+  clearTitle: "¿Vaciar Stack?",
+  clearText: "Se eliminarán todas las notas, también las ocultas por la búsqueda. No se puede deshacer en la app.",
+  clearConfirm: "Eliminar todo",
+  recorder_busy: "Ya hay una grabación de voz en curso",
 };
 
 const DICT: Record<Lang, Record<Key, string>> = { en, ru, es };
@@ -325,7 +352,9 @@ export function errorText(e: unknown): string {
   const raw = String(e);
   const timeout = /^timeout:(\d+)$/.exec(raw);
   if (timeout) return t("errTimeout", { secs: timeout[1] });
-  return raw === "empty_note" ? t(raw) : raw;
+  if (raw === "no_mic") return t("permNoInput");
+  if (raw === "no_mic_access") return t("permMic");
+  return raw === "empty_note" || raw === "recorder_busy" ? t(raw) : raw;
 }
 
 /** Re-renders the component when the language changes; returns `t`. */

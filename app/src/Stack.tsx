@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, fileUrl, Item, Language, Status, TagStat, thumbUrl } from "./api";
 import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
 import { errorText, LANG_NAMES, LANGS, t, useT } from "./i18n";
 
 /** One stack of captures, newest first: list on the left, card on the right. */
@@ -15,6 +16,7 @@ export function Stack() {
   const [status, setStatus] = useState<Status | null>(null);
   const [permission, setPermission] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
 
@@ -83,6 +85,12 @@ export function Stack() {
     if (selected) await removeItem(selected.id);
   };
 
+  const clearStack = async () => {
+    setConfirmClear(false);
+    setSelectedId(null);
+    await api.clearStack();
+  };
+
   const copyMd = async () => {
     if (selected) await navigator.clipboard.writeText(toMarkdown(selected));
   };
@@ -90,6 +98,11 @@ export function Stack() {
   // Keyboard-first triage.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (confirmClear) {
+        // The dialog is modal: no triage keys behind it.
+        if (e.key === "Escape") setConfirmClear(false);
+        return;
+      }
       const target = e.target as HTMLElement;
       const typing = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
       // e.code, not e.key: shortcuts must work with the Russian layout too.
@@ -168,6 +181,15 @@ export function Stack() {
           />
           <span className="muted small">⌘F</span>
         </label>
+        <button
+          className="icon-btn danger-icon"
+          disabled={!items.length}
+          onClick={() => setConfirmClear(true)}
+          title={t("clearStack")}
+          aria-label={t("clearStack")}
+        >
+          <TrashIcon />
+        </button>
       </header>
 
       {permission && (
@@ -225,6 +247,18 @@ export function Stack() {
         </section>
       </div>
 
+      {confirmClear && (
+        <div className="overlay" onClick={() => setConfirmClear(false)}>
+          <div className="dialog" role="alertdialog" aria-labelledby="clear-title" onClick={(e) => e.stopPropagation()}>
+            <h2 className="h2" id="clear-title">{t("clearTitle")}</h2>
+            <p>{t("clearText")}</p>
+            <div className="dialog-actions">
+              <button autoFocus onClick={() => setConfirmClear(false)}>{t("cancel")}</button>
+              <button className="danger" onClick={clearStack}>{t("clearConfirm")}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -446,6 +480,13 @@ function Detail({
         )}
       </div>
 
+      {item.kind === "screenshot" && item.content_text && (
+        <div>
+          <div className="label">{t("comment")}</div>
+          <p className="pre">{item.content_text}</p>
+        </div>
+      )}
+
       <Original item={item} />
 
       {item.transcript && (
@@ -510,7 +551,6 @@ function Original({ item }: { item: Item }) {
 }
 
 function SettingsPanel({ status, onClose }: { status: Status; onClose: () => void }) {
-  const [idle, setIdle] = useState(status.idle_minutes);
   return (
     <div className="detail-inner">
       <div className="d-actions">
@@ -551,17 +591,6 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
         </tbody>
       </table>
       <div className="settings-row">
-        <label>
-          {t("idleUnload")}{" "}
-          <input
-            type="number"
-            min={1}
-            max={240}
-            value={idle}
-            onChange={(e) => setIdle(Number(e.target.value))}
-            onBlur={() => api.setIdleMinutes(idle)}
-          />
-        </label>
         <button onClick={() => api.stopRuntimes()}>{t("unloadNow")}</button>
       </div>
       <div className="settings-row">
@@ -620,78 +649,5 @@ function LanguagePicker() {
         </select>
       </label>
     </div>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3.5-3.5" />
-    </svg>
-  );
-}
-
-function MicIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="9" y="3" width="6" height="12" rx="3" />
-      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path
-        d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function TextIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function CameraIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <path
-        d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.6l1-1.5h3.8l1 1.5h1.6A1.5 1.5 0 0 1 14 5.5v6A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        fill="none"
-        strokeLinejoin="round"
-      />
-      <circle cx="8" cy="8.5" r="2.3" stroke="currentColor" strokeWidth="1.3" fill="none" />
-    </svg>
-  );
-}
-
-function CopyIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.3" fill="none" />
-      <path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke="currentColor" strokeWidth="1.3" fill="none" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <path d="M3 8.5l3.2 3L13 4.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }

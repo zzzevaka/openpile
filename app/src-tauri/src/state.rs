@@ -5,17 +5,22 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use putonstack_ai::Ai;
+use putonstack_core::Id;
 use putonstack_macos::Recorder;
 use putonstack_storage::Storage;
+use serde::Serialize;
 use tauri::menu::MenuItem;
 use tauri::Wry;
 use tokio::sync::Notify;
 
 use crate::i18n::{self, Lang};
 
-pub const IDLE_KEY: &str = "idle_unload_minutes";
-const DEFAULT_IDLE_MIN: u64 = 10;
-pub const MAX_IDLE_MIN: u64 = 24 * 60;
+/// Screenshot waiting for its optional comment.
+#[derive(Clone, Serialize)]
+pub struct CommentTarget {
+    pub id: Id,
+    pub path: String,
+}
 
 #[derive(Clone)]
 pub struct TrayItems {
@@ -37,6 +42,10 @@ pub struct AppState {
     pub tray: std::sync::Mutex<Option<TrayItems>>,
     /// One screenshot selection at a time.
     pub capturing: AtomicBool,
+    /// Screenshot whose comment dialog is open.
+    pub commenting: std::sync::Mutex<Option<CommentTarget>>,
+    /// The running recording is dictation for that comment, not a voice note.
+    pub dictating: AtomicBool,
     /// Bumped on each recording start; a timer loop stops when it is stale.
     pub recording_gen: AtomicU64,
     /// Resolved UI language (`Lang::to_u8`), for the tray and the model prompt.
@@ -54,9 +63,15 @@ impl AppState {
             jobs: Arc::new(Notify::new()),
             tray: std::sync::Mutex::new(None),
             capturing: AtomicBool::new(false),
+            commenting: Default::default(),
+            dictating: AtomicBool::new(false),
             recording_gen: AtomicU64::new(0),
             lang: AtomicU8::new(lang.to_u8()),
         }
+    }
+
+    pub fn comment_target(&self) -> Option<CommentTarget> {
+        self.commenting.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn lang(&self) -> Lang {
@@ -66,16 +81,6 @@ impl AppState {
     pub fn set_lang(&self, lang: Lang) {
         self.lang.store(lang.to_u8(), Ordering::Relaxed);
     }
-}
-
-pub fn idle_minutes(storage: &Storage) -> u64 {
-    storage
-        .get_setting(IDLE_KEY)
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(DEFAULT_IDLE_MIN)
-        .clamp(1, MAX_IDLE_MIN)
 }
 
 /// Leftovers of captures interrupted by a crash or quit; nothing is in flight at startup.

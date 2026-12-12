@@ -6,7 +6,7 @@ use putonstack_storage::{ListQuery, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::state::{idle_minutes, AppState, IDLE_KEY, MAX_IDLE_MIN};
+use crate::state::{AppState, CommentTarget};
 use crate::tray::{notify_changed, refresh_tray};
 use crate::{capture, windows};
 
@@ -46,6 +46,35 @@ pub fn delete_item(app: AppHandle, state: tauri::State<AppState>, id: String) ->
     state.storage.delete_item(&id).map_err(err)?;
     notify_changed(&app, Some(&id));
     Ok(())
+}
+
+/// Deletes every item; the UI asks for confirmation first.
+#[tauri::command]
+pub fn clear_stack(app: AppHandle, state: tauri::State<AppState>) -> CmdResult<usize> {
+    let n = state.storage.clear_items().map_err(err)?;
+    notify_changed(&app, None);
+    Ok(n)
+}
+
+#[tauri::command]
+pub fn comment_target(state: tauri::State<AppState>) -> Option<CommentTarget> {
+    state.comment_target()
+}
+
+#[tauri::command]
+pub fn save_comment(app: AppHandle, text: Option<String>) {
+    capture::finish_comment(&app, text.as_deref());
+}
+
+#[tauri::command]
+pub async fn start_dictation(app: AppHandle) -> CmdResult<()> {
+    capture::start_dictation(&app)
+}
+
+/// Stops dictation and returns the recognized text.
+#[tauri::command]
+pub async fn stop_dictation(app: AppHandle) -> CmdResult<String> {
+    capture::stop_dictation(&app).await
 }
 
 #[tauri::command]
@@ -131,7 +160,6 @@ pub struct Status {
     pending: i64,
     recording_secs: Option<u64>,
     screen_permission: bool,
-    idle_minutes: u64,
     data_dir: String,
 }
 
@@ -142,14 +170,8 @@ pub async fn status(state: tauri::State<'_, AppState>) -> CmdResult<Status> {
         pending: state.storage.pending_count().map_err(err)?,
         recording_secs: state.recorder.elapsed_secs(),
         screen_permission: putonstack_macos::screen_capture_allowed(),
-        idle_minutes: idle_minutes(&state.storage),
         data_dir: state.data_dir.display().to_string(),
     })
-}
-
-#[tauri::command]
-pub fn set_idle_minutes(state: tauri::State<AppState>, minutes: u64) -> CmdResult<()> {
-    state.storage.set_setting(IDLE_KEY, &minutes.clamp(1, MAX_IDLE_MIN).to_string()).map_err(err)
 }
 
 #[tauri::command]

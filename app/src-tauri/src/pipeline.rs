@@ -14,6 +14,7 @@ const PROMPT_TAGS: usize = 50;
 
 /// Moves a finished file from staging/ into attachments/<sub>/ (atomic rename),
 /// makes a thumbnail for images and creates the item + job in one transaction.
+/// A screenshot's job is held until its comment dialog closes.
 /// If the transaction fails, the file stays in attachments/ (not lost).
 pub fn store_attachment(
     storage: &Storage,
@@ -38,9 +39,12 @@ pub fn store_attachment(
             tracing::warn!("thumbnail failed: {e}");
         }
     }
-    storage
-        .create_item(kind, None, Some(&dst.to_string_lossy()))
-        .map_err(|e| e.to_string())
+    let path = dst.to_string_lossy();
+    match kind {
+        CaptureKind::Screenshot => storage.create_item_held(kind, &path),
+        _ => storage.create_item(kind, None, Some(&path)),
+    }
+    .map_err(|e| e.to_string())
 }
 
 pub fn staging_path(data_dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {

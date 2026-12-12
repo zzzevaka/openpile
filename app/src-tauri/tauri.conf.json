@@ -49,6 +49,20 @@
         "center": true,
         "skipTaskbar": true,
         "shadow": true
+      },
+      {
+        "label": "comment",
+        "title": "Screenshot comment",
+        "width": 480,
+        "height": 210,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "resizable": false,
+        "visible": false,
+        "center": true,
+        "skipTaskbar": true,
+        "shadow": true
       }
     ],
     "security": {

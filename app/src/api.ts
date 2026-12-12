@@ -52,8 +52,13 @@ export interface Status {
   pending: number;
   recording_secs: number | null;
   screen_permission: boolean;
-  idle_minutes: number;
   data_dir: string;
+}
+
+/** Screenshot waiting for its optional comment. */
+export interface CommentTarget {
+  id: string;
+  path: string;
 }
 
 export interface RecordingState {
@@ -77,6 +82,11 @@ export const api = {
   quickAdd: (text: string) => invoke<string>("quick_add", { text }),
   setField: (id: string, field: "title" | "description", value: string | null) =>
     invoke<void>("set_field", { id, field, value }),
+  clearStack: () => invoke<number>("clear_stack"),
+  commentTarget: () => invoke<CommentTarget | null>("comment_target"),
+  saveComment: (text: string | null) => invoke<void>("save_comment", { text }),
+  startDictation: () => invoke<void>("start_dictation"),
+  stopDictation: () => invoke<string>("stop_dictation"),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
   addTag: (id: string, name: string) => invoke<void>("add_tag", { id, name }),
   removeTag: (id: string, tagId: string) => invoke<void>("remove_tag", { id, tagId }),
@@ -87,7 +97,6 @@ export const api = {
   cancelRecording: () => invoke<void>("cancel_recording"),
   recordingState: () => invoke<RecordingState | null>("recording_state"),
   status: () => invoke<Status>("status"),
-  setIdleMinutes: (minutes: number) => invoke<void>("set_idle_minutes", { minutes }),
   stopRuntimes: () => invoke<void>("stop_runtimes"),
   openPermissionSettings: (pane: "screen" | "microphone") =>
     invoke<void>("open_permission_settings", { pane }),

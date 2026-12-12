@@ -9,6 +9,9 @@ use putonstack_core::{
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
+/// `next_attempt_at` of a job that waits for the user (screenshot comment dialog).
+const HELD: i64 = i64::MAX;
+
 const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_init", include_str!("../migrations/0001_init.sql")),
     ("0002_retry_backoff", include_str!("../migrations/0002_retry_backoff.sql")),
@@ -154,6 +157,42 @@ impl Storage {
         content_text: Option<&str>,
         attachment_path: Option<&str>,
     ) -> Result<Id> {
+        self.insert_item(kind, content_text, attachment_path, None)
+    }
+
+    /// Like `create_item`, but the job is not claimable until `release_item`
+    /// (or the next app start, see `recover_jobs`).
+    pub fn create_item_held(&self, kind: CaptureKind, attachment_path: &str) -> Result<Id> {
+        self.insert_item(kind, None, Some(attachment_path), Some(HELD))
+    }
+
+    /// Ends the hold; a non-empty comment becomes the item's text.
+    pub fn release_item(&self, id: &str, comment: Option<&str>) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        ensure_alive(&tx, id)?;
+        if let Some(text) = comment.map(str::trim).filter(|t| !t.is_empty()) {
+            tx.execute(
+                "UPDATE items SET content_text=?1, updated_at=?2, revision=revision+1 WHERE id=?3",
+                params![text, now_ms(), id],
+            )?;
+            reindex(&tx, id)?;
+        }
+        tx.execute(
+            "UPDATE processing_jobs SET next_attempt_at=NULL WHERE item_id=?1 AND next_attempt_at=?2",
+            params![id, HELD],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn insert_item(
+        &self,
+        kind: CaptureKind,
+        content_text: Option<&str>,
+        attachment_path: Option<&str>,
+        next_attempt_at: Option<i64>,
+    ) -> Result<Id> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let id = new_id();
@@ -164,8 +203,8 @@ impl Storage {
             params![id, kind.as_str(), now, self.device_id, content_text, attachment_path],
         )?;
         tx.execute(
-            "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
-            params![new_id(), id, now],
+            "INSERT INTO processing_jobs(id, item_id, status, created_at, next_attempt_at) VALUES (?1, ?2, 'pending', ?3, ?4)",
+            params![new_id(), id, now, next_attempt_at],
         )?;
         reindex(&tx, &id)?;
         tx.commit()?;
@@ -281,6 +320,24 @@ impl Storage {
         Ok(())
     }
 
+    /// Soft-deletes everything in the stack and cancels its jobs. Returns the number of items.
+    pub fn clear_items(&self) -> Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let now = now_ms();
+        let n = tx.execute(
+            "UPDATE items SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE deleted_at IS NULL",
+            [now],
+        )?;
+        tx.execute(
+            "UPDATE processing_jobs SET status='cancelled', finished_at=?1 WHERE status IN ('pending','running')",
+            [now],
+        )?;
+        tx.execute("DELETE FROM items_fts", [])?;
+        tx.commit()?;
+        Ok(n)
+    }
+
     pub fn assign_tag(&self, item_id: &str, name: &str) -> Result<Tag> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -346,11 +403,13 @@ impl Storage {
         )?)
     }
 
-    /// On startup: running jobs go back to pending.
-    pub fn recover_running_jobs(&self) -> Result<usize> {
-        Ok(self
-            .conn()
-            .execute("UPDATE processing_jobs SET status='pending' WHERE status='running'", [])?)
+    /// On startup: running jobs go back to pending, held ones are released.
+    pub fn recover_jobs(&self) -> Result<usize> {
+        Ok(self.conn().execute(
+            "UPDATE processing_jobs SET status='pending', next_attempt_at=NULLIF(next_attempt_at, ?1)
+             WHERE status='running' OR (status='pending' AND next_attempt_at=?1)",
+            [HELD],
+        )?)
     }
 
     /// Takes the oldest pending job and marks it running.
@@ -741,7 +800,7 @@ mod tests {
         let (_d, s) = store();
         let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
         s.claim_next_job().unwrap().unwrap();
-        assert_eq!(s.recover_running_jobs().unwrap(), 1);
+        assert_eq!(s.recover_jobs().unwrap(), 1);
         s.set_archived(&id, true).unwrap();
         assert_eq!(s.list_items(&ListQuery::default()).unwrap().len(), 1, "default = one stack, archived included");
         assert!(s.list_items(&ListQuery { archived: Some(false), ..Default::default() }).unwrap().is_empty());
@@ -813,7 +872,7 @@ mod tests {
         let (_d, s) = store();
         let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
-        s.recover_running_jobs().unwrap(); // e.g. app restarted meanwhile
+        s.recover_jobs().unwrap(); // e.g. app restarted meanwhile
         assert!(matches!(
             s.complete_job(&job, &ai("t"), None, "m", "v"),
             Err(StorageError::NotFound)
@@ -884,6 +943,42 @@ mod tests {
         assert_eq!(s.list_items(&q("яб")).unwrap().len(), 1);
         assert_eq!(s.list_items(&q("ЯБ")).unwrap().len(), 1);
         assert_eq!(s.list_items(&q("яблок")).unwrap().len(), 1, "trigram path folds case too");
+    }
+
+    #[test]
+    fn held_item_waits_for_its_comment() {
+        let (_d, s) = store();
+        let id = s.create_item_held(CaptureKind::Screenshot, "/tmp/a.png").unwrap();
+        assert!(s.claim_next_job().unwrap().is_none());
+        s.release_item(&id, Some("  оплатить счёт ")).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        assert_eq!(job.content_text.as_deref(), Some("оплатить счёт"));
+        assert_eq!(s.list_items(&q("счёт")).unwrap().len(), 1, "comment is searchable");
+
+        // No comment: released as is. App restart with the dialog open: released too.
+        let id = s.create_item_held(CaptureKind::Screenshot, "/tmp/b.png").unwrap();
+        s.release_item(&id, Some(" ")).unwrap();
+        assert_eq!(s.claim_next_job().unwrap().unwrap().content_text, None);
+        let id = s.create_item_held(CaptureKind::Screenshot, "/tmp/c.png").unwrap();
+        s.recover_jobs().unwrap();
+        s.delete_item(&id).unwrap();
+        assert!(matches!(s.release_item(&id, Some("x")), Err(StorageError::NotFound)));
+        assert!(s.claim_next_job().unwrap().is_some());
+    }
+
+    #[test]
+    fn clear_removes_everything_and_cancels_jobs() {
+        let (_d, s) = store();
+        s.create_item(CaptureKind::Text, Some("alpha"), None).unwrap();
+        s.create_item_held(CaptureKind::Screenshot, "/tmp/a.png").unwrap();
+        let running = s.claim_next_job().unwrap().unwrap();
+        assert_eq!(s.clear_items().unwrap(), 2);
+        assert!(s.list_items(&ListQuery::default()).unwrap().is_empty());
+        assert!(s.list_items(&q("alpha")).unwrap().is_empty());
+        assert_eq!(s.pending_count().unwrap(), 0);
+        assert!(s.complete_job(&running, &ai("late"), None, "m", "v").is_err());
+        let id = s.create_item(CaptureKind::Text, Some("new"), None).unwrap();
+        assert_eq!(s.list_items(&ListQuery::default()).unwrap()[0].id, id);
     }
 
     #[test]
