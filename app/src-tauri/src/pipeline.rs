@@ -88,7 +88,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job) -> JobOutcome {
         Ok(Err(e)) => {
             let retry = e.retryable() && can_retry;
             tracing::warn!("job {} failed (retry={retry}): {e}", job.id);
-            let _ = storage.fail_job(&job.id, &e.to_string(), retry);
+            let _ = storage.fail_job(&job.id, &e.to_string(), retry.then(|| retry_delay(job)));
             if retry {
                 JobOutcome::Retry
             } else {
@@ -98,7 +98,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job) -> JobOutcome {
         Err(_) => {
             tracing::warn!("job {} timed out", job.id);
             let msg = format!("модель не ответила за {} с", putonstack_ai::JOB_TIMEOUT.as_secs());
-            let _ = storage.fail_job(&job.id, &msg, can_retry);
+            let _ = storage.fail_job(&job.id, &msg, can_retry.then(|| retry_delay(job)));
             if can_retry {
                 JobOutcome::Retry
             } else {
@@ -108,8 +108,14 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job) -> JobOutcome {
     }
 }
 
-/// Pause before a retried job is picked up again.
-pub const RETRY_DELAY: Duration = Duration::from_secs(2);
+/// Base pause before a retried job is picked up again; grows with each attempt.
+/// Other jobs keep running meanwhile.
+const RETRY_BASE: Duration = Duration::from_secs(3);
+
+fn retry_delay(job: &Job) -> Duration {
+    // attempts is the count before this run.
+    RETRY_BASE * (job.attempts as u32 + 1)
+}
 
 #[cfg(test)]
 mod tests {
@@ -197,7 +203,8 @@ mod tests {
         let ai = fake_ai(d.path(), true);
         let id = storage.create_item(CaptureKind::Text, Some("CRASH"), None).unwrap();
         let mut outcomes = vec![];
-        while let Some(job) = storage.claim_next_job().unwrap() {
+        // Claim "in the future" so the retry delays do not slow the test.
+        while let Some(job) = storage.claim_next_job_at(i64::MAX).unwrap() {
             outcomes.push(run_job(&storage, &ai, &job).await);
         }
         assert_eq!(outcomes, vec![JobOutcome::Retry, JobOutcome::Retry, JobOutcome::Failed]);

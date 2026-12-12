@@ -1,13 +1,18 @@
 //! Background job worker: claims queued jobs one at a time and runs them.
+//!
+//! Wakes on `AppState::jobs` (new capture, reprocess) or when the earliest
+//! delayed retry is due; a slow poll is only a safety net.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use crate::pipeline::{self, JobOutcome};
+use crate::pipeline;
 use crate::state::AppState;
 use crate::tray::notify_changed;
+
+const SAFETY_POLL: Duration = Duration::from_secs(60);
 
 pub fn spawn_worker(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
@@ -19,7 +24,8 @@ pub fn spawn_worker(app: AppHandle) {
             let job = match storage.claim_next_job() {
                 Ok(Some(j)) => j,
                 Ok(None) => {
-                    let _ = tokio::time::timeout(Duration::from_secs(10), jobs.notified()).await;
+                    let wait = storage.next_retry_in().ok().flatten().map_or(SAFETY_POLL, |d| d.min(SAFETY_POLL));
+                    let _ = tokio::time::timeout(wait, jobs.notified()).await;
                     continue;
                 }
                 Err(e) => {
@@ -29,11 +35,8 @@ pub fn spawn_worker(app: AppHandle) {
                 }
             };
             notify_changed(&app, Some(&job.item_id));
-            let outcome = pipeline::run_job(&storage, &ai, &job).await;
+            pipeline::run_job(&storage, &ai, &job).await;
             notify_changed(&app, Some(&job.item_id));
-            if outcome == JobOutcome::Retry {
-                tokio::time::sleep(pipeline::RETRY_DELAY).await;
-            }
         }
     });
 }

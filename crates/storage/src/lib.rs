@@ -9,7 +9,10 @@ use putonstack_core::{
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
-const MIGRATIONS: &[(&str, &str)] = &[("0001_init", include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_init", include_str!("../migrations/0001_init.sql")),
+    ("0002_retry_backoff", include_str!("../migrations/0002_retry_backoff.sql")),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -47,8 +50,15 @@ pub struct TagStat {
     pub count: i64,
 }
 
+/// Reader connections. WAL lets them run beside the writer, so the UI list
+/// does not wait for the job worker (and vice versa).
+const READERS: usize = 3;
+
 pub struct Storage {
+    /// The only connection that writes.
     conn: Mutex<Connection>,
+    readers: Vec<Mutex<Connection>>,
+    next_reader: std::sync::atomic::AtomicUsize,
     device_id: String,
 }
 
@@ -58,16 +68,8 @@ impl Storage {
             std::fs::create_dir_all(dir)?;
         }
         let existed = path.is_file() && std::fs::metadata(path)?.len() > 0;
-        let conn = Connection::open(path)?;
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
-        )?;
-        conn.create_scalar_function(
-            "lower_u",
-            1,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
-            |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| s.to_lowercase())),
-        )?;
+        let conn = connect(path)?;
+        conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);",
         )?;
@@ -103,16 +105,35 @@ impl Storage {
                 id
             }
         };
-        Ok(Self { conn: Mutex::new(conn), device_id })
+        // Readers open after migrations, so they see the final schema.
+        let readers = (0..READERS)
+            .map(|_| {
+                let c = connect(path)?;
+                c.execute_batch("PRAGMA query_only=ON;")?;
+                Ok(Mutex::new(c))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self { conn: Mutex::new(conn), readers, next_reader: Default::default(), device_id })
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// A free reader if there is one, else the next in turn.
+    fn read(&self) -> std::sync::MutexGuard<'_, Connection> {
+        for r in &self.readers {
+            if let Ok(g) = r.try_lock() {
+                return g;
+            }
+        }
+        let i = self.next_reader.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % self.readers.len();
+        self.readers[i].lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self
-            .conn()
+            .read()
             .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0))
             .optional()?)
     }
@@ -170,12 +191,12 @@ impl Storage {
     }
 
     pub fn get_item(&self, id: &str) -> Result<ItemView> {
-        let conn = self.conn();
+        let conn = self.read();
         load_item(&conn, id)?.ok_or(StorageError::NotFound)
     }
 
     pub fn list_items(&self, q: &ListQuery) -> Result<Vec<ItemView>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut sql = format!("{ITEM_SELECT} WHERE i.deleted_at IS NULL");
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         sql.push_str(if q.archived {
@@ -315,7 +336,7 @@ impl Storage {
     }
 
     pub fn list_tags(&self) -> Result<Vec<TagStat>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT t.id, t.name, COUNT(i.id)
              FROM tags t
@@ -364,7 +385,7 @@ impl Storage {
     }
 
     pub fn pending_count(&self) -> Result<i64> {
-        Ok(self.conn().query_row(
+        Ok(self.read().query_row(
             "SELECT COUNT(*) FROM processing_jobs WHERE status IN ('pending','running')",
             [],
             |r| r.get(0),
@@ -380,6 +401,11 @@ impl Storage {
 
     /// Takes the oldest pending job and marks it running.
     pub fn claim_next_job(&self) -> Result<Option<Job>> {
+        self.claim_next_job_at(now_ms())
+    }
+
+    /// Oldest pending job whose retry time (if any) has come by `now`.
+    pub fn claim_next_job_at(&self, now: i64) -> Result<Option<Job>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let job = tx
@@ -387,8 +413,9 @@ impl Storage {
                 "SELECT j.id, j.item_id, i.kind, j.attempts, i.content_text, i.attachment_path
                  FROM processing_jobs j JOIN items i ON i.id=j.item_id
                  WHERE j.status='pending' AND i.deleted_at IS NULL
+                   AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?1)
                  ORDER BY j.created_at LIMIT 1",
-                [],
+                [now],
                 |r| {
                     Ok(Job {
                         id: r.get(0)?,
@@ -403,7 +430,7 @@ impl Storage {
             .optional()?;
         if let Some(j) = &job {
             tx.execute(
-                "UPDATE processing_jobs SET status='running', started_at=?1, attempts=attempts+1, error=NULL WHERE id=?2",
+                "UPDATE processing_jobs SET status='running', started_at=?1, attempts=attempts+1, error=NULL, next_attempt_at=NULL WHERE id=?2",
                 params![now_ms(), j.id],
             )?;
         }
@@ -456,18 +483,31 @@ impl Storage {
         Ok(())
     }
 
-    /// retry=true puts the job back to pending (runtime crash), else failed.
-    pub fn fail_job(&self, job_id: &str, error: &str, retry: bool) -> Result<()> {
-        let (status, finished) = if retry {
-            (JobStatus::Pending, None)
-        } else {
-            (JobStatus::Failed, Some(now_ms()))
+    /// `retry_after: Some(d)` puts the job back to pending, claimable after `d`
+    /// (runtime crash, timeout); `None` marks it failed.
+    pub fn fail_job(&self, job_id: &str, error: &str, retry_after: Option<std::time::Duration>) -> Result<()> {
+        let now = now_ms();
+        let (status, finished, next) = match retry_after {
+            Some(d) => (JobStatus::Pending, None, Some(now + d.as_millis() as i64)),
+            None => (JobStatus::Failed, Some(now), None),
         };
         self.conn().execute(
-            "UPDATE processing_jobs SET status=?1, error=?2, finished_at=?3 WHERE id=?4 AND status='running'",
-            params![status.as_str(), error, finished, job_id],
+            "UPDATE processing_jobs SET status=?1, error=?2, finished_at=?3, next_attempt_at=?4
+             WHERE id=?5 AND status='running'",
+            params![status.as_str(), error, finished, next, job_id],
         )?;
         Ok(())
+    }
+
+    /// Time until the earliest delayed retry, if one is waiting.
+    pub fn next_retry_in(&self) -> Result<Option<std::time::Duration>> {
+        let at: Option<i64> = self.read().query_row(
+            "SELECT MIN(j.next_attempt_at) FROM processing_jobs j JOIN items i ON i.id=j.item_id
+             WHERE j.status='pending' AND i.deleted_at IS NULL AND j.next_attempt_at IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(at.map(|t| std::time::Duration::from_millis((t - now_ms()).max(0) as u64)))
     }
 }
 
@@ -476,6 +516,19 @@ fn ensure_alive(conn: &Connection, item_id: &str) -> Result<()> {
     conn.query_row("SELECT 1 FROM items WHERE id=?1 AND deleted_at IS NULL", [item_id], |_| Ok(()))
         .optional()?
         .ok_or(StorageError::NotFound)
+}
+
+/// One connection with the app's pragmas and SQL functions.
+fn connect(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")?;
+    conn.create_scalar_function(
+        "lower_u",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| s.to_lowercase())),
+    )?;
+    Ok(conn)
 }
 
 fn get_or_create_tag(conn: &Connection, name: &str) -> Result<Tag> {
@@ -829,11 +882,18 @@ mod tests {
         let id = s.create_item(CaptureKind::Screenshot, None, Some("/tmp/x.png")).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         assert_eq!(job.attempts, 0);
-        s.fail_job(&job.id, "crash", true).unwrap();
+        s.fail_job(&job.id, "crash", Some(std::time::Duration::from_secs(60))).unwrap();
         assert_eq!(s.get_item(&id).unwrap().job_status, Some(JobStatus::Pending));
-        let job = s.claim_next_job().unwrap().unwrap();
+        assert!(s.claim_next_job().unwrap().is_none(), "retry waits for its time");
+        let wait = s.next_retry_in().unwrap().unwrap();
+        assert!(wait > std::time::Duration::from_secs(50) && wait <= std::time::Duration::from_secs(60));
+        let other = s.create_item(CaptureKind::Text, Some("next"), None).unwrap();
+        let j2 = s.claim_next_job().unwrap().unwrap();
+        assert_eq!(j2.item_id, other, "a delayed retry does not block other jobs");
+        s.complete_job(&j2, &ai("t"), None, "m", "v").unwrap();
+        let job = s.claim_next_job_at(now_ms() + 61_000).unwrap().unwrap();
         assert_eq!(job.attempts, 1);
-        s.fail_job(&job.id, "bad output", false).unwrap();
+        s.fail_job(&job.id, "bad output", None).unwrap();
         let item = s.get_item(&id).unwrap();
         assert_eq!(item.job_status, Some(JobStatus::Failed));
         assert_eq!(item.job_error.as_deref(), Some("bad output"));
@@ -966,6 +1026,51 @@ mod tests {
         assert_eq!(get(&a).job_status, Some(JobStatus::Completed));
         assert_eq!(get(&b).job_status, Some(JobStatus::Pending));
         assert_eq!(get(&a).title, "A");
+    }
+
+    #[test]
+    fn reads_do_not_wait_for_the_writer() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
+        let _writer = s.conn(); // e.g. the worker inside a long transaction
+        assert_eq!(s.list_items(&ListQuery::default()).unwrap().len(), 1);
+        assert_eq!(s.get_item(&id).unwrap().id, id);
+        assert_eq!(s.pending_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn readers_see_committed_writes_and_cannot_write() {
+        let (_d, s) = store();
+        assert!(s.list_items(&ListQuery::default()).unwrap().is_empty());
+        let id = s.create_item(CaptureKind::Text, Some("новое"), None).unwrap();
+        assert_eq!(s.list_items(&ListQuery::default()).unwrap()[0].id, id);
+        assert!(s.read().execute("DELETE FROM items", []).is_err(), "query_only");
+    }
+
+    #[test]
+    fn upgrade_from_0001_backs_up_and_adds_retry_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite");
+        {
+            let s = Storage::open(&path).unwrap();
+            s.create_item(CaptureKind::Text, Some("старая"), None).unwrap();
+            // Roll the file back to the 0001 schema, as on a PoC install from before.
+            s.conn()
+                .execute_batch(
+                    "ALTER TABLE processing_jobs DROP COLUMN next_attempt_at;
+                     DELETE FROM _migrations WHERE name='0002_retry_backoff';",
+                )
+                .unwrap();
+        }
+        let s = Storage::open(&path).unwrap();
+        let backups = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("bak-"))
+            .count();
+        assert_eq!(backups, 1);
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.fail_job(&job.id, "crash", Some(std::time::Duration::ZERO)).unwrap();
+        assert!(s.claim_next_job().unwrap().is_some());
     }
 
     #[test]
