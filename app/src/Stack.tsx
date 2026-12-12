@@ -354,15 +354,20 @@ function Detail({
         </span>
         <div className="grow" />
         <button
+          className={"icon-btn" + (copied ? " done" : "")}
           onClick={() => {
             onCopy();
             setCopied(true);
             setTimeout(() => setCopied(false), 1200);
           }}
+          title={copied ? "Скопировано" : "Копировать как Markdown · ⌘C"}
+          aria-label="Копировать как Markdown"
         >
-          {copied ? "Скопировано" : "Копировать как Markdown"}
+          {copied ? <CheckIcon /> : <CopyIcon />}
         </button>
-        <button className="danger" onClick={onDelete} title="⌘⌫">Удалить</button>
+        <button className="icon-btn danger-icon" onClick={onDelete} title="Удалить · ⌘⌫" aria-label="Удалить">
+          <TrashIcon />
+        </button>
       </div>
 
       <div className="d-fields">
@@ -680,6 +685,23 @@ function CameraIcon() {
         strokeLinejoin="round"
       />
       <circle cx="8" cy="8.5" r="2.3" stroke="currentColor" strokeWidth="1.3" fill="none" />
+    </svg>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.3" fill="none" />
+      <path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" stroke="currentColor" strokeWidth="1.3" fill="none" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M3 8.5l3.2 3L13 4.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

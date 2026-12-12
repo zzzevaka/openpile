@@ -151,3 +151,5 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .icon-btn { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
 .icon-btn:hover { background: #eeece7; color: var(--ink); }
 .icon-btn.rec { color: #d93025; background: #fbe9e7; }
+.icon-btn.done { color: var(--ok, #3f9f4a); }
+.icon-btn.danger-icon:hover { color: var(--err); background: #f3e3e1; }
