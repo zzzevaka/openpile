@@ -91,6 +91,8 @@ struct Active {
     rate: u32,
     started: Instant,
     part_path: PathBuf,
+    /// Peak of the last drained chunk, f32 bits (written by the record thread, not the audio callback).
+    level: std::sync::Arc<std::sync::atomic::AtomicU32>,
 }
 
 /// Microphone recorder: mono, resampled to 16 kHz, saved as WAV.
@@ -131,6 +133,7 @@ where
 fn record_thread(
     stop_rx: std::sync::mpsc::Receiver<()>,
     ready_tx: std::sync::mpsc::Sender<Result<u32>>,
+    level: std::sync::Arc<std::sync::atomic::AtomicU32>,
 ) -> Vec<f32> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let fail = |e: MacError| {
@@ -171,7 +174,12 @@ fn record_thread(
         let n = consumer.slots();
         if let Ok(chunk) = consumer.read_chunk(n) {
             let room = max.saturating_sub(samples.len());
+            let start = samples.len();
             samples.extend(chunk.into_iter().take(room));
+            if n > 0 {
+                let peak = samples[start..].iter().fold(0.0f32, |m, s| m.max(s.abs()));
+                level.store(peak.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            }
         }
     };
     loop {
@@ -191,6 +199,13 @@ impl Recorder {
         self.active.lock().map(|a| a.is_some()).unwrap_or(false)
     }
 
+    /// Current input peak 0..1 while recording.
+    pub fn level(&self) -> Option<f32> {
+        let g = self.active.lock().ok()?;
+        let a = g.as_ref()?;
+        Some(f32::from_bits(a.level.load(std::sync::atomic::Ordering::Relaxed)).min(1.0))
+    }
+
     pub fn elapsed_secs(&self) -> Option<u64> {
         self.active.lock().ok()?.as_ref().map(|a| a.started.elapsed().as_secs())
     }
@@ -203,9 +218,11 @@ impl Recorder {
         }
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<u32>>();
+        let level = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let thread_level = std::sync::Arc::clone(&level);
         let thread = std::thread::Builder::new()
             .name("audio-record".into())
-            .spawn(move || record_thread(stop_rx, ready_tx))?;
+            .spawn(move || record_thread(stop_rx, ready_tx, thread_level))?;
         let rate = match ready_rx.recv() {
             Ok(Ok(rate)) => rate,
             Ok(Err(e)) => {
@@ -214,7 +231,7 @@ impl Recorder {
             }
             Err(_) => return Err(MacError::Audio("audio thread died".into())),
         };
-        *guard = Some(Active { stop_tx, thread, rate, started: Instant::now(), part_path });
+        *guard = Some(Active { stop_tx, thread, rate, started: Instant::now(), part_path, level });
         Ok(())
     }
 

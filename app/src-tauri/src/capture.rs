@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::pipeline;
 use crate::state::AppState;
 use crate::tray::{notify_changed, refresh_tray};
-use crate::windows::show_stack;
+use crate::windows::{hide_recorder, show_recorder, show_stack};
 
 /// Common tail of every file capture: store, wake the worker, tell the UI.
 fn finish(app: &AppHandle, kind: CaptureKind, staged: &Path, name: &str) {
@@ -61,8 +61,30 @@ pub fn toggle_recording(app: &AppHandle) {
     refresh_tray(app);
 }
 
+/// Stops without saving (recorder window: Esc / Cancel).
+pub fn cancel_recording(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    hide_recorder(app);
+    match state.recorder.stop() {
+        Ok(rec) => {
+            let _ = std::fs::remove_file(&rec.path);
+            tracing::info!("recording cancelled ({:.1}s)", rec.secs);
+        }
+        Err(e) => tracing::warn!("cancel recording: {e}"),
+    }
+    refresh_tray(app);
+}
+
+/// Stops and saves, if a recording is running (recorder window: Enter / Save).
+pub fn save_recording(app: &AppHandle) {
+    if app.state::<AppState>().recorder.is_recording() {
+        toggle_recording(app);
+    }
+}
+
 fn stop_recording(app: &AppHandle) {
     let state = app.state::<AppState>();
+    hide_recorder(app);
     let rec = match state.recorder.stop() {
         Ok(r) => r,
         Err(e) => return tracing::error!("stop recording: {e}"),
@@ -107,6 +129,7 @@ fn start_recording(app: &AppHandle) {
         }
         return;
     }
+    show_recorder(app);
     // Tray timer + 15-minute limit; stops when a newer recording starts.
     let gen = state.recording_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();

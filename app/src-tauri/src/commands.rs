@@ -86,6 +86,30 @@ pub fn toggle_recording(app: AppHandle) {
     capture::toggle_recording(&app);
 }
 
+#[tauri::command]
+pub fn save_recording(app: AppHandle) {
+    capture::save_recording(&app);
+}
+
+#[tauri::command]
+pub fn cancel_recording(app: AppHandle) {
+    capture::cancel_recording(&app);
+}
+
+#[derive(Serialize)]
+pub struct RecordingState {
+    secs: u64,
+    /// Input level 0..1 over the last ~50 ms, for the meter.
+    level: f32,
+}
+
+/// Polled by the recorder window; None when nothing is being recorded.
+#[tauri::command]
+pub fn recording_state(state: tauri::State<AppState>) -> Option<RecordingState> {
+    let secs = state.recorder.elapsed_secs()?;
+    Some(RecordingState { secs, level: state.recorder.level().unwrap_or(0.0) })
+}
+
 #[derive(Serialize)]
 pub struct Status {
     runtimes: Vec<RuntimeStatus>,

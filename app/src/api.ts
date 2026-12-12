@@ -57,6 +57,11 @@ export interface Status {
   data_dir: string;
 }
 
+export interface RecordingState {
+  secs: number;
+  level: number;
+}
+
 export interface ListQuery {
   query?: string;
 }
@@ -73,6 +78,9 @@ export const api = {
   reprocess: (id: string) => invoke<void>("reprocess", { id }),
   captureScreenshot: () => invoke<void>("capture_screenshot"),
   toggleRecording: () => invoke<void>("toggle_recording"),
+  saveRecording: () => invoke<void>("save_recording"),
+  cancelRecording: () => invoke<void>("cancel_recording"),
+  recordingState: () => invoke<RecordingState | null>("recording_state"),
   status: () => invoke<Status>("status"),
   setIdleMinutes: (minutes: number) => invoke<void>("set_idle_minutes", { minutes }),
   stopRuntimes: () => invoke<void>("stop_runtimes"),

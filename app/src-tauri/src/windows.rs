@@ -1,4 +1,4 @@
-//! Stack and Quick Add windows.
+//! Stack, Quick Add and recording windows.
 
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -10,23 +10,41 @@ pub fn show_stack(app: &AppHandle) {
     }
 }
 
+/// Places a floating window on the monitor under the cursor (the active screen).
+fn place_on_active_screen(app: &AppHandle, w: &tauri::WebviewWindow) {
+    let Ok(pos) = app.cursor_position() else { return };
+    let Ok(Some(m)) = app.monitor_from_point(pos.x, pos.y) else { return };
+    let Ok(size) = w.outer_size() else { return };
+    let mp = m.position();
+    let ms = m.size();
+    let x = mp.x + (ms.width as i32 - size.width as i32) / 2;
+    let y = mp.y + (ms.height as i32 - size.height as i32) / 3;
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
 pub fn show_quick_add(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("quickadd") {
-        // Center on the monitor under the cursor (the active screen).
-        if let Ok(pos) = app.cursor_position() {
-            if let Ok(Some(m)) = app.monitor_from_point(pos.x, pos.y) {
-                if let Ok(size) = w.outer_size() {
-                    let mp = m.position();
-                    let ms = m.size();
-                    let x = mp.x + (ms.width as i32 - size.width as i32) / 2;
-                    let y = mp.y + (ms.height as i32 - size.height as i32) / 3;
-                    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
-                }
-            }
-        }
+        place_on_active_screen(app, &w);
         let _ = w.show();
         let _ = w.set_focus();
         let _ = app.emit_to("quickadd", "quickadd-shown", ());
+    }
+}
+
+/// Small always-on-top panel while recording: timer, level, save / cancel.
+/// Unlike Quick Add it stays open when focus moves to another app.
+pub fn show_recorder(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("recorder") {
+        place_on_active_screen(app, &w);
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = app.emit_to("recorder", "recorder-shown", ());
+    }
+}
+
+pub fn hide_recorder(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("recorder") {
+        let _ = w.hide();
     }
 }
 

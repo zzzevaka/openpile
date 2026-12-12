@@ -123,3 +123,14 @@ body[data-window="quickadd"], body[data-window="quickadd"] #root { background: t
 .qa-tags { flex: 1; border: 0; outline: 0; background: transparent; font-size: 13px; }
 .qa-hint { font-size: 11px; color: var(--muted); }
 .qa-err { font-size: 12px; color: var(--err); }
+
+/* Recording panel: same floating style as Quick Add. */
+.rec-panel { height: 100%; display: flex; flex-direction: column; background: rgba(255, 255, 255, .97); border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
+.rec-top { flex: 1; display: flex; align-items: center; gap: 12px; padding: 14px 18px; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); animation: rec-blink 1.2s infinite; flex: none; }
+@keyframes rec-blink { 50% { opacity: .3; } }
+.rec-time { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 600; min-width: 64px; }
+.rec-meter { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.rec-meter > div { height: 100%; background: var(--err); transition: width 80ms linear; }
+.rec-bottom { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.rec-bottom .grow { flex: 1; }
