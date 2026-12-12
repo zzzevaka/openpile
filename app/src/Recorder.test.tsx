@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import "./tauriMock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { calls, handlers, resetMock } from "./tauriMock";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { calls, emit, handlers, resetMock } from "./tauriMock";
 import { Recorder } from "./Recorder";
 
 beforeEach(() => {
@@ -33,5 +33,16 @@ describe("Recorder", () => {
       expect(cmds("save_recording")).toHaveLength(2);
       expect(cmds("cancel_recording")).toHaveLength(2);
     });
+  });
+
+  it("asks for the state only while something is recorded", async () => {
+    handlers.recording_state = () => null;
+    render(<Recorder />);
+    await act(() => new Promise((r) => setTimeout(r, 300)));
+    expect(cmds("recording_state")).toHaveLength(1);
+    handlers.recording_state = () => ({ secs: 5, level: 0 });
+    await act(async () => emit("recorder-shown"));
+    await screen.findByText("0:05");
+    await waitFor(() => expect(cmds("recording_state").length).toBeGreaterThan(3));
   });
 });

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, RecordingState } from "./api";
+import { useEvent } from "./events";
 import { fmtSecs } from "./format";
 import { useT } from "./i18n";
 
@@ -13,30 +13,30 @@ export function Recorder() {
   const [rec, setRec] = useState<RecordingState | null>(null);
   const [wave, setWave] = useState<number[]>(() => Array(BARS).fill(0));
 
-  useEffect(() => {
-    let alive = true;
+  // Polls only while something is recorded: this window stays loaded, hidden, all the time.
+  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+  const watch = useCallback(() => {
+    clearInterval(timer.current);
+    setWave(Array(BARS).fill(0));
     const poll = async () => {
-      try {
-        const s = await api.recordingState();
-        if (!alive) return;
-        setRec(s);
-        if (s) setWave((w) => [...w.slice(1), s.level]);
-      } catch {
-        /* window is hidden between recordings */
-      }
+      const s = await api.recordingState().catch(() => null);
+      if (timer.current !== mine) return; // a newer recording, or unmounted
+      setRec(s);
+      if (s) setWave((w) => [...w.slice(1), s.level]);
+      else clearInterval(mine);
     };
+    const mine = setInterval(poll, POLL_MS);
+    timer.current = mine;
     poll();
-    const timer = setInterval(poll, POLL_MS);
-    const un = listen("recorder-shown", () => {
-      setWave(Array(BARS).fill(0));
-      poll();
-    });
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      un.then((f) => f());
-    };
   }, []);
+  useEffect(() => {
+    watch();
+    return () => {
+      clearInterval(timer.current);
+      timer.current = undefined;
+    };
+  }, [watch]);
+  useEvent("recorder-shown", watch);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

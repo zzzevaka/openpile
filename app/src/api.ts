@@ -60,6 +60,9 @@ export interface RuntimeStatus {
   last_error: string | null;
 }
 
+/** Speech recognition can be turned off; its model is then neither shown nor asked for. */
+export const isUsed = (r: RuntimeStatus, s: Status) => r.name !== "whisper-server" || s.process_audio;
+
 export interface Status {
   runtimes: RuntimeStatus[];
   pending: number;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
+import { useEvent } from "./events";
 import { errorText, useT } from "./i18n";
 
 /** 480×200 floating window. Enter saves, Shift+Enter new line, Esc closes. */
@@ -13,24 +13,21 @@ export function QuickAdd() {
   // Enter held or pressed twice must not create the note twice.
   const saving = useRef(false);
 
+  // Where the note goes; with a single profile there is nothing to tell.
+  const loadProfile = async () => {
+    const data = await api.listProfiles();
+    const many = data && data.profiles.length > 1;
+    setProfile(many ? (data.profiles.find((p) => p.id === data.active)?.name ?? null) : null);
+  };
   useEffect(() => {
-    // Where the note goes; with a single profile there is nothing to tell.
-    const loadProfile = async () => {
-      const data = await api.listProfiles();
-      const many = data && data.profiles.length > 1;
-      setProfile(many ? (data.profiles.find((p) => p.id === data.active)?.name ?? null) : null);
-    };
-    const subs = [
-      listen("quickadd-shown", () => {
-        setError(null);
-        ref.current?.focus();
-      }),
-      listen("profiles-changed", loadProfile),
-    ];
     loadProfile();
     ref.current?.focus();
-    return () => subs.forEach((p) => p.then((f) => f()));
   }, []);
+  useEvent("profiles-changed", loadProfile);
+  useEvent("quickadd-shown", () => {
+    setError(null);
+    ref.current?.focus();
+  });
 
   const save = async () => {
     if (!text.trim() || saving.current) return;

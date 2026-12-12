@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "./api";
-import { displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 import { setLang } from "./i18n";
 
 setLang("ru");
@@ -75,4 +75,11 @@ describe("kindLabel", () => {
     expect(displayTitle(item({ kind: "screenshot", title: "", created_at: at }))).toMatch(/^Скриншот, 12 дек.*14:05$/);
     expect(displayTitle(item())).toBe("Позвонить в банк");
   });
+});
+
+it("another year is named, the current one is not", () => {
+  const now = new Date(2026, 11, 12);
+  expect(dateTimeLabel(new Date(2028, 0, 5, 9, 0).getTime(), now)).toMatch(/2028/);
+  expect(dateTimeLabel(new Date(2026, 0, 5, 9, 0).getTime(), now)).not.toMatch(/2026/);
+  expect(timeLabel(new Date(2025, 0, 5, 9, 0).getTime(), now)).toMatch(/2025/);
 });

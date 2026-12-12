@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api, DownloadState, ModelKind, Models as ModelList, RemoteFile } from "./api";
+import { api, ModelKind, Models as ModelList, RemoteFile } from "./api";
+import { downloadLabel, useDownload } from "./download";
+import { useEvent } from "./events";
 import { fmtSize } from "./format";
 import { errorText, useT } from "./i18n";
 import { TrashIcon } from "./icons";
@@ -19,18 +20,7 @@ const REPOS: Record<ModelKind, string[]> = {
 /** `screenshots`, `audio`: whether captures of that kind go through AI. */
 export function Models({ screenshots, audio }: { screenshots: boolean; audio: boolean }) {
   const t = useT();
-  const [download, setDownload] = useState<DownloadState | null>(null);
-
-  const refresh = useCallback(async () => setDownload((await api.downloadState()) ?? null), []);
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-  const active = download !== null && download.phase !== "failed";
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(refresh, 500);
-    return () => clearInterval(timer);
-  }, [active, refresh]);
+  const { download, active, refresh } = useDownload(false);
 
   return (
     <>
@@ -41,12 +31,7 @@ export function Models({ screenshots, audio }: { screenshots: boolean; audio: bo
       {download && (
         <div className="settings-row" role="status">
           <span className={download.phase === "failed" ? "err" : undefined}>
-            {download.label}:{" "}
-            {download.phase === "failed"
-              ? errorText(download.error)
-              : download.phase === "verifying"
-                ? t("verifying")
-                : t("progress", { done: fmtSize(download.done), total: fmtSize(download.total) })}
+            {downloadLabel(download)}
           </span>
           {download.phase === "downloading" && <progress value={download.done} max={download.total || 1} />}
           <button onClick={() => api.cancelDownload().then(refresh)}>
@@ -92,11 +77,8 @@ function ModelPicker({
   const load = useCallback(async () => setModels((await api.listModels(kind)) ?? null), [kind]);
   useEffect(() => {
     load();
-    const sub = listen("models-changed", load);
-    return () => {
-      sub.then((f) => f());
-    };
   }, [load]);
+  useEvent("models-changed", load);
 
   const run = async (action: () => Promise<unknown>) => {
     setError(null);

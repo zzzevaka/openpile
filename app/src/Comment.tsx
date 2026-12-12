@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { api, CommentTarget, thumbUrl } from "./api";
+import { useEvent } from "./events";
 import { fmtSecs } from "./format";
 import { errorText, useT } from "./i18n";
 import { CheckIcon, MicIcon } from "./icons";
@@ -80,24 +80,24 @@ export function Comment() {
     if (voiceRef.current === "recording") dictate();
   };
 
+  const open = async () => {
+    const next = await api.commentTarget();
+    if (next && next.id !== targetId.current) {
+      targetId.current = next.id;
+      saveWhenReady.current = false;
+      setTarget(next);
+      edit("");
+      setVoice("off");
+      setError(null);
+      api.status().then((s) => s && setCanDictate(s.process_audio));
+    }
+    input.current?.focus();
+  };
   useEffect(() => {
-    const open = async () => {
-      const next = await api.commentTarget();
-      if (next && next.id !== targetId.current) {
-        targetId.current = next.id;
-        saveWhenReady.current = false;
-        setTarget(next);
-        edit("");
-        setVoice("off");
-        setError(null);
-        api.status().then((s) => s && setCanDictate(s.process_audio));
-      }
-      input.current?.focus();
-    };
     open();
-    const subs = [listen("comment-shown", open), listen("comment-dictate", () => dictate())];
-    return () => subs.forEach((p) => p.then((f) => f()));
   }, []);
+  useEvent("comment-shown", open);
+  useEvent("comment-dictate", dictate);
 
   useEffect(() => {
     if (voice !== "recording") return;

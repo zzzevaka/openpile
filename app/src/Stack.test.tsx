@@ -240,8 +240,8 @@ describe("Stack", () => {
 
   it("a slow older search response does not overwrite a newer one", async () => {
     let release: (v: Item[]) => void = () => {};
-    handlers.list_items = (args: { query: { query?: string } }) =>
-      args.query === "ба" ? new Promise<Item[]>((r) => (release = r)) : args.query.query === "банк" ? [mk("z")] : items;
+    handlers.list_items = (args: { query: string | null }) =>
+      args.query === "ба" ? new Promise<Item[]>((r) => (release = r)) : args.query === "банк" ? [mk("z")] : items;
     render(<Stack />);
     await screen.findAllByText("Заметка a");
     const search = screen.getByPlaceholderText(/Поиск/);
@@ -319,5 +319,64 @@ describe("reminders", () => {
       emit("open-item");
     });
     await waitFor(() => expect(title()).toBe("Заметка y"));
+  });
+});
+
+describe("Editing a card", () => {
+  const title = () => screen.getByLabelText("Заголовок") as HTMLTextAreaElement;
+
+  it("an AI title that arrives under the cursor is not overwritten on blur", async () => {
+    items = [mk("a", { title: "черновик", title_source: "placeholder", job_status: "running" })];
+    render(<Stack />);
+    await screen.findAllByText("черновик");
+    fireEvent.focus(title());
+    items = [mk("a", { title: "Заголовок от ИИ" })];
+    await act(async () => emit("items-changed"));
+    expect(title().value).toBe("Заголовок от ИИ");
+    fireEvent.blur(title());
+    expect(cmds("set_field")).toEqual([]);
+  });
+
+  it("typed text wins over a late AI title", async () => {
+    items = [mk("a", { title: "черновик", title_source: "placeholder" })];
+    render(<Stack />);
+    await screen.findAllByText("черновик");
+    fireEvent.focus(title());
+    fireEvent.change(title(), { target: { value: "Моё" } });
+    items = [mk("a", { title: "Заголовок от ИИ" })];
+    await act(async () => emit("items-changed"));
+    expect(title().value).toBe("Моё");
+    fireEvent.blur(title());
+    expect(cmds("set_field")).toEqual([{ id: "a", field: "title", value: "Моё" }]);
+  });
+
+  it("an unfinished edit is saved when Settings replace the card", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.change(title(), { target: { value: "Новое имя" } });
+    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    await screen.findByRole("heading", { name: "Настройки" });
+    expect(cmds("set_field")).toEqual([{ id: "a", field: "title", value: "Новое имя" }]);
+  });
+
+  it("a new capture does not replace the card being edited", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.focus(title());
+    items = [mk("new"), ...items];
+    await act(async () => emit("items-changed"));
+    await screen.findAllByText("Заметка new");
+    expect(title().value).toBe("Заметка a");
+  });
+
+  it("holding Backspace in the tag field does not delete the tags", async () => {
+    items = [mk("a", { tags: [{ id: "t1", name: "работа" }] })];
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    const input = document.querySelector(".tag-input")!;
+    fireEvent.keyDown(input, { key: "Backspace", repeat: true });
+    expect(cmds("remove_tag")).toEqual([]);
+    fireEvent.keyDown(input, { key: "Backspace" });
+    expect(cmds("remove_tag")).toEqual([{ id: "a", tagId: "t1" }]);
   });
 });

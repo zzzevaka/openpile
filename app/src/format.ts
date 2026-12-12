@@ -12,11 +12,15 @@ export function timeLabel(ms: number, now: Date = new Date()): string {
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return t("yesterday", { time: hm });
-  return d.toLocaleDateString(locale(), { day: "numeric", month: "short" }) + ` ${hm}`;
+  const year = d.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return d.toLocaleDateString(locale(), { year, day: "numeric", month: "short" }) + ` ${hm}`;
 }
 
-export function dateTimeLabel(ms: number): string {
-  return new Date(ms).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** The year is shown only when it is not the current one. */
+export function dateTimeLabel(ms: number, now: Date = new Date()): string {
+  const d = new Date(ms);
+  const year = d.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return d.toLocaleString(locale(), { year, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** Title to show: the item's own, or "Screenshot, 12 Dec 14:05" while it has none. */
@@ -37,7 +41,6 @@ export function toMarkdown(it: Item): string {
 export function fmtSecs(s: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-
 
 /** Decimal units, like Finder and Hugging Face. */
 export function fmtSize(bytes: number): string {
