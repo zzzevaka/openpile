@@ -14,6 +14,7 @@ pub const MAX_EVERY: u32 = 999;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RepeatUnit {
+    Minute,
     Hour,
     Day,
     Week,
@@ -23,6 +24,7 @@ pub enum RepeatUnit {
 impl RepeatUnit {
     pub fn as_str(&self) -> &'static str {
         match self {
+            Self::Minute => "minute",
             Self::Hour => "hour",
             Self::Day => "day",
             Self::Week => "week",
@@ -31,6 +33,7 @@ impl RepeatUnit {
     }
     pub fn parse(s: &str) -> Option<Self> {
         match s {
+            "minute" => Some(Self::Minute),
             "hour" => Some(Self::Hour),
             "day" => Some(Self::Day),
             "week" => Some(Self::Week),
@@ -42,6 +45,7 @@ impl RepeatUnit {
     fn max_ms(&self) -> i64 {
         const HOUR: i64 = 3_600_000;
         match self {
+            Self::Minute => HOUR / 60,
             Self::Hour => HOUR,
             Self::Day => 25 * HOUR,
             Self::Week => (7 * 24 + 1) * HOUR,
@@ -106,7 +110,8 @@ impl Reminder {
 fn nth(tz: &TimeZone, start: DateTime, first: Timestamp, repeat: Repeat, k: i64) -> Option<i64> {
     let n = k.checked_mul(i64::from(repeat.every))?;
     let at = match repeat.unit {
-        // Hours pass in real time; the others keep the clock time.
+        // Minutes and hours pass in real time; the others keep the clock time.
+        RepeatUnit::Minute => first.checked_add(Span::new().try_minutes(n).ok()?).ok()?,
         RepeatUnit::Hour => first.checked_add(Span::new().try_hours(n).ok()?).ok()?,
         unit => {
             let span = match unit {
@@ -188,9 +193,10 @@ impl Spoken {
                 Some(at) => at,
                 // "Every day" with no hour: at the usual morning hour; "every 3 hours": from now.
                 None => match RepeatUnit::parse(&self.repeat).filter(|_| !self.repeat_words.trim().is_empty())? {
-                    RepeatUnit::Hour => {
+                    unit @ (RepeatUnit::Minute | RepeatUnit::Hour) => {
                         let every = self.every.clamp(1, i64::from(MAX_EVERY));
-                        tz.to_datetime(recorded.checked_add(Span::new().hours(every)).ok()?)
+                        let span = if unit == RepeatUnit::Hour { Span::new().hours(every) } else { Span::new().minutes(every) };
+                        tz.to_datetime(recorded.checked_add(span).ok()?)
                     }
                     _ => Spoken { time: "09:00".into(), ..self.clone() }.clock(now, Some(MORNING))?,
                 },
@@ -199,7 +205,11 @@ impl Spoken {
         };
         let repeat = RepeatUnit::parse(&self.repeat)
             .filter(|_| !self.repeat_words.trim().is_empty())
-            .map(|unit| Repeat { every: self.every.clamp(1, i64::from(MAX_EVERY)) as u32, unit });
+            .map(|unit| match self.every.clamp(1, i64::from(MAX_EVERY)) as u32 {
+                // "Every 14 days" is how a model may put "every two weeks".
+                days if unit == RepeatUnit::Day && days % 7 == 0 => Repeat { every: days / 7, unit: RepeatUnit::Week },
+                every => Repeat { every, unit },
+            });
         Some((start.strftime("%Y-%m-%dT%H:%M:%S").to_string(), repeat))
     }
 
@@ -318,6 +328,8 @@ mod tests {
         // Clocks go forward on 28 March 2027 at 02:00.
         let d = next("2027-03-27T09:00", Some((1, RepeatUnit::Day)), "2027-03-27T10:00", 2);
         assert_eq!(d, ["2027-03-28T09:00", "2027-03-29T09:00"]);
+        let m = next("2027-03-28T01:00", Some((30, RepeatUnit::Minute)), "2027-03-28T01:10", 3);
+        assert_eq!(m, ["2027-03-28T01:30", "2027-03-28T03:00", "2027-03-28T03:30"]);
         let h = next("2027-03-28T01:00", Some((1, RepeatUnit::Hour)), "2027-03-28T01:00", 2);
         assert_eq!(h, ["2027-03-28T03:00", "2027-03-28T04:00"]);
     }
@@ -395,6 +407,7 @@ mod tests {
         assert_eq!(spoken(every("day", 1)).unwrap().0, "2026-12-13T09:00:00");
         assert_eq!(spoken(every("week", 1)).unwrap().0, "2026-12-13T09:00:00");
         assert_eq!(spoken(every("hour", 3)).unwrap().0, "2026-12-13T00:40:00");
+        assert_eq!(spoken(every("minute", 30)).unwrap().0, "2026-12-12T22:10:00");
         assert_eq!(spoken(Spoken { repeat_words: String::new(), ..every("day", 1) }), None, "nothing said, nothing set");
     }
 

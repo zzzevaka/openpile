@@ -766,7 +766,7 @@ fn reminder_schema() -> Value {
             "f": {"type": "string"},
             "g": {"type": "string"},
             "h": {"type": "integer"},
-            "i": {"type": "string", "enum": ["hour", "day", "week", "month"]}
+            "i": {"type": "string", "enum": ["minute", "hour", "day", "week", "month"]}
         },
         "required": ["a", "b", "c"],
         "additionalProperties": false

@@ -337,6 +337,15 @@ describe("reminders", () => {
     expect(cmds("set_reminder")).toEqual([]);
   });
 
+  it("shows and keeps a repeat in minutes", async () => {
+    items = [mk("a", { reminder: { start: "2099-01-05T09:00", repeat: { every: 30, unit: "minute" }, next_at: soon } })];
+    render(<Stack />);
+    const line = (await screen.findAllByText(/раз в 30 мин\./)).find((e) => e.tagName === "BUTTON")!;
+    fireEvent.click(line);
+    fireEvent.click(screen.getByText("Сохранить"));
+    await waitFor(() => expect((cmds("set_reminder")[0] as any).repeat).toEqual({ every: 30, unit: "minute" }));
+  });
+
   it("shows, explains a refusal and removes", async () => {
     items = [
       mk("a", { reminder: { start: "2099-01-05T09:00", repeat: { every: 2, unit: "week" }, next_at: soon } }),

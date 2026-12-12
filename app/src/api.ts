@@ -30,7 +30,7 @@ export interface Item {
   reminder: Reminder | null;
 }
 
-export type RepeatUnit = "hour" | "day" | "week" | "month";
+export type RepeatUnit = "minute" | "hour" | "day" | "week" | "month";
 export interface Repeat {
   every: number;
   unit: RepeatUnit;

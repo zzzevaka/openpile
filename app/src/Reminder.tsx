@@ -4,9 +4,11 @@ import { dateTimeLabel } from "./format";
 import { errorText, Key, t } from "./i18n";
 import { BellIcon } from "./icons";
 
-const UNITS: RepeatUnit[] = ["hour", "day", "week", "month"];
-const EVERY: Record<RepeatUnit, Key> = { hour: "everyHour", day: "everyDay", week: "everyWeek", month: "everyMonth" };
-const UNIT: Record<RepeatUnit, Key> = { hour: "unitHour", day: "unitDay", week: "unitWeek", month: "unitMonth" };
+const UNITS: RepeatUnit[] = ["minute", "hour", "day", "week", "month"];
+/** Offered as "every …"; every minute is nobody's wish. */
+const PRESETS: RepeatUnit[] = UNITS.filter((u) => u !== "minute");
+const EVERY: Record<RepeatUnit, Key> = { minute: "everyMinute", hour: "everyHour", day: "everyDay", week: "everyWeek", month: "everyMonth" };
+const UNIT: Record<RepeatUnit, Key> = { minute: "unitMinute", hour: "unitHour", day: "unitDay", week: "unitWeek", month: "unitMonth" };
 
 function repeatLabel(r: Repeat): string {
   return r.every === 1 ? t(EVERY[r.unit]) : t("everyN", { n: r.every, unit: t(UNIT[r.unit]) });
@@ -89,9 +91,9 @@ function ReminderEditor({ item, onClose }: { item: Item; onClose: () => void }) 
   const [delayUnit, setDelayUnit] = useState<DelayUnit>("hour");
   const repeat = current?.repeat ?? null;
   const [mode, setMode] = useState<"never" | "custom" | RepeatUnit>(
-    !repeat ? "never" : repeat.every === 1 ? repeat.unit : "custom",
+    !repeat ? "never" : repeat.every === 1 && PRESETS.includes(repeat.unit) ? repeat.unit : "custom",
   );
-  const [every, setEvery] = useState(String(repeat && repeat.every > 1 ? repeat.every : 2));
+  const [every, setEvery] = useState(String(repeat && mode === "custom" ? repeat.every : 2));
   const [unit, setUnit] = useState<RepeatUnit>(repeat?.unit ?? "day");
   const [error, setError] = useState<string | null>(null);
   const dateInput = useRef<HTMLInputElement>(null);
@@ -176,7 +178,7 @@ function ReminderEditor({ item, onClose }: { item: Item; onClose: () => void }) 
         {t("repeat")}
         <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
           <option value="never">{t("repeatNever")}</option>
-          {UNITS.map((u) => (
+          {PRESETS.map((u) => (
             <option key={u} value={u}>{t(EVERY[u])}</option>
           ))}
           <option value="custom">{t("repeatCustom")}</option>
