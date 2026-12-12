@@ -8,7 +8,10 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 OUT="$ROOT/app/src-tauri/runtime"
 BREW="$(brew --prefix)"
-IDENTITY="${SIGN_IDENTITY:-$(plutil -extract bundle.macOS.signingIdentity raw "$ROOT/app/src-tauri/tauri.conf.json")}"
+IDENTITY="${APPLE_SIGNING_IDENTITY:--}" # like Tauri: from the environment, else ad-hoc
+# The hardened runtime loads only libraries of the same team, and an ad-hoc signature has none.
+sign_options=()
+[[ "$IDENTITY" == "-" ]] || sign_options=(--options runtime)
 
 rm -rf "${OUT:?}"
 mkdir -p "$OUT/Helpers" "$OUT/licenses"
@@ -78,7 +81,7 @@ if otool -L "$OUT"/Helpers/* | grep -v ':$' | grep -E "$BREW|@rpath"; then
   exit 1
 fi
 for f in "$OUT"/Helpers/*; do
-  codesign --force --options runtime --timestamp=none -s "$IDENTITY" "$f" 2>/dev/null || { echo "cannot sign $f" >&2; exit 1; }
+  codesign --force "${sign_options[@]}" --timestamp=none -s "$IDENTITY" "$f" 2>/dev/null || { echo "cannot sign $f" >&2; exit 1; }
 done
 # Checked after signing, with Homebrew present: the case that goes wrong silently.
 if ! "$OUT/Helpers/llama-server" --list-devices 2>&1 | grep -q MTL; then

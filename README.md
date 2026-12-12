@@ -21,13 +21,21 @@ ggml-large-v3-turbo-q5_0.bin (ggerganov/whisper.cpp).
 ## Build & run
 ```bash
 cd app && npm install
-PATH="/usr/bin:$PATH" npx tauri build --debug --bundles app   # /usr/bin first: a pip `xattr` breaks bundling
+zsh ../scripts/build.sh
 open "../target/debug/bundle/macos/Put On Stack.app"
 ```
 DMG for other Macs: `zsh scripts/release.sh`. It is not notarized, so macOS blocks the first start
 until System Settings > Privacy & Security > Open Anyway.
 
-Signed with the Apple Development identity in `tauri.conf.json`, so permissions survive rebuilds.
+Signed with the Apple Development certificate from the keychain, so permissions survive rebuilds
+(another one: `APPLE_SIGNING_IDENTITY`). Without a certificate the signature is ad-hoc.
+
+## GitHub Actions
+- `test.yml`: clippy, Rust and frontend tests on every push to `main` and every pull request.
+- `release.yml`: publish a GitHub release with a tag like `v0.2.0`; the DMG of that version is attached to it
+  in some minutes. "Run workflow" builds the DMG without a release and keeps it as an artifact.
+
+These DMGs are signed ad-hoc: after an update macOS asks for the screen recording and microphone permissions again.
 
 ## Profiles
 Each profile has its own items, tags and files (`profiles/<id>/attachments`); models and app settings
