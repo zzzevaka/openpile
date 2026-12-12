@@ -66,10 +66,11 @@ describe("Inbox", () => {
   it("keyboard triage: arrows move, E archives, Cmd+Backspace deletes", async () => {
     render(<Inbox />);
     await screen.findAllByText("Заметка a");
-    fireEvent.keyDown(window, { key: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
     await waitFor(() => expect((screen.getByLabelText("Заголовок") as HTMLTextAreaElement).value).toBe("Заметка b"));
-    fireEvent.keyDown(window, { key: "e" });
-    fireEvent.keyDown(window, { key: "Backspace", metaKey: true });
+    // Russian layout: E key produces "у"; shortcuts go by the physical key.
+    fireEvent.keyDown(window, { key: "у", code: "KeyE" });
+    fireEvent.keyDown(window, { key: "Backspace", code: "Backspace", metaKey: true });
     await waitFor(() => {
       expect(cmds("set_archived")).toEqual([{ id: "b", archived: true }]);
       expect(cmds("delete_item")).toHaveLength(1);
@@ -112,5 +113,28 @@ describe("Inbox", () => {
     await act(async () => emit("permission-needed", "screen"));
     fireEvent.click(screen.getByText("Открыть настройки"));
     await waitFor(() => expect(cmds("open_permission_settings")).toEqual([{ pane: "screen" }]));
+  });
+
+  it("no microphone: banner without a settings button", async () => {
+    render(<Inbox />);
+    await screen.findAllByText("Заметка a");
+    await act(async () => emit("permission-needed", "no-input"));
+    expect(screen.getByText(/Не найден микрофон/)).toBeTruthy();
+    expect(screen.queryByText("Открыть настройки")).toBeNull();
+  });
+
+  it("a slow older search response does not overwrite a newer one", async () => {
+    let release: (v: Item[]) => void = () => {};
+    handlers.list_items = (args: { query: { query?: string } }) =>
+      args.query.query === "ба" ? new Promise<Item[]>((r) => (release = r)) : args.query.query === "банк" ? [mk("z")] : items;
+    render(<Inbox />);
+    await screen.findAllByText("Заметка a");
+    const search = screen.getByPlaceholderText(/Поиск/);
+    fireEvent.change(search, { target: { value: "ба" } });
+    fireEvent.change(search, { target: { value: "банк" } });
+    await screen.findAllByText("Заметка z");
+    await act(async () => release([mk("old")]));
+    expect(screen.queryByText("Заметка old")).toBeNull();
+    expect(screen.getAllByText("Заметка z").length).toBeGreaterThan(0);
   });
 });

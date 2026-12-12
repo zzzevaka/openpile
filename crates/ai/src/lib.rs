@@ -19,8 +19,9 @@ const PROMPT: &str = include_str!("../prompts/card.v1.md");
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cold start of a model process, until /health is ok.
 pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
-/// Upper bound for a whole job: startup + transcription + generation.
-pub const JOB_TIMEOUT: Duration = Duration::from_secs(180 + 2 * 120);
+/// Upper bound for a whole job. Audio is the worst case: two cold starts
+/// (whisper + llama) and two requests.
+pub const JOB_TIMEOUT: Duration = Duration::from_secs(2 * 180 + 2 * 120);
 /// Image long side sent to the VLM (limits visual tokens).
 const VLM_IMAGE_PX: u32 = 1600;
 const MAX_INPUT_CHARS: usize = 12_000;
@@ -149,6 +150,13 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
+struct StartingFlag<'a>(&'a AtomicBool);
+impl Drop for StartingFlag<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 impl ManagedServer {
     fn new(kind: ServerKind, binary: BinarySource, models_dir: PathBuf, logs_dir: PathBuf) -> Self {
         let (name, model_label) = match kind {
@@ -233,9 +241,11 @@ impl ManagedServer {
                 }
             }
         }
+        // Reset by Drop: a job timeout may cancel this future mid-start.
         self.starting.store(true, Ordering::SeqCst);
+        let flag = StartingFlag(&self.starting);
         let res = self.spawn().await;
-        self.starting.store(false, Ordering::SeqCst);
+        drop(flag);
         match res {
             Ok(r) => {
                 self.set_error(None);
@@ -576,7 +586,9 @@ fn chat_body(messages: Value, image: bool) -> Value {
     json!({
         "messages": messages,
         "temperature": 0.2,
-        "max_tokens": 1024,
+        // Title + 1000-char description + image_text in Cyrillic can pass 1024 tokens;
+        // a cut-off reply is invalid JSON.
+        "max_tokens": 2048,
         "response_format": {
             "type": "json_schema",
             "json_schema": {"name": "card", "schema": card_schema(image)}

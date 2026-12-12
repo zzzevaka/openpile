@@ -8,6 +8,8 @@ export function QuickAdd() {
   const [tags, setTags] = useState("");
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Enter held or pressed twice must not create the note twice.
+  const saving = useRef(false);
 
   useEffect(() => {
     const un = listen("quickadd-shown", () => {
@@ -21,7 +23,8 @@ export function QuickAdd() {
   }, []);
 
   const save = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || saving.current) return;
+    saving.current = true;
     try {
       const tagList = tags
         .split(/[,\s]+/)
@@ -32,6 +35,8 @@ export function QuickAdd() {
       setTags("");
     } catch (e) {
       setError(String(e));
+    } finally {
+      saving.current = false;
     }
   };
 

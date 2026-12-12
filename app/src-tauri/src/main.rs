@@ -21,6 +21,7 @@ use tokio::sync::Notify;
 
 const IDLE_KEY: &str = "idle_unload_minutes";
 const DEFAULT_IDLE_MIN: u64 = 10;
+const MAX_IDLE_MIN: u64 = 24 * 60;
 
 struct TrayItems {
     record: MenuItem<Wry>,
@@ -83,12 +84,8 @@ fn quick_add(app: AppHandle, state: tauri::State<AppState>, text: String, tags: 
     if text.is_empty() {
         return Err("пустая заметка".into());
     }
-    let id = state.storage.create_item(CaptureKind::Text, Some(text), None).map_err(err)?;
-    for t in tags {
-        if !t.trim().is_empty() {
-            state.storage.assign_tag(&id, &t).map_err(err)?;
-        }
-    }
+    // Item, job and tags in one transaction: a bad tag leaves nothing behind.
+    let id = state.storage.create_item_tagged(CaptureKind::Text, Some(text), None, &tags).map_err(err)?;
     state.jobs.notify_one();
     if let Some(w) = app.get_webview_window("quickadd") {
         let _ = w.hide();
@@ -179,7 +176,7 @@ async fn status(state: tauri::State<'_, AppState>) -> CmdResult<Status> {
 
 #[tauri::command]
 fn set_idle_minutes(state: tauri::State<AppState>, minutes: u64) -> CmdResult<()> {
-    state.storage.set_setting(IDLE_KEY, &minutes.max(1).to_string()).map_err(err)
+    state.storage.set_setting(IDLE_KEY, &minutes.clamp(1, MAX_IDLE_MIN).to_string()).map_err(err)
 }
 
 #[tauri::command]
@@ -218,8 +215,19 @@ fn idle_minutes(storage: &Storage) -> u64 {
         .get_setting(IDLE_KEY)
         .ok()
         .flatten()
-        .and_then(|v| v.parse().ok())
+        .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(DEFAULT_IDLE_MIN)
+        .clamp(1, MAX_IDLE_MIN)
+}
+
+/// Leftovers of captures interrupted by a crash or quit; nothing is in flight at startup.
+fn clear_staging(data_dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(data_dir.join("staging")) else { return };
+    for e in entries.flatten() {
+        if e.path().is_file() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn show_inbox(app: &AppHandle) {
@@ -334,8 +342,16 @@ fn start_recording(app: &AppHandle) {
     };
     if let Err(e) = state.recorder.start(part) {
         tracing::error!("start recording: {e}");
-        show_inbox(app);
-        let _ = app.emit("permission-needed", "microphone");
+        // Banner kinds: "microphone" = permission, "no-input" = no device; other errors only log.
+        let banner = match e {
+            MacError::NoMicrophonePermission => Some("microphone"),
+            MacError::NoMicrophone => Some("no-input"),
+            _ => None,
+        };
+        if let Some(b) = banner {
+            show_inbox(app);
+            let _ = app.emit("permission-needed", b);
+        }
         return;
     }
     // Tray timer + 15-minute limit; stops when a newer recording starts.
@@ -440,6 +456,9 @@ fn main() {
     let sc_rec = Shortcut::new(ctrl_alt, Code::KeyR);
 
     let app = tauri::Builder::default()
+        // First plugin: a second launch must not start its own worker and model processes
+        // (it would also kill the first instance's runtimes via the pid files).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_inbox(app)))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, sc, ev| {
@@ -464,6 +483,7 @@ fn main() {
 
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            clear_staging(&data_dir);
             let storage = Arc::new(Storage::open(&data_dir.join("putonstack.sqlite"))?);
             let recovered = storage.recover_running_jobs()?;
             if recovered > 0 {
@@ -532,8 +552,11 @@ fn main() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
-            let ai = Arc::clone(&app.state::<AppState>().ai);
-            tauri::async_runtime::block_on(async move { ai.shutdown().await });
+            // try_state: setup may have failed before the state was managed.
+            if let Some(state) = app.try_state::<AppState>() {
+                let ai = Arc::clone(&state.ai);
+                tauri::async_runtime::block_on(async move { ai.shutdown().await });
+            }
         }
     });
 }

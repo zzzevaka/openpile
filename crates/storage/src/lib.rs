@@ -62,6 +62,12 @@ impl Storage {
         conn.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
         )?;
+        conn.create_scalar_function(
+            "lower_u",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| s.to_lowercase())),
+        )?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);",
         )?;
@@ -126,6 +132,18 @@ impl Storage {
         content_text: Option<&str>,
         attachment_path: Option<&str>,
     ) -> Result<Id> {
+        self.create_item_tagged(kind, content_text, attachment_path, &[])
+    }
+
+    /// Like `create_item`, plus manual tags in the same transaction:
+    /// an invalid tag rejects the whole capture instead of leaving a half-saved item.
+    pub fn create_item_tagged(
+        &self,
+        kind: CaptureKind,
+        content_text: Option<&str>,
+        attachment_path: Option<&str>,
+        tags: &[String],
+    ) -> Result<Id> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let id = new_id();
@@ -139,6 +157,13 @@ impl Storage {
             "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
             params![new_id(), id, now],
         )?;
+        for name in tags.iter().filter(|t| !t.trim().is_empty()) {
+            let tag = get_or_create_tag(&tx, name)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO item_tags(item_id, tag_id, created_at) VALUES (?1, ?2, ?3)",
+                params![id, tag.id, now],
+            )?;
+        }
         reindex(&tx, &id)?;
         tx.commit()?;
         Ok(id)
@@ -174,13 +199,11 @@ impl Storage {
                     args.len()
                 ));
             } else {
-                args.push(Box::new(format!(
-                    "%{}%",
-                    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
-                )));
+                // Too short for trigrams: Unicode-aware substring scan (SQLite LIKE folds ASCII only).
+                args.push(Box::new(text.to_lowercase()));
                 sql.push_str(&format!(
-                    " AND i.id IN (SELECT item_id FROM items_fts WHERE title LIKE ?{n} ESCAPE '\\' OR description LIKE ?{n} ESCAPE '\\' OR body LIKE ?{n} ESCAPE '\\' OR tags LIKE ?{n} ESCAPE '\\')",
-                    n = args.len()
+                    " AND i.id IN (SELECT item_id FROM items_fts WHERE instr(lower_u(title || ' ' || description || ' ' || body || ' ' || tags), ?{}) > 0)",
+                    args.len()
                 ));
             }
         }
@@ -241,12 +264,15 @@ impl Storage {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let now = now_ms();
-        tx.execute(
-            "UPDATE items SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE id=?2",
+        let n = tx.execute(
+            "UPDATE items SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE id=?2 AND deleted_at IS NULL",
             params![now, id],
         )?;
+        if n == 0 {
+            return Err(StorageError::NotFound);
+        }
         tx.execute(
-            "UPDATE processing_jobs SET status='cancelled', finished_at=?1 WHERE item_id=?2 AND status='pending'",
+            "UPDATE processing_jobs SET status='cancelled', finished_at=?1 WHERE item_id=?2 AND status IN ('pending','running')",
             params![now, id],
         )?;
         tx.execute("DELETE FROM items_fts WHERE item_id=?1", [id])?;
@@ -257,6 +283,7 @@ impl Storage {
     pub fn assign_tag(&self, item_id: &str, name: &str) -> Result<Tag> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        ensure_alive(&tx, item_id)?;
         let tag = get_or_create_tag(&tx, name)?;
         let now = now_ms();
         tx.execute(
@@ -275,6 +302,7 @@ impl Storage {
     pub fn unassign_tag(&self, item_id: &str, tag_id: &str) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        ensure_alive(&tx, item_id)?;
         tx.execute(
             "DELETE FROM item_tags WHERE item_id=?1 AND tag_id=?2",
             params![item_id, tag_id],
@@ -314,12 +342,7 @@ impl Storage {
     pub fn enqueue_job(&self, item_id: &str) -> Result<Id> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let alive: Option<i64> = tx
-            .query_row("SELECT 1 FROM items WHERE id=?1 AND deleted_at IS NULL", [item_id], |r| r.get(0))
-            .optional()?;
-        if alive.is_none() {
-            return Err(StorageError::NotFound);
-        }
+        ensure_alive(&tx, item_id)?;
         let open: Option<String> = tx
             .query_row(
                 "SELECT id FROM processing_jobs WHERE item_id=?1 AND status IN ('pending','running')",
@@ -448,6 +471,13 @@ impl Storage {
         )?;
         Ok(())
     }
+}
+
+/// NotFound unless the item exists and is not deleted.
+fn ensure_alive(conn: &Connection, item_id: &str) -> Result<()> {
+    conn.query_row("SELECT 1 FROM items WHERE id=?1 AND deleted_at IS NULL", [item_id], |_| Ok(()))
+        .optional()?
+        .ok_or(StorageError::NotFound)
 }
 
 fn get_or_create_tag(conn: &Connection, name: &str) -> Result<Tag> {
@@ -879,6 +909,44 @@ mod tests {
     }
 
     #[test]
+    fn short_query_is_case_insensitive_for_cyrillic() {
+        let (_d, s) = store();
+        s.create_item(CaptureKind::Text, Some("Яблоко"), None).unwrap();
+        assert_eq!(s.list_items(&q("яб")).unwrap().len(), 1);
+        assert_eq!(s.list_items(&q("ЯБ")).unwrap().len(), 1);
+        assert_eq!(s.list_items(&q("яблок")).unwrap().len(), 1, "trigram path folds case too");
+    }
+
+    #[test]
+    fn capture_with_invalid_tag_is_rolled_back() {
+        let (_d, s) = store();
+        let bad = vec!["ok".to_string(), "x".repeat(41)];
+        assert!(matches!(
+            s.create_item_tagged(CaptureKind::Text, Some("note"), None, &bad),
+            Err(StorageError::Tag(TagError::TooLong))
+        ));
+        assert!(s.list_items(&ListQuery::default()).unwrap().is_empty());
+        assert_eq!(s.pending_count().unwrap(), 0);
+        let id = s
+            .create_item_tagged(CaptureKind::Text, Some("note"), None, &["Дом".into(), " ".into()])
+            .unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!(item.tags.len(), 1);
+        assert_eq!(s.list_items(&q("дом")).unwrap().len(), 1, "tags indexed on create");
+    }
+
+    #[test]
+    fn deleting_cancels_running_job() {
+        let (_d, s) = store();
+        let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.delete_item(&id).unwrap();
+        assert_eq!(s.pending_count().unwrap(), 0);
+        assert!(matches!(s.complete_job(&job, &ai("t"), None, "m", "v"), Err(StorageError::NotFound)));
+        assert!(matches!(s.delete_item(&id), Err(StorageError::NotFound)));
+    }
+
+    #[test]
     fn edits_on_deleted_items_fail() {
         let (_d, s) = store();
         let id = s.create_item(CaptureKind::Text, Some("x"), None).unwrap();
@@ -889,5 +957,7 @@ mod tests {
             s.set_user_field(&id, UserField::Title, Some("t")),
             Err(StorageError::NotFound)
         ));
+        assert!(matches!(s.assign_tag(&id, "t"), Err(StorageError::NotFound)));
+        assert!(matches!(s.unassign_tag(&id, "t"), Err(StorageError::NotFound)));
     }
 }

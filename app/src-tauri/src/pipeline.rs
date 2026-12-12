@@ -74,6 +74,11 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job) -> JobOutcome {
                 putonstack_ai::PROMPT_VERSION,
             ) {
                 Ok(()) => JobOutcome::Completed,
+                Err(putonstack_storage::StorageError::NotFound) => {
+                    // Item deleted (job cancelled) while the model was busy.
+                    tracing::info!("job {} was cancelled, result dropped", job.id);
+                    JobOutcome::Failed
+                }
                 Err(e) => {
                     tracing::error!("save result of {}: {e}", job.id);
                     JobOutcome::Failed

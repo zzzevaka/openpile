@@ -20,13 +20,21 @@ export function Inbox() {
   const searchRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
 
+  // Responses can arrive out of order (typing in search): only the latest request wins.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
-    const [list, tagList] = await Promise.all([
-      api.listItems({ archived, query: query || undefined, tag_id: tagId ?? undefined }),
-      api.listTags(),
-    ]);
-    setItems(list);
-    setTags(tagList);
+    const seq = ++loadSeq.current;
+    try {
+      const [list, tagList] = await Promise.all([
+        api.listItems({ archived, query: query || undefined, tag_id: tagId ?? undefined }),
+        api.listTags(),
+      ]);
+      if (seq !== loadSeq.current) return;
+      setItems(list);
+      setTags(tagList);
+    } catch (e) {
+      console.error("load failed", e);
+    }
   }, [archived, query, tagId]);
 
   const loadStatus = useCallback(async () => setStatus(await api.status()), []);
@@ -100,7 +108,8 @@ export function Inbox() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       const typing = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
-      if (e.metaKey && e.key === "f") {
+      // e.code, not e.key: shortcuts must work with the Russian layout too.
+      if (e.metaKey && e.code === "KeyF") {
         e.preventDefault();
         searchRef.current?.focus();
         return;
@@ -109,21 +118,21 @@ export function Inbox() {
         if (e.key === "Escape") target.blur();
         return;
       }
-      if (e.key === "ArrowDown" || e.key === "j") {
+      if (e.key === "ArrowDown" || e.code === "KeyJ") {
         e.preventDefault();
         move(1);
-      } else if (e.key === "ArrowUp" || e.key === "k") {
+      } else if (e.key === "ArrowUp" || e.code === "KeyK") {
         e.preventDefault();
         move(-1);
-      } else if (e.key === "e" && !e.metaKey) {
+      } else if (e.code === "KeyE" && !e.metaKey) {
         archive();
-      } else if (e.key === "t" && !e.metaKey) {
+      } else if (e.code === "KeyT" && !e.metaKey) {
         e.preventDefault();
         tagInputRef.current?.focus();
       } else if (e.metaKey && e.key === "Backspace") {
         e.preventDefault();
         remove();
-      } else if (e.metaKey && e.key === "c" && !window.getSelection()?.toString()) {
+      } else if (e.metaKey && e.code === "KeyC" && !window.getSelection()?.toString()) {
         e.preventDefault();
         copyMd();
       }
@@ -173,10 +182,14 @@ export function Inbox() {
         <div className="banner">
           {permission === "screen"
             ? "Нет доступа к записи экрана: без него снимок содержит только обои. Включите putonstack в System Settings → Privacy & Security → Screen & System Audio Recording, затем перезапустите приложение."
-            : "Не удалось начать запись: нет доступа к микрофону или устройства ввода. Включите putonstack в System Settings → Privacy & Security → Microphone."}
-          <button onClick={() => api.openPermissionSettings(permission === "screen" ? "screen" : "microphone")}>
-            Открыть настройки
-          </button>
+            : permission === "no-input"
+              ? "Не найден микрофон: подключите устройство ввода или выберите его в System Settings → Sound → Input."
+              : "Нет доступа к микрофону. Включите putonstack в System Settings → Privacy & Security → Microphone."}
+          {permission !== "no-input" && (
+            <button onClick={() => api.openPermissionSettings(permission === "screen" ? "screen" : "microphone")}>
+              Открыть настройки
+            </button>
+          )}
           {permission === "screen" && <button onClick={() => api.restartApp()}>Перезапустить</button>}
           <button className="ghost" onClick={() => setPermission(null)} aria-label="Закрыть">
             ×
@@ -397,7 +410,7 @@ function Detail({
           onFocus={() => setEditing("title")}
           onBlur={saveTitle}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               (e.target as HTMLTextAreaElement).blur();
             }
@@ -438,7 +451,7 @@ function Detail({
             value={tagText}
             onChange={(e) => setTagText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 addTag(tagText);
               } else if (e.key === "Backspace" && !tagText && item.tags.length) {
