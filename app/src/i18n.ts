@@ -108,6 +108,8 @@ const en = {
   modelCards: "Cards: text and screenshots",
   modelSpeech: "Speech recognition",
   noModels: "No models installed",
+  setupModels: "Put On Stack works offline and needs its AI models first: a one-time download of {size}.",
+  downloadModels: "Download models",
   hfRepo: "Hugging Face repository",
   findFiles: "Find files",
   modelFile: "Model file",
@@ -247,6 +249,8 @@ const ru: Record<Key, string> = {
   modelCards: "Карточки: текст и скриншоты",
   modelSpeech: "Распознавание речи",
   noModels: "Модели не установлены",
+  setupModels: "Put On Stack работает офлайн, для этого нужно один раз скачать модели ИИ: {size}.",
+  downloadModels: "Скачать модели",
   hfRepo: "Репозиторий Hugging Face",
   findFiles: "Найти файлы",
   modelFile: "Файл модели",
@@ -384,6 +388,8 @@ const es: Record<Key, string> = {
   modelCards: "Tarjetas: texto y capturas",
   modelSpeech: "Reconocimiento de voz",
   noModels: "No hay modelos instalados",
+  setupModels: "Put On Stack funciona sin conexión; antes hay que descargar una vez los modelos de IA: {size}.",
+  downloadModels: "Descargar modelos",
   hfRepo: "Repositorio de Hugging Face",
   findFiles: "Buscar archivos",
   modelFile: "Archivo del modelo",
@@ -471,6 +477,7 @@ export function errorText(e: unknown): string {
   if (timeout) return t("errTimeout", { secs: timeout[1] });
   if (raw === "no_mic") return t("permNoInput");
   if (raw === "no_mic_access") return t("permMic");
+  if (raw.startsWith("model file missing")) return t("noModelFile");
   return (CODES as readonly string[]).includes(raw) ? t(raw as Key) : raw;
 }
 

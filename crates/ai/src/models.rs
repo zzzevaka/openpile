@@ -70,6 +70,14 @@ pub fn default_file(kind: ServerKind) -> &'static str {
     }
 }
 
+/// Repository of `default_file`.
+pub fn default_repo(kind: ServerKind) -> &'static str {
+    match kind {
+        ServerKind::Llama => Catalog::VLM_REPO,
+        ServerKind::Whisper => Catalog::WHISPER_REPO,
+    }
+}
+
 pub fn label(file: &str) -> String {
     let n = file_name(file);
     n.trim_end_matches(".gguf").trim_end_matches(".bin").to_string()

@@ -5,6 +5,7 @@ import { api, fileUrl, Item, Language, Profiles, Status, TagStat, thumbUrl } fro
 import { displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 import { CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
 import { Models } from "./Models";
+import { ModelSetup } from "./ModelSetup";
 import { ProfileSettings, ProfileSwitch } from "./Profiles";
 import { errorText, LANG_NAMES, LANGS, t, useT } from "./i18n";
 
@@ -222,6 +223,8 @@ export function Stack() {
           </button>
         </div>
       )}
+
+      {status && <ModelSetup status={status} onDone={loadStatus} />}
 
       <div className="cols">
 

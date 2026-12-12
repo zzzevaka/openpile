@@ -1,6 +1,6 @@
 //! Tauri commands: a thin transport. Parse args, call storage/ai/macos, return DTOs.
 
-use putonstack_ai::models::{DownloadState, InstalledModel, RemoteFile};
+use putonstack_ai::models::{default_file, default_repo, DownloadState, InstalledModel, RemoteFile};
 use putonstack_ai::{RuntimeStatus, ServerKind};
 use putonstack_core::{CaptureKind, ItemView};
 use putonstack_storage::{ListQuery, Profile, TagStat, UserField};
@@ -262,6 +262,11 @@ async fn activate(app: &AppHandle, state: &AppState, kind: ServerKind, file: &st
     state.ai.select_model(kind, file).await.map_err(err)?;
     state.storage.set_setting(model_key(kind), file).map_err(err)?;
     let _ = app.emit("models-changed", ());
+    // Captures made before there was a model get their turn now.
+    if state.storage.requeue_failed("model file missing").map_err(err)? > 0 {
+        state.jobs.notify_one();
+        notify_changed(app, None);
+    }
     Ok(())
 }
 
@@ -291,6 +296,22 @@ pub async fn download_model(
         Some(id) => activate(&app, &state, kind, &id).await,
         None => Ok(()),
     }
+}
+
+/// First run: fetches the default models that are missing, one after another.
+#[tauri::command]
+pub async fn download_default_models(app: AppHandle, state: tauri::State<'_, AppState>) -> CmdResult<()> {
+    for kind in [ServerKind::Llama, ServerKind::Whisper] {
+        let needed = kind == ServerKind::Llama || pipeline::processing_enabled(&state.storage, CaptureKind::Audio);
+        if !needed || state.ai.model_present(kind) {
+            continue;
+        }
+        match state.ai.downloads.download(kind, default_repo(kind), default_file(kind)).await.map_err(err)? {
+            Some(id) => activate(&app, &state, kind, &id).await?,
+            None => break, // cancelled
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]

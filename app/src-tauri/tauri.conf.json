@@ -7,7 +7,8 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": { "script": "zsh scripts/bundle-runtime.sh", "cwd": "../.." }
   },
   "app": {
     "macOSPrivateApi": true,
@@ -90,6 +91,10 @@
     "macOS": {
       "minimumSystemVersion": "26.0",
       "entitlements": "Entitlements.plist",
+      "files": {
+        "Helpers": "runtime/Helpers",
+        "Resources/licenses": "runtime/licenses"
+      },
       "signingIdentity": "-"
     }
   }

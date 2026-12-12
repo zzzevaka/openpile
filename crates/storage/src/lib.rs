@@ -601,6 +601,18 @@ impl Storage {
         Ok(())
     }
 
+    /// Queues failed jobs again if their error starts with `error_prefix`.
+    /// For causes the user has since fixed, such as a missing model.
+    pub fn requeue_failed(&self, error_prefix: &str) -> Result<usize> {
+        Ok(self.conn().execute(
+            "UPDATE processing_jobs AS j
+             SET status='pending', attempts=0, error=NULL, finished_at=NULL, next_attempt_at=NULL
+             WHERE status='failed' AND substr(error, 1, length(?1))=?1
+               AND NOT EXISTS (SELECT 1 FROM processing_jobs n WHERE n.item_id=j.item_id AND n.created_at>j.created_at)",
+            [error_prefix],
+        )?)
+    }
+
     /// Time until the earliest delayed retry, if one is waiting.
     pub fn next_retry_in(&self) -> Result<Option<std::time::Duration>> {
         let at: Option<i64> = self.read().query_row(
@@ -1010,6 +1022,24 @@ mod tests {
         assert_eq!(s.get_setting("k").unwrap().as_deref(), Some("2"));
     }
 
+
+    #[test]
+    fn requeue_takes_only_the_named_failure() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let missing = s.create_item(&p, CaptureKind::Text, Some("a"), None).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.fail_job(&job.id, "model file missing: /x", None).unwrap();
+        let other = s.create_item(&p, CaptureKind::Text, Some("b"), None).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.fail_job(&job.id, "bad output", None).unwrap();
+
+        assert_eq!(s.requeue_failed("model file missing").unwrap(), 1);
+        assert_eq!(s.get_item(&other).unwrap().job_status, Some(JobStatus::Failed));
+        let item = s.get_item(&missing).unwrap();
+        assert_eq!((item.job_status, item.job_error), (Some(JobStatus::Pending), None));
+        assert_eq!(s.claim_next_job().unwrap().unwrap().item_id, missing);
+    }
 
     #[test]
     fn retry_then_fail_is_visible_on_card() {

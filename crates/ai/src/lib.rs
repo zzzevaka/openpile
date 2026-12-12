@@ -66,6 +66,9 @@ impl Catalog {
     pub const VLM_FILE: &'static str = "Qwen3VL-8B-Instruct-Q4_K_M.gguf";
     pub const VLM_MMPROJ: &'static str = "mmproj-Qwen3VL-8B-Instruct-F16.gguf";
     pub const WHISPER_FILE: &'static str = "ggml-large-v3-turbo-q5_0.bin";
+    /// Hugging Face repositories with these files.
+    pub const VLM_REPO: &'static str = "Qwen/Qwen3-VL-8B-Instruct-GGUF";
+    pub const WHISPER_REPO: &'static str = "ggerganov/whisper.cpp";
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -105,7 +108,7 @@ pub enum ServerKind {
 /// Where a ManagedServer looks for its executable.
 #[derive(Clone, Debug)]
 pub enum BinarySource {
-    /// Next to the app executable, then Homebrew, then PATH.
+    /// Inside the app bundle, then Homebrew, then PATH (development builds).
     Lookup,
     Fixed(PathBuf),
 }
@@ -127,9 +130,11 @@ pub struct ManagedServer {
 pub fn find_binary(name: &str) -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let p = dir.join(name);
-            if p.is_file() {
-                return Some(p);
+            // Contents/Helpers: filled by scripts/bundle-runtime.sh.
+            for p in [dir.join("../Helpers").join(name), dir.join(name)] {
+                if p.is_file() {
+                    return Some(p.canonicalize().unwrap_or(p));
+                }
             }
         }
     }
@@ -454,6 +459,11 @@ impl Ai {
 
     pub fn active_model(&self, kind: ServerKind) -> InstalledModel {
         self.server(kind).model()
+    }
+
+    /// Whether every file of the active model is on disk.
+    pub fn model_present(&self, kind: ServerKind) -> bool {
+        self.active_model(kind).paths.iter().all(|f| f.is_file())
     }
 
     pub fn installed_models(&self, kind: ServerKind) -> Vec<InstalledModel> {

@@ -124,6 +124,7 @@ fn main() {
             commands::delete_model,
             commands::hf_files,
             commands::download_model,
+            commands::download_default_models,
             commands::cancel_download,
             commands::download_state,
             commands::open_permission_settings,

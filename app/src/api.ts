@@ -146,6 +146,7 @@ export const api = {
   deleteModel: (kind: ModelKind, file: string) => invoke<void>("delete_model", { kind, file }),
   hfFiles: (kind: ModelKind, repo: string) => invoke<RemoteFile[]>("hf_files", { kind, repo }),
   downloadModel: (kind: ModelKind, repo: string, file: string) => invoke<void>("download_model", { kind, repo, file }),
+  downloadDefaultModels: () => invoke<void>("download_default_models"),
   cancelDownload: () => invoke<void>("cancel_download"),
   downloadState: () => invoke<DownloadState | null>("download_state"),
   openPermissionSettings: (pane: "screen" | "microphone") =>

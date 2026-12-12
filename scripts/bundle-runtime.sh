@@ -1,0 +1,67 @@
+#!/bin/zsh
+# Collects llama-server and whisper-server with every library they need into
+# app/src-tauri/runtime, so the app does not depend on Homebrew on the user's Mac.
+# Run by Tauri before bundling; the result goes to Contents/Helpers.
+# Source: the Homebrew formulas llama.cpp and whisper.cpp installed on the build machine.
+set -euo pipefail
+
+ROOT="${0:A:h:h}"
+OUT="$ROOT/app/src-tauri/runtime"
+BREW="$(brew --prefix)"
+IDENTITY="${SIGN_IDENTITY:-$(plutil -extract bundle.macOS.signingIdentity raw "$ROOT/app/src-tauri/tauri.conf.json")}"
+
+rm -rf "${OUT:?}"
+mkdir -p "$OUT/Helpers" "$OUT/licenses"
+
+typeset -A done_files
+# Copies one Mach-O file and, recursively, its non-system libraries. Everything
+# ends up in one directory and is found through @loader_path.
+collect() {
+  local src="$1" name="$2" dep base real
+  [[ -n "${done_files[$name]:-}" ]] && return
+  done_files[$name]=1
+  local dst="$OUT/Helpers/$name"
+  cp -L "$src" "$dst"
+  chmod 755 "$dst"
+  local -a args
+  args=()
+  for dep in ${(f)"$(otool -L "$src" | tail -n +2 | awk '{print $1}')"}; do
+    base="${dep:t}"
+    case "$dep" in
+      /usr/lib/*|/System/*) continue ;;
+      @rpath/*)
+        real=""
+        for d in "${src:A:h}" "${src:A:h}/../lib" "$BREW/opt/ggml/lib"; do
+          [[ -e "$d/$base" ]] && { real="$d/$base"; break; }
+        done
+        [[ -n "$real" ]] || { echo "cannot find $dep, needed by $src" >&2; exit 1; } ;;
+      *) real="$dep" ;;
+    esac
+    [[ "$base" == "$name" ]] && continue # the library's own id
+    args+=(-change "$dep" "@loader_path/$base")
+    collect "$real" "$base"
+  done
+  [[ "$name" == *.dylib ]] && args+=(-id "@loader_path/$name")
+  # The signature is replaced below, so the warning about it is noise.
+  (( ${#args} )) && install_name_tool "${args[@]}" "$dst" 2>/dev/null
+  return 0
+}
+
+collect "$BREW/opt/llama.cpp/bin/llama-server" llama-server
+collect "$BREW/opt/whisper.cpp/bin/whisper-server" whisper-server
+# ggml loads its backends (Metal, CPU) at run time from the executable's directory.
+for so in "$BREW"/opt/ggml/libexec/*.so; do collect "$so" "${so:t}"; done
+
+for f in llama.cpp whisper.cpp ggml openssl@4 libomp; do
+  cp "$BREW/opt/$f"/LICENSE* "$OUT/licenses/$f.txt"
+done
+brew list --versions llama.cpp whisper.cpp ggml openssl@4 libomp > "$OUT/licenses/versions.txt"
+
+if otool -L "$OUT"/Helpers/* | grep -v ':$' | grep -E "$BREW|@rpath"; then
+  echo "a library still points outside the bundle" >&2
+  exit 1
+fi
+for f in "$OUT"/Helpers/*; do
+  codesign --force --options runtime --timestamp=none -s "$IDENTITY" "$f" 2>/dev/null || { echo "cannot sign $f" >&2; exit 1; }
+done
+echo "runtime: $(ls "$OUT/Helpers" | wc -l | tr -d ' ') files, $(du -sh "$OUT" | cut -f1)"
