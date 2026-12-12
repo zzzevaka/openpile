@@ -115,6 +115,7 @@ fn main() -> std::process::ExitCode {
             commands::recording_state,
             commands::status,
             commands::set_processing,
+            commands::set_ai,
             commands::stop_runtimes,
             commands::list_models,
             commands::select_model,

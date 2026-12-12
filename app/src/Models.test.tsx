@@ -26,7 +26,7 @@ const args = (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.ar
 
 describe("Models", () => {
   it("switches the active model", async () => {
-    render(<Models screenshots audio />);
+    render(<Models notes screenshots audio />);
     fireEvent.click(await screen.findByLabelText(/b-Q8/, { selector: "input" }));
     expect(args("select_model")).toEqual([{ kind: "llama", file: B.file }]);
     active = B.file;
@@ -35,7 +35,7 @@ describe("Models", () => {
   });
 
   it("deletes only an inactive model, on the second click", async () => {
-    render(<Models screenshots audio />);
+    render(<Models notes screenshots audio />);
     fireEvent.click(await screen.findByLabelText("Удалить модель: b-Q8"));
     expect(screen.queryByLabelText("Удалить модель: a-Q4")).toBeNull();
     expect(args("delete_model")).toEqual([]);
@@ -44,7 +44,7 @@ describe("Models", () => {
   });
 
   it("finds files in a repository and downloads the chosen one", async () => {
-    render(<Models screenshots audio />);
+    render(<Models notes screenshots audio />);
     const [repo] = await screen.findAllByLabelText(/Репозиторий/);
     fireEvent.change(repo, { target: { value: "o/r" } });
     fireEvent.click(screen.getAllByText("Найти файлы")[0]);
@@ -62,18 +62,18 @@ describe("Models", () => {
   it("explains repository and download errors", async () => {
     handlers.hf_files = () => Promise.reject("hf_no_mmproj");
     download = { kind: "llama", label: "b", done: 0, total: 1, phase: "failed", error: "bad_checksum" };
-    render(<Models screenshots audio />);
+    render(<Models notes screenshots audio />);
     expect((await screen.findByRole("status")).textContent).toContain("контрольная сумма");
     fireEvent.click(screen.getAllByText("Найти файлы")[0]);
     await screen.findByText(/mmproj/);
   });
 
   it("turned-off audio hides its model; the card model stays for text notes", async () => {
-    const { rerender } = render(<Models screenshots audio />);
+    const { rerender } = render(<Models notes screenshots audio />);
     fireEvent.click(await screen.findByLabelText("Расшифровывать аудиозаписи"));
     fireEvent.click(screen.getByLabelText("Обрабатывать скриншоты с помощью AI"));
     expect(args("set_processing")).toEqual([{ kind: "audio", on: false }, { kind: "screenshot", on: false }]);
-    rerender(<Models screenshots={false} audio={false} />);
+    rerender(<Models notes screenshots={false} audio={false} />);
     expect(screen.queryByText("Распознавание речи")).toBeNull();
     expect(screen.getByText("Карточки: текстовые заметки")).toBeTruthy();
   });

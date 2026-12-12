@@ -75,10 +75,24 @@ fn processing_key(kind: CaptureKind) -> Option<&'static str> {
     }
 }
 
-/// On unless turned off in Settings; text notes are always processed.
-pub fn processing_enabled(storage: &Storage, kind: CaptureKind) -> bool {
-    let Some(key) = processing_key(kind) else { return true };
+/// The main switch: without it notes are kept as they are and no model is needed.
+const AI_KEY: &str = "process_notes";
+
+fn is_on(storage: &Storage, key: &str) -> bool {
     storage.get_setting(key).ok().flatten().as_deref() != Some("off")
+}
+
+pub fn ai_enabled(storage: &Storage) -> bool {
+    is_on(storage, AI_KEY)
+}
+
+pub fn set_ai(storage: &Storage, on: bool) -> putonstack_storage::Result<()> {
+    storage.set_setting(AI_KEY, if on { "on" } else { "off" })
+}
+
+/// On unless turned off in Settings, for everything or for this kind.
+pub fn processing_enabled(storage: &Storage, kind: CaptureKind) -> bool {
+    ai_enabled(storage) && processing_key(kind).is_none_or(|key| is_on(storage, key))
 }
 
 pub fn set_processing(storage: &Storage, kind: CaptureKind, on: bool) -> putonstack_storage::Result<()> {
@@ -95,7 +109,9 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str,
         if let Err(e) = storage.cancel_job(&job.id) {
             tracing::error!("cancel job {}: {e}", job.id);
         }
-        set_spoken_reminder(storage, ai, job, None, &on_reminder).await; // the comment is the user's, not the screenshot
+        if ai_enabled(storage) {
+            set_spoken_reminder(storage, ai, job, None, &on_reminder).await; // the comment is the user's, not the screenshot
+        }
         return JobOutcome::Skipped;
     }
     let tags = storage.frequent_tag_names(&job.item_id, PROMPT_TAGS).unwrap_or_default();
@@ -321,6 +337,13 @@ mod tests {
         let item = storage.get_item(&id).unwrap();
         assert_eq!((item.job_status, item.job_error), (Some(JobStatus::Cancelled), None));
         assert_eq!(storage.pending_count().unwrap(), 0);
+        // Everything off: not even the reminder is looked for.
+        set_ai(&storage, false).unwrap();
+        assert!(!processing_enabled(&storage, CaptureKind::Text));
+        let id = storage.create_item(&profile, CaptureKind::Text, Some("напомни через час"), None).unwrap();
+        let job = storage.claim_next_job().unwrap().unwrap();
+        assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Skipped);
+        assert!(storage.get_item(&id).unwrap().reminder.is_none());
         for s in ai.statuses().await {
             assert_eq!(s.state, putonstack_ai::RuntimeState::Stopped);
         }

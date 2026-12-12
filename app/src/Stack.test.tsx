@@ -13,6 +13,7 @@ const status: Status = {
   recording_secs: null,
   screen_permission: true,
   data_dir: "/data",
+  process_notes: true,
   process_screenshots: true,
   process_audio: true,
 };
@@ -219,6 +220,13 @@ describe("Stack", () => {
     expect(screen.getByText("codex mcp add x")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Подключить/), { target: { value: "opencode" } });
     screen.getByText("Добавьте в ~/.config/opencode/opencode.json:");
+  });
+
+  it("a note made before the models are there is no error", async () => {
+    items = [mk("a", { job_status: "failed", job_error: "model file missing: /x.gguf" })];
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    expect(screen.queryByText(/Не удалось обработать/)).toBeNull();
   });
 
   it("trash button on a row deletes that item without opening it", async () => {

@@ -215,7 +215,7 @@ export function Stack() {
         </div>
       )}
 
-      {status && <ModelSetup status={status} onDone={loadStatus} />}
+      {status && <ModelSetup status={status} onDone={loadStatus} onSettings={() => setShowSettings(true)} />}
 
       <div className="cols">
         <div className="list" role="listbox" aria-label={t("items")}>

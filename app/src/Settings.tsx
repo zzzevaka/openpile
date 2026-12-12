@@ -23,8 +23,8 @@ export function Settings({ status, profiles, onClose }: { status: Status; profil
         </>
       )}
       <h3 className="h3">{t("models")}</h3>
-      <Models screenshots={status.process_screenshots} audio={status.process_audio} />
-      <table className="models">
+      <Models notes={status.process_notes} screenshots={status.process_screenshots} audio={status.process_audio} />
+      {status.process_notes && <table className="models">
         <thead>
           <tr>
             <th>{t("process")}</th>
@@ -53,10 +53,12 @@ export function Settings({ status, profiles, onClose }: { status: Status; profil
             </tr>
           ))}
         </tbody>
-      </table>
-      <div className="settings-row">
-        <button onClick={() => api.stopRuntimes()}>{t("unloadNow")}</button>
-      </div>
+      </table>}
+      {status.process_notes && (
+        <div className="settings-row">
+          <button onClick={() => api.stopRuntimes()}>{t("unloadNow")}</button>
+        </div>
+      )}
       <div className="settings-row">
         <span>
           {t("screenRec")}{" "}

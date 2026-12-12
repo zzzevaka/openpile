@@ -60,8 +60,11 @@ export interface RuntimeStatus {
   last_error: string | null;
 }
 
-/** Speech recognition can be turned off; its model is then neither shown nor asked for. */
-export const isUsed = (r: RuntimeStatus, s: Status) => r.name !== "whisper-server" || s.process_audio;
+/** A model nobody uses, because its processing is turned off, is neither shown nor asked for. */
+export const isUsed = (r: RuntimeStatus, s: Status) => (r.name === "whisper-server" ? s.process_audio : s.process_notes);
+
+/** A note without AI only because there is no model yet; the banner says so once for all. */
+export const waitsForModel = (i: Item) => i.job_status === "failed" && !!i.job_error?.startsWith("model file missing");
 
 export interface Status {
   runtimes: RuntimeStatus[];
@@ -69,6 +72,8 @@ export interface Status {
   recording_secs: number | null;
   screen_permission: boolean;
   data_dir: string;
+  /** The main switch; the two below are also off without it. */
+  process_notes: boolean;
   process_screenshots: boolean;
   process_audio: boolean;
 }
@@ -163,6 +168,7 @@ export const api = {
   renameProfile: (id: string, name: string) => invoke<void>("rename_profile", { id, name }),
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
   setProcessing: (kind: "screenshot" | "audio", on: boolean) => invoke<void>("set_processing", { kind, on }),
+  setAi: (on: boolean) => invoke<void>("set_ai", { on }),
   clearStack: (profile: string) => invoke<number>("clear_stack", { profile }),
   commentTarget: () => invoke<CommentTarget | null>("comment_target"),
   saveComment: (text: string | null) => invoke<void>("save_comment", { text }),

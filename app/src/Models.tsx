@@ -17,15 +17,18 @@ const REPOS: Record<ModelKind, string[]> = {
   whisper: ["ggerganov/whisper.cpp"],
 };
 
-/** `screenshots`, `audio`: whether captures of that kind go through AI. */
-export function Models({ screenshots, audio }: { screenshots: boolean; audio: boolean }) {
+/** `notes`: the main switch. `screenshots`, `audio`: whether captures of that kind go through AI. */
+export function Models({ notes, screenshots, audio }: { notes: boolean; screenshots: boolean; audio: boolean }) {
   const t = useT();
   const { download, active, refresh } = useDownload(false);
 
+  const main = <Switch on={notes} label={t("processNotes")} onChange={api.setAi} />;
+  if (!notes) return main;
   return (
     <>
-      <ProcessingSwitch kind="screenshot" on={screenshots} label={t("processScreenshots")} />
-      <ProcessingSwitch kind="audio" on={audio} label={t("processAudio")} />
+      {main}
+      <Switch on={screenshots} label={t("processScreenshots")} onChange={(on) => api.setProcessing("screenshot", on)} />
+      <Switch on={audio} label={t("processAudio")} onChange={(on) => api.setProcessing("audio", on)} />
       <ModelPicker kind="llama" title={screenshots ? t("modelCards") : t("modelCardsText")} busy={active} onDownload={refresh} />
       {audio && <ModelPicker kind="whisper" title={t("modelSpeech")} busy={active} onDownload={refresh} />}
       {download && (
@@ -43,11 +46,11 @@ export function Models({ screenshots, audio }: { screenshots: boolean; audio: bo
   );
 }
 
-function ProcessingSwitch({ kind, on, label }: { kind: "screenshot" | "audio"; on: boolean; label: string }) {
+function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
     <div className="settings-row">
       <label>
-        <input type="checkbox" checked={on} onChange={(e) => api.setProcessing(kind, e.target.checked)} /> {label}
+        <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /> {label}
       </label>
     </div>
   );

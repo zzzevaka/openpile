@@ -287,6 +287,8 @@ pub struct Status {
     recording_secs: Option<u64>,
     screen_permission: bool,
     data_dir: String,
+    /// The main switch; the two below are also off without it.
+    process_notes: bool,
     process_screenshots: bool,
     process_audio: bool,
 }
@@ -299,9 +301,19 @@ pub async fn status(state: tauri::State<'_, AppState>) -> CmdResult<Status> {
         recording_secs: state.recorder.elapsed_secs(),
         screen_permission: putonstack_macos::screen_capture_allowed(),
         data_dir: state.data_dir.display().to_string(),
+        process_notes: pipeline::ai_enabled(&state.storage),
         process_screenshots: pipeline::processing_enabled(&state.storage, CaptureKind::Screenshot),
         process_audio: pipeline::processing_enabled(&state.storage, CaptureKind::Audio),
     })
+}
+
+/// Turns all AI processing on or off.
+#[tauri::command]
+pub fn set_ai(app: AppHandle, state: tauri::State<AppState>, on: bool) -> CmdResult<()> {
+    pipeline::set_ai(&state.storage, on).map_err(err)?;
+    state.jobs.notify_one(); // what is queued is dropped right away
+    refresh_tray(&app);
+    Ok(())
 }
 
 /// Turns AI processing of screenshots or audio on or off.

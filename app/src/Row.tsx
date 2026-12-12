@@ -1,4 +1,4 @@
-import { fileUrl, Item, thumbUrl } from "./api";
+import { fileUrl, Item, thumbUrl, waitsForModel } from "./api";
 import { displayTitle, kindLabel, timeLabel } from "./format";
 import { errorText, t } from "./i18n";
 import { BellIcon, MicIcon, TrashIcon } from "./icons";
@@ -33,7 +33,7 @@ export function Row({
             <span className="dot amber" />
             {item.job_status === "pending" ? t("queued") : item.kind === "audio" ? t("transcribing") : t("processing")}
           </div>
-        ) : item.job_status === "failed" ? (
+        ) : item.job_status === "failed" && !waitsForModel(item) ? (
           <div className="row-status failed">{t("failed", { error: errorText(item.job_error) })}</div>
         ) : (
           item.description && <div className="row-desc">{item.description}</div>
