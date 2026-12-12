@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AudioPlayer } from "./AudioPlayer";
 import { api, fileUrl, Item, Language, Profiles, Status, TagStat, thumbUrl } from "./api";
-import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 import { CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
 import { Models } from "./Models";
 import { ProfileSettings, ProfileSwitch } from "./Profiles";
@@ -388,10 +388,6 @@ function Detail({
   return (
     <div className="detail-inner">
       <div className="d-actions">
-        <span className="muted small">
-          {kindLabel(item.kind)} · {dateTimeLabel(item.created_at)}
-          {item.updated_at - item.created_at > 2000 && ` · ${t("edited", { time: timeLabel(item.updated_at) })}`}
-        </span>
         <div className="grow" />
         <button
           className={"icon-btn" + (copied ? " done" : "")}
