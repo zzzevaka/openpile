@@ -59,6 +59,15 @@ pub fn resolve(setting: &str) -> Lang {
     Lang::parse(setting).unwrap_or_else(Lang::system)
 }
 
+/// Name of the profile that exists from the start.
+pub fn first_profile_name(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "Personal",
+        Lang::Ru => "Личный",
+        Lang::Es => "Personal",
+    }
+}
+
 pub struct TrayText {
     pub show: &'static str,
     pub add: &'static str,
@@ -66,6 +75,7 @@ pub struct TrayText {
     pub record: &'static str,
     pub stop: &'static str,
     pub queue: &'static str,
+    pub profile: &'static str,
     pub settings: &'static str,
     pub quit: &'static str,
 }
@@ -79,6 +89,7 @@ pub fn tray_text(lang: Lang) -> TrayText {
             record: "Record Audio",
             stop: "Stop Recording",
             queue: "Queued: {n}",
+            profile: "Profile: {name}",
             settings: "Settings…",
             quit: "Quit Put On Stack",
         },
@@ -89,6 +100,7 @@ pub fn tray_text(lang: Lang) -> TrayText {
             record: "Записать голос",
             stop: "Остановить запись",
             queue: "В очереди: {n}",
+            profile: "Профиль: {name}",
             settings: "Настройки…",
             quit: "Выйти из Put On Stack",
         },
@@ -99,6 +111,7 @@ pub fn tray_text(lang: Lang) -> TrayText {
             record: "Grabar audio",
             stop: "Detener grabación",
             queue: "En cola: {n}",
+            profile: "Perfil: {name}",
             settings: "Ajustes…",
             quit: "Salir de Put On Stack",
         },

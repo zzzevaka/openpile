@@ -3,13 +3,13 @@
 use putonstack_ai::models::{DownloadState, InstalledModel, RemoteFile};
 use putonstack_ai::{RuntimeStatus, ServerKind};
 use putonstack_core::{CaptureKind, ItemView};
-use putonstack_storage::{ListQuery, TagStat, UserField};
+use putonstack_storage::{ListQuery, Profile, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::state::{model_key, AppState, CommentTarget};
-use crate::tray::{notify_changed, refresh_tray};
-use crate::{capture, windows};
+use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
+use crate::{capture, pipeline, windows};
 
 pub type CmdResult<T> = Result<T, String>;
 
@@ -19,7 +19,8 @@ pub fn err<E: std::fmt::Display>(e: E) -> String {
 
 #[tauri::command]
 pub fn list_items(state: tauri::State<AppState>, query: ListQuery) -> CmdResult<Vec<ItemView>> {
-    state.storage.list_items(&query).map_err(err)
+    let profile = state.storage.active_profile().map_err(err)?;
+    state.storage.list_items(&profile, &query).map_err(err)
 }
 
 #[tauri::command]
@@ -28,7 +29,8 @@ pub fn quick_add(app: AppHandle, state: tauri::State<AppState>, text: String) ->
     if text.is_empty() {
         return Err("empty_note".into());
     }
-    let id = state.storage.create_item(CaptureKind::Text, Some(text), None).map_err(err)?;
+    let profile = state.storage.active_profile().map_err(err)?;
+    let id = state.storage.create_item(&profile, CaptureKind::Text, Some(text), None).map_err(err)?;
     state.jobs.notify_one();
     windows::hide_quick_add(&app);
     notify_changed(&app, Some(&id));
@@ -49,10 +51,11 @@ pub fn delete_item(app: AppHandle, state: tauri::State<AppState>, id: String) ->
     Ok(())
 }
 
-/// Deletes every item; the UI asks for confirmation first.
+/// Deletes every item of a profile; the UI asks for confirmation first. The id comes
+/// from the UI, so a switch in the tray cannot redirect a confirmed deletion.
 #[tauri::command]
-pub fn clear_stack(app: AppHandle, state: tauri::State<AppState>) -> CmdResult<usize> {
-    let n = state.storage.clear_items().map_err(err)?;
+pub fn clear_stack(app: AppHandle, state: tauri::State<AppState>, profile: String) -> CmdResult<usize> {
+    let n = state.storage.clear_items(&profile).map_err(err)?;
     notify_changed(&app, None);
     Ok(n)
 }
@@ -94,7 +97,8 @@ pub fn remove_tag(app: AppHandle, state: tauri::State<AppState>, id: String, tag
 
 #[tauri::command]
 pub fn list_tags(state: tauri::State<AppState>) -> CmdResult<Vec<TagStat>> {
-    state.storage.list_tags().map_err(err)
+    let profile = state.storage.active_profile().map_err(err)?;
+    state.storage.list_tags(&profile).map_err(err)
 }
 
 #[tauri::command]
@@ -132,6 +136,49 @@ pub fn recording_state(state: tauri::State<AppState>) -> Option<RecordingState> 
 }
 
 #[derive(Serialize)]
+pub struct Profiles {
+    active: String,
+    profiles: Vec<Profile>,
+}
+
+#[tauri::command]
+pub fn list_profiles(state: tauri::State<AppState>) -> CmdResult<Profiles> {
+    Ok(Profiles {
+        active: state.storage.active_profile().map_err(err)?,
+        profiles: state.storage.list_profiles().map_err(err)?,
+    })
+}
+
+#[tauri::command]
+pub fn select_profile(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
+    state.storage.select_profile(&id).map_err(err)?;
+    profiles_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn create_profile(app: AppHandle, state: tauri::State<AppState>, name: String) -> CmdResult<()> {
+    state.storage.create_profile(&name).map_err(err)?;
+    profiles_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn rename_profile(app: AppHandle, state: tauri::State<AppState>, id: String, name: String) -> CmdResult<()> {
+    state.storage.rename_profile(&id, &name).map_err(err)?;
+    profiles_changed(&app);
+    Ok(())
+}
+
+/// Deletes the profile with its items; the UI asks for confirmation first.
+#[tauri::command]
+pub fn delete_profile(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
+    state.storage.delete_profile(&id).map_err(err)?;
+    profiles_changed(&app);
+    Ok(())
+}
+
+#[derive(Serialize)]
 pub struct Language {
     /// "system" or a language code.
     setting: String,
@@ -151,6 +198,7 @@ pub fn set_language(app: AppHandle, state: tauri::State<AppState>, setting: Stri
     state.storage.set_setting(crate::i18n::LANG_KEY, &setting).map_err(err)?;
     state.set_lang(crate::i18n::resolve(&setting));
     refresh_tray(&app);
+    refresh_profiles(&app);
     let _ = app.emit("language-changed", ());
     Ok(())
 }
@@ -162,6 +210,8 @@ pub struct Status {
     recording_secs: Option<u64>,
     screen_permission: bool,
     data_dir: String,
+    process_screenshots: bool,
+    process_audio: bool,
 }
 
 #[tauri::command]
@@ -172,7 +222,18 @@ pub async fn status(state: tauri::State<'_, AppState>) -> CmdResult<Status> {
         recording_secs: state.recorder.elapsed_secs(),
         screen_permission: putonstack_macos::screen_capture_allowed(),
         data_dir: state.data_dir.display().to_string(),
+        process_screenshots: pipeline::processing_enabled(&state.storage, CaptureKind::Screenshot),
+        process_audio: pipeline::processing_enabled(&state.storage, CaptureKind::Audio),
     })
+}
+
+/// Turns AI processing of screenshots or audio on or off.
+#[tauri::command]
+pub fn set_processing(app: AppHandle, state: tauri::State<AppState>, kind: CaptureKind, on: bool) -> CmdResult<()> {
+    pipeline::set_processing(&state.storage, kind, on).map_err(err)?;
+    state.jobs.notify_one(); // queued captures of this kind are dropped right away
+    refresh_tray(&app);
+    Ok(())
 }
 
 #[tauri::command]

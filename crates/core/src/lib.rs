@@ -168,15 +168,16 @@ pub fn resolve_field(
     (placeholder(), FieldSource::Placeholder)
 }
 
-/// Placeholder title before AI finishes: the start of a text note, or empty.
+/// Placeholder title before AI finishes: the start of the note or comment, or empty.
 /// The UI shows its own localized label (kind and time) for an empty one.
 pub fn placeholder_title(kind: CaptureKind, text: Option<&str>) -> String {
     match kind {
-        CaptureKind::Text => {
+        // A screenshot's text is its comment.
+        CaptureKind::Text | CaptureKind::Screenshot => {
             let t = text.unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
             truncate_chars(&t, 60)
         }
-        CaptureKind::Screenshot | CaptureKind::Audio => String::new(),
+        CaptureKind::Audio => String::new(),
     }
 }
 
@@ -267,6 +268,7 @@ mod tests {
         assert_eq!(placeholder_title(CaptureKind::Text, Some("   ")), "");
         assert_eq!(placeholder_title(CaptureKind::Text, Some(&"я".repeat(100))).chars().count(), 60);
         assert_eq!(placeholder_title(CaptureKind::Screenshot, None), "");
+        assert_eq!(placeholder_title(CaptureKind::Screenshot, Some("оплатить")), "оплатить");
         assert_eq!(placeholder_title(CaptureKind::Audio, None), "");
     }
 

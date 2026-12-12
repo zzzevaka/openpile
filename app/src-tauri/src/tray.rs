@@ -1,11 +1,14 @@
 //! Menu-bar icon: menu, queue counter, recording timer.
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::state::{AppState, TrayItems};
 use crate::{capture, i18n, windows};
+
+/// Menu id of a profile item: this prefix + profile id.
+const PROFILE_PREFIX: &str = "profile:";
 
 /// After any item change: tell the UI and refresh the tray.
 pub fn notify_changed(app: &AppHandle, id: Option<&str>) {
@@ -47,6 +50,36 @@ pub fn refresh_tray(app: &AppHandle) {
     let _ = app.emit("status-changed", ());
 }
 
+/// Rebuilds the profile submenu. Only on profile or language changes, so an
+/// open menu is not disturbed by the recording timer. Same locking rule as above.
+pub fn refresh_profiles(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let (Ok(profiles), Ok(active)) = (state.storage.list_profiles(), state.storage.active_profile()) else { return };
+    let Some(menu) = state.tray.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|t| t.profiles.clone()) else {
+        return;
+    };
+    let name = profiles.iter().find(|p| p.id == active).map(|p| p.name.clone()).unwrap_or_default();
+    let title = i18n::tray_text(state.lang()).profile.replace("{name}", &name);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = menu.set_text(title);
+        while let Ok(Some(_)) = menu.remove_at(0) {}
+        for p in profiles {
+            let id = format!("{PROFILE_PREFIX}{}", p.id);
+            if let Ok(item) = CheckMenuItem::with_id(&handle, id, &p.name, true, p.id == active, None::<&str>) {
+                let _ = menu.append(&item);
+            }
+        }
+    });
+}
+
+/// After any profile change: menu, every window, and the items they show.
+pub fn profiles_changed(app: &AppHandle) {
+    refresh_profiles(app);
+    let _ = app.emit("profiles-changed", ());
+    refresh_tray(app);
+}
+
 pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
     let text = i18n::tray_text(app.state::<AppState>().lang());
     let show = MenuItem::with_id(app, "stack", text.show, true, Some("Ctrl+Alt+Space"))?;
@@ -56,6 +89,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
     let queue = MenuItem::with_id(app, "queue", text.queue.replace("{n}", "0"), false, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", text.settings, true, Some("Cmd+,"))?;
     let quit = MenuItem::with_id(app, "quit", text.quit, true, Some("Cmd+Q"))?;
+    let profiles = Submenu::with_id(app, "profiles", "", true)?;
     let menu = Menu::with_items(
         app,
         &[
@@ -64,6 +98,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
             &shot,
             &record,
             &PredefinedMenuItem::separator(app)?,
+            &profiles,
             &queue,
             &PredefinedMenuItem::separator(app)?,
             &settings,
@@ -81,8 +116,16 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayItems> {
             "record" => capture::toggle_recording(app),
             "settings" => windows::show_settings(app),
             "quit" => app.exit(0),
-            _ => {}
+            id => {
+                if let Some(profile) = id.strip_prefix(PROFILE_PREFIX) {
+                    if let Err(e) = app.state::<AppState>().storage.select_profile(profile) {
+                        tracing::warn!("select profile: {e}");
+                    }
+                    // Also after an error or a click on the checked one: macOS has toggled the check mark.
+                    profiles_changed(app);
+                }
+            }
         })
         .build(app)?;
-    Ok(TrayItems { show, add, shot, record, queue, settings, quit })
+    Ok(TrayItems { show, profiles, add, shot, record, queue, settings, quit })
 }

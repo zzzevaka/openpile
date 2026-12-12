@@ -74,4 +74,10 @@ describe("Comment", () => {
     fireEvent.click(screen.getByLabelText("Надиктовать"));
     await screen.findByText(/Не найден микрофон/);
   });
+
+  it("has no dictation when speech recognition is off", async () => {
+    handlers.status = () => ({ process_audio: false });
+    await open();
+    await waitFor(() => expect(screen.queryByLabelText("Надиктовать")).toBeNull());
+  });
 });

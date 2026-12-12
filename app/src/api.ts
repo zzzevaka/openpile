@@ -53,6 +53,20 @@ export interface Status {
   recording_secs: number | null;
   screen_permission: boolean;
   data_dir: string;
+  process_screenshots: boolean;
+  process_audio: boolean;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  /** Items in its stack. */
+  count: number;
+}
+
+export interface Profiles {
+  active: string;
+  profiles: Profile[];
 }
 
 /** Screenshot waiting for its optional comment. */
@@ -105,7 +119,13 @@ export const api = {
   quickAdd: (text: string) => invoke<string>("quick_add", { text }),
   setField: (id: string, field: "title" | "description", value: string | null) =>
     invoke<void>("set_field", { id, field, value }),
-  clearStack: () => invoke<number>("clear_stack"),
+  listProfiles: () => invoke<Profiles>("list_profiles"),
+  selectProfile: (id: string) => invoke<void>("select_profile", { id }),
+  createProfile: (name: string) => invoke<void>("create_profile", { name }),
+  renameProfile: (id: string, name: string) => invoke<void>("rename_profile", { id, name }),
+  deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
+  setProcessing: (kind: "screenshot" | "audio", on: boolean) => invoke<void>("set_processing", { kind, on }),
+  clearStack: (profile: string) => invoke<number>("clear_stack", { profile }),
   commentTarget: () => invoke<CommentTarget | null>("comment_target"),
   saveComment: (text: string | null) => invoke<void>("save_comment", { text }),
   startDictation: () => invoke<void>("start_dictation"),

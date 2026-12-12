@@ -14,9 +14,9 @@ use crate::tray::{notify_changed, refresh_tray};
 use crate::windows::{hide_comment, hide_recorder, show_comment, show_recorder, show_stack};
 
 /// Common tail of every file capture: store, wake the worker, tell the UI.
-fn finish(app: &AppHandle, kind: CaptureKind, staged: &Path, name: &str) -> Option<Id> {
+fn finish(app: &AppHandle, profile: &str, kind: CaptureKind, staged: &Path, name: &str) -> Option<Id> {
     let state = app.state::<AppState>();
-    match pipeline::store_attachment(&state.storage, &state.data_dir, kind, staged, name) {
+    match pipeline::store_attachment(&state.storage, &state.data_dir, profile, kind, staged, name) {
         Ok(id) => {
             state.jobs.notify_one();
             notify_changed(app, Some(&id));
@@ -40,6 +40,7 @@ pub fn start_screenshot(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
+        let profile = state.storage.active_profile().unwrap_or_default();
         let name = format!("{}.png", uuid::Uuid::now_v7());
         let result = pipeline::staging_path(&state.data_dir, &name)
             .map_err(MacError::Io)
@@ -47,7 +48,7 @@ pub fn start_screenshot(app: &AppHandle) {
         state.capturing.store(false, Ordering::SeqCst);
         match result {
             Ok((true, tmp)) => {
-                if let Some(id) = finish(&app, CaptureKind::Screenshot, &tmp, &name) {
+                if let Some(id) = finish(&app, &profile, CaptureKind::Screenshot, &tmp, &name) {
                     ask_comment(&app, id);
                 }
             }
@@ -89,6 +90,9 @@ pub fn finish_comment(app: &AppHandle, comment: Option<&str>) {
 
 pub fn start_dictation(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
+    if !pipeline::processing_enabled(&state.storage, CaptureKind::Audio) {
+        return Err("audio_off".into());
+    }
     if state.recorder.is_recording() {
         return Err("recorder_busy".into());
     }
@@ -205,7 +209,8 @@ fn stop_recording(app: &AppHandle) {
         .file_name()
         .map(|n| n.to_string_lossy().trim_end_matches(".part").to_string())
         .unwrap_or_else(|| format!("{}.wav", uuid::Uuid::now_v7()));
-    finish(app, CaptureKind::Audio, &rec.path, &name);
+    let profile = state.recording_profile.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    finish(app, &profile, CaptureKind::Audio, &rec.path, &name);
 }
 
 fn start_recording(app: &AppHandle) {
@@ -228,6 +233,8 @@ fn start_recording(app: &AppHandle) {
         }
         return;
     }
+    *state.recording_profile.lock().unwrap_or_else(|e| e.into_inner()) =
+        state.storage.active_profile().unwrap_or_default();
     show_recorder(app);
     watch_recording(app);
 }

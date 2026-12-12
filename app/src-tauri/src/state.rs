@@ -9,7 +9,7 @@ use putonstack_core::Id;
 use putonstack_macos::Recorder;
 use putonstack_storage::Storage;
 use serde::Serialize;
-use tauri::menu::MenuItem;
+use tauri::menu::{MenuItem, Submenu};
 use tauri::Wry;
 use tokio::sync::Notify;
 
@@ -25,6 +25,7 @@ pub struct CommentTarget {
 #[derive(Clone)]
 pub struct TrayItems {
     pub show: MenuItem<Wry>,
+    pub profiles: Submenu<Wry>,
     pub add: MenuItem<Wry>,
     pub shot: MenuItem<Wry>,
     pub record: MenuItem<Wry>,
@@ -46,6 +47,8 @@ pub struct AppState {
     pub commenting: std::sync::Mutex<Option<CommentTarget>>,
     /// The running recording is dictation for that comment, not a voice note.
     pub dictating: AtomicBool,
+    /// Profile of the running voice note: the one it was started in.
+    pub recording_profile: std::sync::Mutex<Id>,
     /// Bumped on each recording start; a timer loop stops when it is stale.
     pub recording_gen: AtomicU64,
     /// Resolved UI language (`Lang::to_u8`), for the tray and the model prompt.
@@ -73,6 +76,7 @@ impl AppState {
             capturing: AtomicBool::new(false),
             commenting: Default::default(),
             dictating: AtomicBool::new(false),
+            recording_profile: Default::default(),
             recording_gen: AtomicU64::new(0),
             lang: AtomicU8::new(lang.to_u8()),
         }

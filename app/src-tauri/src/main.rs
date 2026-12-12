@@ -68,7 +68,9 @@ fn main() {
             }
             let ai = Ai::new(&data_dir);
             tauri::async_runtime::spawn(ai.idle_reaper());
-            app.manage(AppState::new(storage, ai, data_dir));
+            let state = AppState::new(storage, ai, data_dir);
+            state.storage.name_first_profile(i18n::first_profile_name(state.lang()))?;
+            app.manage(state);
             let items = tray::build_tray(app.handle())?;
             *app.state::<AppState>().tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(items);
 
@@ -79,6 +81,7 @@ fn main() {
             }
             worker::spawn_worker(app.handle().clone());
             tray::refresh_tray(app.handle());
+            tray::refresh_profiles(app.handle());
             windows::show_stack(app.handle());
             Ok(())
         })
@@ -114,6 +117,7 @@ fn main() {
             commands::cancel_recording,
             commands::recording_state,
             commands::status,
+            commands::set_processing,
             commands::stop_runtimes,
             commands::list_models,
             commands::select_model,
@@ -125,6 +129,11 @@ fn main() {
             commands::open_permission_settings,
             commands::reveal_data_dir,
             commands::show_quick_add,
+            commands::list_profiles,
+            commands::select_profile,
+            commands::create_profile,
+            commands::rename_profile,
+            commands::delete_profile,
             commands::get_language,
             commands::set_language,
             commands::hide_quick_add,

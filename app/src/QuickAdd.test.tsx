@@ -51,5 +51,10 @@ describe("QuickAdd", () => {
     await flush();
     expect(calls.filter((c) => c.cmd === "quick_add")).toHaveLength(1);
   });
-});
 
+  it("names the profile the note goes to", async () => {
+    handlers.list_profiles = () => ({ active: "p2", profiles: [{ id: "p1", name: "Личный", count: 0 }, { id: "p2", name: "Рабочий", count: 0 }] });
+    render(<QuickAdd />);
+    expect(await screen.findByText("Рабочий")).toBeTruthy();
+  });
+});

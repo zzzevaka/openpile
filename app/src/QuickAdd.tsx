@@ -8,19 +8,28 @@ export function QuickAdd() {
   const t = useT();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   // Enter held or pressed twice must not create the note twice.
   const saving = useRef(false);
 
   useEffect(() => {
-    const un = listen("quickadd-shown", () => {
-      setError(null);
-      ref.current?.focus();
-    });
-    ref.current?.focus();
-    return () => {
-      un.then((f) => f());
+    // Where the note goes; with a single profile there is nothing to tell.
+    const loadProfile = async () => {
+      const data = await api.listProfiles();
+      const many = data && data.profiles.length > 1;
+      setProfile(many ? (data.profiles.find((p) => p.id === data.active)?.name ?? null) : null);
     };
+    const subs = [
+      listen("quickadd-shown", () => {
+        setError(null);
+        ref.current?.focus();
+      }),
+      listen("profiles-changed", loadProfile),
+    ];
+    loadProfile();
+    ref.current?.focus();
+    return () => subs.forEach((p) => p.then((f) => f()));
   }, []);
 
   const save = async () => {
@@ -57,6 +66,8 @@ export function QuickAdd() {
       />
       <div className="qa-bottom">
         {error ? <span className="qa-err">{error}</span> : <span className="qa-hint">{t("qaHint")}</span>}
+        <span className="grow" />
+        {profile && <span className="chip">{profile}</span>}
       </div>
     </div>
   );

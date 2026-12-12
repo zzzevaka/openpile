@@ -164,3 +164,8 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 .settings-row select { width: auto; max-width: 100%; }
 .settings-row .hf-file { flex: 1; min-width: 0; }
 .settings-row progress { width: 160px; }
+
+.profile-switch { height: 28px; max-width: 180px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; color: var(--ink-2); padding: 0 4px; }
+.profile-switch:hover { border-color: var(--line-2); }
+.text-input { width: 220px; height: 28px; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 8px; }
+.profile-row { min-height: 34px; }

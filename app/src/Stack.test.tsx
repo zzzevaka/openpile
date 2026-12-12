@@ -2,7 +2,7 @@
 import "./tauriMock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { Item, Status } from "./api";
+import type { Item, Profiles, Status } from "./api";
 import { calls, emit, handlers, resetMock } from "./tauriMock";
 import { setLang } from "./i18n";
 import { Stack } from "./Stack";
@@ -16,6 +16,8 @@ const status: Status = {
   recording_secs: null,
   screen_permission: true,
   data_dir: "/data",
+  process_screenshots: true,
+  process_audio: true,
 };
 
 const mk = (id: string, over: Partial<Item> = {}): Item => ({
@@ -40,6 +42,7 @@ const mk = (id: string, over: Partial<Item> = {}): Item => ({
 });
 
 let items: Item[];
+let profiles: Profiles;
 
 beforeEach(() => {
   resetMock();
@@ -47,6 +50,8 @@ beforeEach(() => {
   handlers.list_items = () => items;
   handlers.list_tags = () => [{ id: "t1", name: "работа", count: 2 }];
   handlers.status = () => status;
+  profiles = { active: "p1", profiles: [{ id: "p1", name: "Личный", count: 3 }, { id: "p2", name: "Рабочий", count: 0 }] };
+  handlers.list_profiles = () => profiles;
 });
 afterEach(cleanup);
 
@@ -122,7 +127,42 @@ describe("Stack", () => {
     expect([...cmds("clear_stack"), ...cmds("delete_item")]).toEqual([]);
     fireEvent.click(screen.getByLabelText("Очистить Stack"));
     fireEvent.click(screen.getByText("Удалить все"));
-    await waitFor(() => expect(cmds("clear_stack")).toHaveLength(1));
+    await waitFor(() => expect(cmds("clear_stack")).toEqual([{ profile: "p1" }]));
+  });
+
+  it("switches the profile and shows its own stack", async () => {
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.click(screen.getByLabelText("Очистить Stack"));
+    const select = screen.getByLabelText("Профиль") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "p2" } });
+    expect(cmds("select_profile")).toEqual([{ id: "p2" }]);
+    profiles = { ...profiles, active: "p2" };
+    items = [mk("w")];
+    await act(async () => emit("profiles-changed"));
+    await screen.findAllByText("Заметка w");
+    expect(screen.queryByText("Заметка a")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(select.value).toBe("p2");
+  });
+
+  it("creates, renames and deletes profiles in Settings", async () => {
+    handlers.create_profile = () => Promise.reject("profile_exists");
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.change(screen.getByLabelText("Профиль"), { target: { value: "manage" } });
+    fireEvent.change(await screen.findByLabelText("Новый профиль"), { target: { value: "Личный" } });
+    fireEvent.click(screen.getByText("Создать"));
+    await screen.findByText("Профиль с таким названием уже есть");
+    const name = screen.getByLabelText("Название профиля: Рабочий");
+    fireEvent.change(name, { target: { value: "Работа" } });
+    fireEvent.blur(name);
+    expect(cmds("rename_profile")).toEqual([{ id: "p2", name: "Работа" }]);
+    fireEvent.click(screen.getByLabelText("Удалить профиль: Рабочий"));
+    expect(cmds("delete_profile")).toEqual([]);
+    fireEvent.click(screen.getByText("Удалить со всеми записями (0)"));
+    expect(cmds("delete_profile")).toEqual([{ id: "p2" }]);
+    expect(cmds("select_profile")).toEqual([]);
   });
 
   it("shows the comment of a screenshot", async () => {

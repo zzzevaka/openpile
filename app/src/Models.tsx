@@ -16,7 +16,8 @@ const REPOS: Record<ModelKind, string[]> = {
   whisper: ["ggerganov/whisper.cpp"],
 };
 
-export function Models() {
+/** `screenshots`, `audio`: whether captures of that kind go through AI. */
+export function Models({ screenshots, audio }: { screenshots: boolean; audio: boolean }) {
   const t = useT();
   const [download, setDownload] = useState<DownloadState | null>(null);
 
@@ -33,8 +34,10 @@ export function Models() {
 
   return (
     <>
-      <ModelPicker kind="llama" title={t("modelCards")} busy={active} onDownload={refresh} />
-      <ModelPicker kind="whisper" title={t("modelSpeech")} busy={active} onDownload={refresh} />
+      <ProcessingSwitch kind="screenshot" on={screenshots} label={t("processScreenshots")} />
+      <ProcessingSwitch kind="audio" on={audio} label={t("processAudio")} />
+      <ModelPicker kind="llama" title={screenshots ? t("modelCards") : t("modelCardsText")} busy={active} onDownload={refresh} />
+      {audio && <ModelPicker kind="whisper" title={t("modelSpeech")} busy={active} onDownload={refresh} />}
       {download && (
         <div className="settings-row" role="status">
           <span className={download.phase === "failed" ? "err" : undefined}>
@@ -52,6 +55,16 @@ export function Models() {
         </div>
       )}
     </>
+  );
+}
+
+function ProcessingSwitch({ kind, on, label }: { kind: "screenshot" | "audio"; on: boolean; label: string }) {
+  return (
+    <div className="settings-row">
+      <label>
+        <input type="checkbox" checked={on} onChange={(e) => api.setProcessing(kind, e.target.checked)} /> {label}
+      </label>
+    </div>
   );
 }
 

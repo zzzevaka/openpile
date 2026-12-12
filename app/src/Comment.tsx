@@ -17,6 +17,8 @@ export function Comment() {
   const [text, setText] = useState("");
   const [voice, setVoiceState] = useState<Voice>("off");
   const [secs, setSecs] = useState(0);
+  // Speech recognition can be turned off in Settings.
+  const [canDictate, setCanDictate] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // Async answers must see the current values, not those of the render that asked.
@@ -88,6 +90,7 @@ export function Comment() {
         edit("");
         setVoice("off");
         setError(null);
+        api.status().then((s) => s && setCanDictate(s.process_audio));
       }
       input.current?.focus();
     };
@@ -129,15 +132,17 @@ export function Comment() {
         />
       </div>
       <div className="qa-bottom">
-        <button
-          className={"icon-btn" + (voice === "recording" ? " rec" : "")}
-          onClick={dictate}
-          disabled={voice === "transcribing"}
-          title={voice === "recording" ? t("stopDictation") : t("dictate")}
-          aria-label={voice === "recording" ? t("stopDictation") : t("dictate")}
-        >
-          <MicIcon />
-        </button>
+        {canDictate && (
+          <button
+            className={"icon-btn" + (voice === "recording" ? " rec" : "")}
+            onClick={dictate}
+            disabled={voice === "transcribing"}
+            title={voice === "recording" ? t("stopDictation") : t("dictate")}
+            aria-label={voice === "recording" ? t("stopDictation") : t("dictate")}
+          >
+            <MicIcon />
+          </button>
+        )}
         {error ? (
           <span className="qa-err">{error}</span>
         ) : (

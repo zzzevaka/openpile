@@ -25,6 +25,11 @@ open "../target/debug/bundle/macos/Put On Stack.app"
 ```
 Signed with the Apple Development identity in `tauri.conf.json`, so permissions survive rebuilds.
 
+## Profiles
+Each profile has its own items, tags and files (`profiles/<id>/attachments`); models and app settings
+are shared. All profiles live in one database: rows carry `profile_id`, UUIDs, `updated_at`, `revision`
+and `deleted_at`, ready for a later sync. The active profile is a setting of this Mac.
+
 ## Tests
 ```bash
 cargo test --workspace        # core, storage, ai (fake model server), macos, app pipeline

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, fileUrl, Item, Language, Status, TagStat, thumbUrl } from "./api";
+import { api, fileUrl, Item, Language, Profiles, Status, TagStat, thumbUrl } from "./api";
 import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
 import { CameraIcon, CheckIcon, CopyIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
 import { Models } from "./Models";
+import { ProfileSettings, ProfileSwitch } from "./Profiles";
 import { errorText, LANG_NAMES, LANGS, t, useT } from "./i18n";
 
 /** One stack of captures, newest first: list on the left, card on the right. */
@@ -13,6 +14,7 @@ export function Stack() {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [tags, setTags] = useState<TagStat[]>([]);
+  const [profiles, setProfiles] = useState<Profiles | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [permission, setPermission] = useState<string | null>(null);
@@ -26,13 +28,15 @@ export function Stack() {
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     try {
-      const [list, tagList] = await Promise.all([
+      const [list, tagList, profileList] = await Promise.all([
         api.listItems({ query: query || undefined }),
         api.listTags(),
+        api.listProfiles(),
       ]);
       if (seq !== loadSeq.current) return;
       setItems(list);
       setTags(tagList);
+      setProfiles(profileList ?? null);
     } catch (e) {
       console.error("load failed", e);
     }
@@ -48,6 +52,7 @@ export function Stack() {
     loadStatus();
     const subs = [
       listen("items-changed", () => load()),
+      listen("profiles-changed", () => load()),
       listen("status-changed", () => loadStatus()),
       listen<string>("permission-needed", (e) => setPermission(e.payload)),
       listen("open-settings", () => setShowSettings(true)),
@@ -58,6 +63,14 @@ export function Stack() {
       subs.forEach((p) => p.then((f) => f()));
     };
   }, [load, loadStatus, showSettings]);
+
+  // Another profile: nothing of the previous view carries over.
+  const activeProfile = profiles?.active;
+  useEffect(() => {
+    setSelectedId(null);
+    setQuery("");
+    setConfirmClear(false);
+  }, [activeProfile]);
 
   const visible = items;
 
@@ -89,7 +102,7 @@ export function Stack() {
   const clearStack = async () => {
     setConfirmClear(false);
     setSelectedId(null);
-    await api.clearStack();
+    if (activeProfile) await api.clearStack(activeProfile);
   };
 
   const copyMd = async () => {
@@ -105,7 +118,7 @@ export function Stack() {
         return;
       }
       const target = e.target as HTMLElement;
-      const typing = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
+      const typing = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA";
       // e.code, not e.key: shortcuts must work with the Russian layout too.
       if (e.metaKey && e.code === "Comma") {
         e.preventDefault();
@@ -150,6 +163,7 @@ export function Stack() {
     <div className="app">
       <header className="top">
         <h1>Stack</h1>
+        {profiles && <ProfileSwitch data={profiles} onManage={() => setShowSettings(true)} />}
         <div className="capture">
           <button className="icon-btn" onClick={() => api.showQuickAdd()} title={t("textHint")} aria-label={t("text")}>
             <TextIcon />
@@ -232,7 +246,7 @@ export function Stack() {
 
         <section className="detail" aria-label={t("card")}>
           {showSettings && status ? (
-            <SettingsPanel status={status} onClose={() => setShowSettings(false)} />
+            <SettingsPanel status={status} profiles={profiles} onClose={() => setShowSettings(false)} />
           ) : selected ? (
             <Detail
               key={selected.id}
@@ -252,7 +266,7 @@ export function Stack() {
         <div className="overlay" onClick={() => setConfirmClear(false)}>
           <div className="dialog" role="alertdialog" aria-labelledby="clear-title" onClick={(e) => e.stopPropagation()}>
             <h2 className="h2" id="clear-title">{t("clearTitle")}</h2>
-            <p>{t("clearText")}</p>
+            <p>{t("clearText", { name: profiles?.profiles.find((p) => p.id === activeProfile)?.name ?? "" })}</p>
             <div className="dialog-actions">
               <button autoFocus onClick={() => setConfirmClear(false)}>{t("cancel")}</button>
               <button className="danger" onClick={clearStack}>{t("clearConfirm")}</button>
@@ -551,7 +565,7 @@ function Original({ item }: { item: Item }) {
   return null;
 }
 
-function SettingsPanel({ status, onClose }: { status: Status; onClose: () => void }) {
+function SettingsPanel({ status, profiles, onClose }: { status: Status; profiles: Profiles | null; onClose: () => void }) {
   return (
     <div className="detail-inner">
       <div className="d-actions">
@@ -560,8 +574,14 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
         <button onClick={onClose}>{t("close")}</button>
       </div>
       <LanguagePicker />
+      {profiles && (
+        <>
+          <h3 className="h3">{t("profiles")}</h3>
+          <ProfileSettings data={profiles} />
+        </>
+      )}
       <h3 className="h3">{t("models")}</h3>
-      <Models />
+      <Models screenshots={status.process_screenshots} audio={status.process_audio} />
       <table className="models">
         <thead>
           <tr>
@@ -572,7 +592,7 @@ function SettingsPanel({ status, onClose }: { status: Status; onClose: () => voi
           </tr>
         </thead>
         <tbody>
-          {status.runtimes.map((r) => (
+          {status.runtimes.filter((r) => status.process_audio || r.name !== "whisper-server").map((r) => (
             <tr key={r.name}>
               <td>
                 <code>{r.name}</code>
