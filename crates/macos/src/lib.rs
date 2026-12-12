@@ -1,5 +1,6 @@
 //! macOS integration: screen capture permission + area screenshot, microphone recording.
 
+mod input;
 pub mod notifications;
 
 use std::path::{Path, PathBuf};
@@ -135,13 +136,13 @@ where
     )
 }
 
-/// Opens the default input and runs until `stop_rx` fires; returns mono samples.
+/// Opens the microphone (`input::device`) and runs until `stop_rx` fires; returns mono samples.
 fn record_thread(
     stop_rx: std::sync::mpsc::Receiver<()>,
     ready_tx: std::sync::mpsc::Sender<Result<u32>>,
     level: std::sync::Arc<std::sync::atomic::AtomicU32>,
 ) -> Vec<f32> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::traits::{DeviceTrait, StreamTrait};
     let fail = |e: MacError| {
         let _ = ready_tx.send(Err(e));
         Vec::new()
@@ -150,7 +151,7 @@ fn record_thread(
         cpal::ErrorKind::PermissionDenied => MacError::NoMicrophonePermission,
         _ => MacError::Audio(e.to_string()),
     };
-    let Some(device) = cpal::default_host().default_input_device() else {
+    let Some(device) = input::device() else {
         return fail(MacError::NoMicrophone);
     };
     let supported = match device.default_input_config() {
