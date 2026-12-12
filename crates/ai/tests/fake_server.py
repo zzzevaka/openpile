@@ -6,6 +6,7 @@ Speaks just enough of both APIs: GET /health, POST /v1/chat/completions
 Behaviour is steered by the request content:
   BADJSON in the prompt -> content that is not JSON
   CRASH in the prompt   -> process exits without answering
+  REMIND in the audio   -> the transcript asks for a reminder in 30 minutes
 A model file with the content "slow" never finishes loading.
 """
 import json
@@ -44,6 +45,8 @@ class H(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if self.path == "/inference":
             text = "" if b"SILENCE" in raw else " Купить молоко по дороге домой. "
+            if b"REMIND" in raw:
+                text = "Напомни через полчаса купить молоко."
             self.send(200, {"text": text})
             return
         if self.path != "/v1/chat/completions":
@@ -56,6 +59,10 @@ class H(BaseHTTPRequestHandler):
         prompt = json.dumps(req["messages"], ensure_ascii=False)
         if "CRASH" in prompt:
             os._exit(1)
+        if req["response_format"]["json_schema"]["name"] == "reminder":
+            spoken = {"1_time_words": "через полчаса", "3_when": "delay", "4_amount": 30, "5_unit": "minute"}
+            self.send(200, {"choices": [{"message": {"content": json.dumps(spoken)}}]})
+            return
         schema = req["response_format"]["json_schema"]["schema"]
         is_image = "image_url" in prompt
         card = {

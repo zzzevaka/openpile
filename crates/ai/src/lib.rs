@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
+use putonstack_core::reminder::{calendar, Spoken};
 use putonstack_core::{AiOutput, CaptureKind, Job, MAX_SUGGESTED_TAGS};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -19,6 +20,7 @@ use models::{Downloader, InstalledModel};
 
 pub const PROMPT_VERSION: &str = "card.v1";
 const PROMPT: &str = include_str!("../prompts/card.v1.md");
+const REMINDER_PROMPT: &str = include_str!("../prompts/reminder.v1.md");
 /// One HTTP request to a model.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cold start of a model process, until /health is ok.
@@ -555,7 +557,22 @@ impl Ai {
             {"role": "system", "content": system_prompt(known_tags, false, fallback_lang)},
             {"role": "user", "content": format!("Here is {what}:\n\n{text}")}
         ]);
-        self.chat(messages, false).await
+        self.card(messages, false).await
+    }
+
+    /// The reminder a voice note asks for, if it does. `recorded_at`: UTC ms.
+    pub async fn spoken_reminder(&self, transcript: &str, recorded_at: i64) -> Result<Option<Spoken>> {
+        if !mentions_reminder(transcript) {
+            return Ok(None);
+        }
+        let (now, days) = calendar(recorded_at);
+        let text: String = transcript.chars().take(MAX_INPUT_CHARS).collect();
+        let messages = json!([
+            {"role": "system", "content": REMINDER_PROMPT.replace("{{NOW}}", &now).replace("{{DAYS}}", &days)},
+            {"role": "user", "content": text}
+        ]);
+        let spoken: Spoken = self.chat(&chat_body(messages, "reminder", reminder_schema())).await?;
+        Ok(Some(spoken))
     }
 
     /// `comment`: what the user wrote or said about the screenshot.
@@ -575,7 +592,7 @@ impl Ai {
                 {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}}
             ]}
         ]);
-        self.chat(messages, true).await
+        self.card(messages, true).await
     }
 
     /// PNG bytes with VLM_IMAGE_PX on the long side. Smaller images are enlarged
@@ -602,13 +619,18 @@ impl Ai {
         }
     }
 
-    async fn chat(&self, messages: Value, image: bool) -> Result<AiOutput> {
+    async fn card(&self, messages: Value, image: bool) -> Result<AiOutput> {
+        let out: AiOutput = self.chat(&chat_body(messages, "card", card_schema(image))).await?;
+        Ok(out.normalized())
+    }
+
+    async fn chat<T: serde::de::DeserializeOwned>(&self, body: &Value) -> Result<T> {
         let (port, key, _busy) = self.llama.acquire().await?;
         let resp = self
             .http
             .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
             .bearer_auth(key)
-            .json(&chat_body(messages, image))
+            .json(body)
             .send()
             .await
             .map_err(|e| AiError::Runtime(e.to_string()))?;
@@ -683,8 +705,36 @@ fn card_schema(image: bool) -> Value {
     json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
 }
 
+/// Cheap check before asking the model: stems of "remind", "напомни", "напоминание", "recuérdame", "recordatorio".
+fn mentions_reminder(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["remind", "напомн", "напомин", "recuerd", "recuérd", "recordar", "recordator"].iter().any(|s| text.contains(s))
+}
+
+/// The model fills the fields in alphabetical order. The numbers make it quote the
+/// words first; without that it invents repeats.
+fn reminder_schema() -> Value {
+    let units = json!(["minute", "hour", "day", "week", "month"]);
+    json!({
+        "type": "object",
+        "properties": {
+            "1_time_words": {"type": "string"},
+            "2_repeat_words": {"type": "string"},
+            "3_when": {"type": "string", "enum": ["none", "delay", "clock", "before"]},
+            "4_amount": {"type": "integer"},
+            "5_unit": {"type": "string", "enum": units},
+            "6_date": {"type": "string"},
+            "7_time": {"type": "string"},
+            "8_every": {"type": "integer"},
+            "9_repeat": {"type": "string", "enum": ["none", "hour", "day", "week", "month"]}
+        },
+        "required": ["1_time_words", "2_repeat_words", "3_when", "4_amount", "5_unit", "6_date", "7_time", "8_every", "9_repeat"],
+        "additionalProperties": false
+    })
+}
+
 /// OpenAI-compatible request; llama-server turns the schema into a grammar.
-fn chat_body(messages: Value, image: bool) -> Value {
+fn chat_body(messages: Value, name: &str, schema: Value) -> Value {
     json!({
         "messages": messages,
         "temperature": 0.2,
@@ -693,18 +743,16 @@ fn chat_body(messages: Value, image: bool) -> Value {
         "max_tokens": 2048,
         "response_format": {
             "type": "json_schema",
-            "json_schema": {"name": "card", "schema": card_schema(image)}
+            "json_schema": {"name": name, "schema": schema}
         }
     })
 }
 
-fn parse_chat_response(v: &Value) -> Result<AiOutput> {
+fn parse_chat_response<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T> {
     let content = v["choices"][0]["message"]["content"]
         .as_str()
         .ok_or_else(|| AiError::BadOutput(v.to_string()))?;
-    let out: AiOutput =
-        serde_json::from_str(content).map_err(|e| AiError::BadOutput(format!("{e}: {content}")))?;
-    Ok(out.normalized())
+    serde_json::from_str(content).map_err(|e| AiError::BadOutput(format!("{e}: {content}")))
 }
 
 #[cfg(test)]
@@ -741,7 +789,7 @@ mod tests {
         assert_eq!(s["properties"]["tags"]["maxItems"], MAX_SUGGESTED_TAGS);
         let s = card_schema(false);
         assert!(s["properties"].get("image_text").is_none());
-        let b = chat_body(json!([]), false);
+        let b = chat_body(json!([]), "card", card_schema(false));
         assert_eq!(b["response_format"]["type"], "json_schema");
     }
 
@@ -749,14 +797,14 @@ mod tests {
     fn parses_and_normalizes_model_output() {
         let v = json!({"choices": [{"message": {"content":
             "{\"title\":\"  Звонок \",\"description\":\"d\",\"tags\":[\"Bank\",\"bank\"]}"}}]});
-        let out = parse_chat_response(&v).unwrap();
+        let out = parse_chat_response::<AiOutput>(&v).unwrap().normalized();
         assert_eq!(out.title, "Звонок");
         assert_eq!(out.tags, vec!["Bank".to_string()]);
         assert!(matches!(
-            parse_chat_response(&json!({"choices": [{"message": {"content": "not json"}}]})),
+            parse_chat_response::<AiOutput>(&json!({"choices": [{"message": {"content": "not json"}}]})),
             Err(AiError::BadOutput(_))
         ));
-        assert!(matches!(parse_chat_response(&json!({})), Err(AiError::BadOutput(_))));
+        assert!(matches!(parse_chat_response::<AiOutput>(&json!({})), Err(AiError::BadOutput(_))));
     }
 
     #[test]

@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use putonstack_ai::Ai;
-use putonstack_core::{CaptureKind, Id, Job};
-use putonstack_storage::Storage;
+use putonstack_core::reminder::{Spoken, SpokenWhen};
+use putonstack_core::{now_ms, CaptureKind, Id, Job};
+use putonstack_storage::{Storage, StorageError};
 
 /// Runs of one job, the first included, for runtime crashes / timeouts.
 const MAX_ATTEMPTS: i64 = 3;
@@ -110,8 +111,13 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
                 &ai.llama.model().label,
                 putonstack_ai::PROMPT_VERSION,
             ) {
-                Ok(()) => JobOutcome::Completed,
-                Err(putonstack_storage::StorageError::NotFound) => {
+                Ok(()) => {
+                    if let Some(text) = transcript.as_deref() {
+                        set_spoken_reminder(storage, ai, &job.item_id, text).await;
+                    }
+                    JobOutcome::Completed
+                }
+                Err(StorageError::NotFound) => {
                     // Item deleted (job cancelled) while the model was busy.
                     tracing::info!("job {} was cancelled, result dropped", job.id);
                     JobOutcome::Failed
@@ -134,6 +140,33 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str)
             let msg = format!("timeout:{}", putonstack_ai::JOB_TIMEOUT.as_secs());
             fail(storage, job, &msg, can_retry)
         }
+    }
+}
+
+/// Sets the reminder a voice note asks for. The card is already saved: a failure here only costs the reminder.
+async fn set_spoken_reminder(storage: &Storage, ai: &Ai, item_id: &str, transcript: &str) {
+    let Ok(item) = storage.get_item(item_id) else { return }; // deleted meanwhile
+    let spoken = match ai.spoken_reminder(transcript, item.created_at).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return,
+        Err(e) => return tracing::warn!("reminder of {item_id} not recognized: {e}"),
+    };
+    let Some((start, repeat)) = spoken.resolve(item.created_at) else { return };
+    // Read again: the user may have set one by hand while the model was busy.
+    if !storage.get_item(item_id).is_ok_and(|i| i.reminder.is_none()) {
+        return;
+    }
+    let mut result = storage.set_reminder(item_id, &start, repeat);
+    if spoken.when == SpokenWhen::Delay && matches!(result, Err(StorageError::Code("reminder_past"))) {
+        // "In 5 minutes", but the queue took longer: better late than never.
+        let soon = Spoken { time_words: spoken.time_words, when: SpokenWhen::Delay, amount: 1, unit: "minute".into(), ..Default::default() };
+        if let Some((start, _)) = soon.resolve(now_ms()) {
+            result = storage.set_reminder(item_id, &start, repeat);
+        }
+    }
+    match result {
+        Ok(()) => tracing::info!("reminder of {item_id}: {start}, {repeat:?}"),
+        Err(e) => tracing::warn!("reminder of {item_id} ({start}): {e}"),
     }
 }
 
@@ -208,6 +241,33 @@ mod tests {
         let item = storage.get_item(&id).unwrap();
         assert_eq!(item.transcript.as_deref(), Some("Купить молоко по дороге домой."));
         assert_eq!(storage.list_items(&storage.active_profile().unwrap(), Some("дороге")).unwrap().len(), 1);
+        ai.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn voice_note_sets_the_reminder_it_asks_for() {
+        let d = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&d.path().join("db.sqlite")).unwrap();
+        let ai = fake_ai(d.path(), true);
+        let profile = storage.active_profile().unwrap();
+        let wav = d.path().join("a.wav");
+        std::fs::write(&wav, b"REMIND").unwrap();
+        let run = |by_hand: bool| {
+            let (storage, ai, wav, profile) = (&storage, &ai, &wav, &profile);
+            async move {
+                let id = storage.create_item(profile, CaptureKind::Audio, None, Some(wav.to_str().unwrap())).unwrap();
+                if by_hand {
+                    storage.set_reminder(&id, "2099-01-01T09:00", None).unwrap();
+                }
+                let job = storage.claim_next_job().unwrap().unwrap();
+                assert_eq!(run_job(storage, ai, &job, "English").await, JobOutcome::Completed);
+                storage.get_item(&id).unwrap()
+            }
+        };
+        let item = run(false).await;
+        let minutes = (item.reminder.unwrap().next_at.unwrap() - item.created_at) as f64 / 60_000.0;
+        assert!((29.9..30.1).contains(&minutes), "{minutes}");
+        assert_eq!(run(true).await.reminder.unwrap().start, "2099-01-01T09:00", "one set by hand stays");
         ai.shutdown().await;
     }
 

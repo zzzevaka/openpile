@@ -5,7 +5,8 @@
 //! occurrence is computed from the start, so "monthly on the 31st" goes
 //! 31 Jan, 28 Feb, 31 Mar without drifting.
 
-use jiff::{civil::DateTime, tz::TimeZone, Span, Timestamp};
+use jiff::civil::{Date, DateTime, Time};
+use jiff::{tz::TimeZone, Span, Timestamp};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_EVERY: u32 = 999;
@@ -119,6 +120,142 @@ fn nth(tz: &TimeZone, start: DateTime, first: Timestamp, repeat: Repeat, k: i64)
     Some(at.as_millisecond())
 }
 
+/// A reminder asked for in words, as the model reports it. The model only repeats
+/// what was said; `resolve` does the arithmetic.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Spoken {
+    /// The words that say when; without them there is no request.
+    #[serde(rename = "1_time_words")]
+    pub time_words: String,
+    #[serde(rename = "2_repeat_words")]
+    pub repeat_words: String,
+    #[serde(rename = "3_when")]
+    pub when: SpokenWhen,
+    #[serde(rename = "4_amount")]
+    pub amount: i64,
+    #[serde(rename = "5_unit")]
+    pub unit: String,
+    /// "2026-12-13" or empty.
+    #[serde(rename = "6_date")]
+    pub date: String,
+    /// "09:00" or empty.
+    #[serde(rename = "7_time")]
+    pub time: String,
+    #[serde(rename = "8_every")]
+    pub every: i64,
+    /// A `RepeatUnit` or "none".
+    #[serde(rename = "9_repeat")]
+    pub repeat: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpokenWhen {
+    #[default]
+    None,
+    Delay,
+    Clock,
+    /// `amount` and `unit` before the event at `date` and `time`.
+    Before,
+}
+
+/// Time of day for "tomorrow" and the like.
+const MORNING: Time = Time::constant(9, 0, 0, 0);
+
+impl Spoken {
+    /// Start and repeat for `Reminder::new`, counted from the moment of the recording
+    /// (UTC ms). None if there is no request or it makes no sense.
+    pub fn resolve(&self, recorded_at: i64) -> Option<(String, Option<Repeat>)> {
+        self.resolve_in(&TimeZone::system(), recorded_at)
+    }
+
+    fn resolve_in(&self, tz: &TimeZone, recorded_at: i64) -> Option<(String, Option<Repeat>)> {
+        // "Every two hours" can be quoted as either.
+        if self.time_words.trim().is_empty() && self.repeat_words.trim().is_empty() {
+            return None;
+        }
+        let recorded = Timestamp::from_millisecond(recorded_at).ok()?;
+        let now = tz.to_datetime(recorded);
+        let time = self.time.parse::<Time>().ok();
+        let start = match self.when {
+            SpokenWhen::None => return None,
+            SpokenWhen::Delay => self.after_delay(tz, recorded, time)?,
+            SpokenWhen::Clock => self.clock(now, time)?,
+            SpokenWhen::Before => self.clock(now, time)?.checked_sub(self.span()?).ok()?,
+        };
+        let repeat = RepeatUnit::parse(&self.repeat)
+            .filter(|_| !self.repeat_words.trim().is_empty())
+            .map(|unit| Repeat { every: self.every.clamp(1, i64::from(MAX_EVERY)) as u32, unit });
+        Some((start.strftime("%Y-%m-%dT%H:%M:%S").to_string(), repeat))
+    }
+
+    fn clock(&self, now: DateTime, time: Option<Time>) -> Option<DateTime> {
+        match (self.date.parse::<Date>().ok(), time) {
+            (None, None) => None,
+            (Some(date), time) => Some(date.to_datetime(time.unwrap_or(MORNING))),
+            // Only a time: the next one on the clock.
+            (None, Some(time)) => {
+                let today = now.date().to_datetime(time);
+                if today > now { Some(today) } else { today.checked_add(Span::new().days(1)).ok() }
+            }
+        }
+    }
+
+    fn after_delay(&self, tz: &TimeZone, recorded: Timestamp, time: Option<Time>) -> Option<DateTime> {
+        let span = self.span()?;
+        if matches!(self.unit.as_str(), "minute" | "hour") {
+            return Some(tz.to_datetime(recorded.checked_add(span).ok()?)); // real time, also over a clock change
+        }
+        let day = tz.to_datetime(recorded).checked_add(span).ok()?;
+        Some(time.map_or(day, |t| day.date().to_datetime(t)))
+    }
+
+    fn span(&self) -> Option<Span> {
+        // A longer delay is a misunderstanding, not a plan.
+        let n = Some(self.amount).filter(|n| (1..=1000).contains(n))?;
+        Some(match self.unit.as_str() {
+            "minute" => Span::new().minutes(n),
+            "hour" => Span::new().hours(n),
+            "day" => Span::new().days(n),
+            "week" => Span::new().weeks(n),
+            "month" => Span::new().months(n),
+            _ => return None,
+        })
+    }
+}
+
+/// UTC ms of a local date and time.
+pub fn local_ms(at: &str) -> Option<i64> {
+    Some(TimeZone::system().to_timestamp(at.parse::<DateTime>().ok()?).ok()?.as_millisecond())
+}
+
+const WEEKDAYS: [(&str, &str); 7] = [
+    ("понедельник", "lunes"),
+    ("вторник", "martes"),
+    ("среда", "miércoles"),
+    ("четверг", "jueves"),
+    ("пятница", "viernes"),
+    ("суббота", "sábado"),
+    ("воскресенье", "domingo"),
+];
+
+/// "2026-12-12 21:40, Saturday" and the two weeks after it, for the prompt: the
+/// model reads a weekday's date there instead of working it out.
+pub fn calendar(at: i64) -> (String, String) {
+    let now = TimeZone::system().to_datetime(Timestamp::from_millisecond(at).unwrap_or(Timestamp::UNIX_EPOCH));
+    let days = (0..14)
+        .filter_map(|n| now.date().checked_add(Span::new().days(n)).ok())
+        .map(|d| {
+            // In the languages of the notes: the model mixes up the days otherwise.
+            let (ru, es) = WEEKDAYS[d.weekday().to_monday_zero_offset() as usize];
+            format!("{} {ru}, {es}", d.strftime("%Y-%m-%d %A,"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    (now.strftime("%Y-%m-%d %H:%M, %A").to_string(), days)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +303,70 @@ mod tests {
         assert_eq!(d, ["2027-03-28T09:00", "2027-03-29T09:00"]);
         let h = next("2027-03-28T01:00", Some((1, RepeatUnit::Hour)), "2027-03-28T01:00", 2);
         assert_eq!(h, ["2027-03-28T03:00", "2027-03-28T04:00"]);
+    }
+
+    /// Saturday, 12 December 2026, 21:40.
+    fn spoken(s: Spoken) -> Option<(String, Option<Repeat>)> {
+        s.resolve_in(&madrid(), ms("2026-12-12T21:40"))
+    }
+    fn delay(amount: i64, unit: &str) -> Spoken {
+        Spoken { time_words: "x".into(), when: SpokenWhen::Delay, amount, unit: unit.into(), ..Default::default() }
+    }
+    fn clock(date: &str, time: &str) -> Spoken {
+        Spoken { time_words: "x".into(), when: SpokenWhen::Clock, date: date.into(), time: time.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn spoken_delay_counts_from_the_recording() {
+        let at = |s| spoken(s).map(|(start, _)| start).unwrap_or_default();
+        assert_eq!(at(delay(30, "minute")), "2026-12-12T22:10:00");
+        assert_eq!(at(delay(3, "hour")), "2026-12-13T00:40:00");
+        assert_eq!(at(delay(2, "week")), "2026-12-26T21:40:00");
+        assert_eq!(at(Spoken { time: "10:00".into(), ..delay(2, "day") }), "2026-12-14T10:00:00");
+        let guess = Spoken { time_words: String::new(), ..delay(2, "hour") };
+        for bad in [guess, delay(0, "minute"), delay(5000, "day"), delay(1, "year"), Spoken::default()] {
+            assert_eq!(spoken(bad), None);
+        }
+    }
+
+    #[test]
+    fn spoken_clock_fills_in_what_was_not_said() {
+        let at = |s| spoken(s).map(|(start, _)| start).unwrap_or_default();
+        assert_eq!(at(clock("2026-12-14", "18:30")), "2026-12-14T18:30:00");
+        assert_eq!(at(clock("2026-12-14", "")), "2026-12-14T09:00:00");
+        assert_eq!(at(clock("", "22:00")), "2026-12-12T22:00:00", "still ahead today");
+        assert_eq!(at(clock("", "09:00")), "2026-12-13T09:00:00", "today it has passed");
+        assert_eq!(spoken(clock("", "")), None);
+        assert_eq!(spoken(clock("soon", "x")), None);
+    }
+
+    #[test]
+    fn spoken_lead_time_counts_back_from_the_event() {
+        let before = |amount, unit: &str, event: Spoken| {
+            let s = Spoken { when: SpokenWhen::Before, amount, unit: unit.into(), ..event };
+            spoken(s).map(|(start, _)| start).unwrap_or_default()
+        };
+        assert_eq!(before(1, "hour", clock("2026-12-17", "12:00")), "2026-12-17T11:00:00");
+        assert_eq!(before(1, "day", clock("2026-12-18", "")), "2026-12-17T09:00:00");
+        assert_eq!(before(1, "hour", clock("", "")), "", "before what?");
+    }
+
+    #[test]
+    fn calendar_names_the_days() {
+        let (now, days) = calendar(local_ms("2026-12-12T21:40").unwrap());
+        assert_eq!(now, "2026-12-12 21:40, Saturday");
+        assert_eq!(days.lines().nth(1), Some("2026-12-13 Sunday, воскресенье, domingo"));
+        assert_eq!(days.lines().count(), 14);
+    }
+
+    #[test]
+    fn spoken_repeat() {
+        let s = Spoken { repeat_words: "y".into(), repeat: "week".into(), every: 1, ..clock("2026-12-14", "10:00") };
+        assert_eq!(spoken(s).unwrap().1, Some(Repeat { every: 1, unit: RepeatUnit::Week }));
+        let s = Spoken { repeat_words: "y".into(), repeat: "hour".into(), every: 0, ..delay(2, "hour") };
+        assert_eq!(spoken(s).unwrap().1, Some(Repeat { every: 1, unit: RepeatUnit::Hour }));
+        let s = Spoken { repeat: "hour".into(), ..delay(2, "hour") };
+        assert_eq!(spoken(s).unwrap().1, None);
     }
 
     #[test]
