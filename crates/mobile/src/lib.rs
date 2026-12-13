@@ -191,12 +191,15 @@ impl AppleReminder {
         if self.kind == SpokenWhen::Clock && says_tomorrow(&when) {
             self.day = "tomorrow".into();
         }
-        if !(0..24).contains(&self.hour) && self.kind != SpokenWhen::Delay {
+        // The hour of an event is elsewhere in the note, that of the reminder itself in `when`.
+        let named = said_hour(if self.kind == SpokenWhen::Before { text } else { &when });
+        if let Some(named) = named {
+            (self.hour, self.minute) = named;
+        } else if !(0..24).contains(&self.hour) && self.kind != SpokenWhen::Delay {
             const PARTS: [(&str, i64); 9] = [
                 ("evening", 19), ("tonight", 19), ("noche", 19), ("afternoon", 14), ("tarde", 14), ("noon", 12), ("mediodía", 12), ("morning", 9), ("la mañana", 9),
             ];
-            let part = || PARTS.iter().find(|(w, _)| when.contains(w)).map(|(_, hour)| (*hour, 0));
-            (self.hour, self.minute) = said_hour(text).or_else(part).unwrap_or((-1, 0));
+            (self.hour, self.minute) = (PARTS.iter().find(|(w, _)| when.contains(w)).map_or(-1, |(_, hour)| *hour), 0);
         }
         let day = match self.day.as_str() {
             "none" => String::new(),
@@ -359,7 +362,7 @@ mod tests {
         let s = spoken(json!({"when": "two hours before", "kind": "delay", "amount": 2, "unit": "minute", "day": "wednesday", "hour": 16}), "");
         assert_eq!((s.when, s.amount, s.unit.as_str(), s.time.as_str()), (SpokenWhen::Before, 2, "hour", "16:00"));
         let dentist = "Dentist on Wednesday at 4 pm, remind me two hours before";
-        let s = spoken(json!({"when": "two hours before", "kind": "delay", "day": "wednesday"}), dentist);
+        let s = spoken(json!({"when": "two hours before", "kind": "delay", "day": "wednesday", "hour": 14}), dentist);
         assert_eq!((s.when, s.time.as_str()), (SpokenWhen::Before, "16:00"));
         assert_eq!(said_hour("dentista a las 9:30, recuérdamelo una hora antes"), Some((9, 30)));
         assert_eq!(said_hour("at 5 or at 6"), None);

@@ -60,6 +60,7 @@ struct RecorderView: View {
                         dismiss()
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(!recorder.isRecording)
                 }
                 .labelStyle(.iconOnly).buttonBorderShape(.circle).controlSize(.extraLarge)
             }

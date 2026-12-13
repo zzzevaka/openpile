@@ -7,6 +7,8 @@ Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text / screenshot
 - `crates/core` — domain types, tag normalization, field priority (user > AI > placeholder)
 - `crates/storage` — SQLite (WAL) + FTS5 trigram, the only DB owner
 - `crates/ai` — supervisor for llama-server / whisper-server, prompts, JSON-schema output
+- `crates/prompts` — what the models are asked and how their answers are checked, shared by both apps
+- `crates/mobile` — the core of the iPhone app behind one C function, see below
 - `crates/mcp` — MCP server for agents (stdio); the app starts as one with the argument `mcp`
 - `crates/macos` — screen capture permission + `screencapture -i`, mic recording (cpal → 16 kHz WAV)
 - Recording uses the default input. What is playing is paused first and goes on afterwards (`crates/macos/src/playback.rs`,
@@ -32,6 +34,26 @@ until System Settings > Privacy & Security > Open Anyway.
 
 Signed with the Apple Development certificate from the keychain, so permissions survive rebuilds
 (another one: `APPLE_SIGNING_IDENTITY`). Without a certificate the signature is ad-hoc.
+
+## iPhone app (prototype)
+`ios/` is a SwiftUI app for iOS 26 and later on iPhones with Apple Intelligence. Everything runs on the phone:
+- storage, search, reminders, prompts: the Rust crates `core`, `storage` and `prompts`, through `crates/mobile` (JSON in and out)
+- cards and reminders: Apple's model (Foundation Models). It knows no Russian: notes in Cyrillic are kept and found, without a card
+- text in screenshots: Vision. Voice: whisper.cpp, 0.6 GB to download in the app's settings
+- ways in: the share sheet, widgets, Control Center and Lock Screen controls, Shortcuts (also for the Action button)
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+zsh scripts/ios-engines.sh    # whisper.cpp, once
+open ios/PutOnStack.xcodeproj
+```
+For a phone, put `DEVELOPMENT_TEAM = <team id>` into `ios/Config/Local.xcconfig` (not in the repository). With a free
+account the app stops opening after 7 days and has to be installed again.
+
+`zsh scripts/ios-evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac (macOS 26 with
+Apple Intelligence). The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
+
+Not there yet: sync with the Mac, profiles, other interface languages.
 
 ## GitHub Actions
 - `test.yml`: clippy, Rust and frontend tests on every push to `main` and every pull request.

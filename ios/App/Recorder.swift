@@ -10,6 +10,21 @@ final class Recorder {
     /// False if there is no access to the microphone.
     func start() async throws -> Bool {
         guard await AVAudioApplication.requestRecordPermission() else { return false }
+        // Off the main thread: the microphone can take a while to open.
+        let recorder = try await Task.detached { try Self.record() }.value.recorder
+        guard !Task.isCancelled else { // closed meanwhile
+            recorder.stop()
+            recorder.deleteRecording()
+            return true
+        }
+        self.recorder = recorder
+        isRecording = true
+        return true
+    }
+
+    private struct Started: @unchecked Sendable { let recorder: AVAudioRecorder }
+
+    nonisolated private static func record() throws -> Started {
         let session = AVAudioSession.sharedInstance()
         // Stops what is playing; `stop` lets it go on.
         try session.setCategory(.record)
@@ -23,9 +38,7 @@ final class Recorder {
         ])
         recorder.isMeteringEnabled = true
         guard recorder.record() else { throw CoreError(message: "The recording did not start") }
-        self.recorder = recorder
-        isRecording = true
-        return true
+        return Started(recorder: recorder)
     }
 
     func update() {

@@ -110,7 +110,7 @@ struct Row: View {
                     }
                     Text(item.date, format: .dateTime.month(.abbreviated).day().hour().minute())
                     if let reminder = item.reminder, reminder.nextAt != nil {
-                        Label(reminder.label, systemImage: "bell").labelStyle(.titleAndIcon)
+                        Text("\(Image(systemName: "bell")) \(reminder.label)")
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
