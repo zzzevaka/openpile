@@ -72,7 +72,7 @@ describe("Models", () => {
     const { rerender } = render(<Models notes screenshots audio />);
     fireEvent.click(await screen.findByLabelText("Расшифровывать аудиозаписи"));
     fireEvent.click(screen.getByLabelText("Обрабатывать скриншоты с помощью AI"));
-    expect(args("set_processing")).toEqual([{ kind: "audio", on: false }, { kind: "screenshot", on: false }]);
+    expect(args("set_processing")).toEqual([{ kind: "audio", on: false }, { kind: "image", on: false }]);
     rerender(<Models notes screenshots={false} audio={false} />);
     expect(screen.queryByText("Распознавание речи")).toBeNull();
     expect(screen.getByText("Карточки: текстовые заметки")).toBeTruthy();

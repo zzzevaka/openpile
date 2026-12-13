@@ -100,6 +100,8 @@ fn main() -> std::process::ExitCode {
             commands::quick_add,
             commands::set_field,
             commands::delete_item,
+            commands::attach_image,
+            commands::remove_attachment,
             commands::set_reminder,
             commands::remove_reminder,
             commands::take_open_item,

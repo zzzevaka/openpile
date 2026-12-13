@@ -3,7 +3,7 @@
 
 pub mod language;
 
-use putonstack_core::{AiOutput, MAX_SUGGESTED_TAGS};
+use putonstack_core::{same_words, AiOutput, MAX_SUGGESTED_TAGS};
 use serde_json::{json, Value};
 
 /// Kept with every card.
@@ -90,14 +90,6 @@ pub fn card_rules(words: &str) -> String {
     rules
 }
 
-/// Equal apart from case, punctuation and spacing.
-pub fn same_words(a: &str, b: &str) -> bool {
-    let words = |s: &str| -> Vec<String> {
-        s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
-    };
-    !a.trim().is_empty() && words(a) == words(b)
-}
-
 pub fn image_intro(comment: Option<&str>) -> String {
     match comment {
         Some(c) => {
@@ -171,13 +163,6 @@ pub fn reminder_schema() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn repeated_text_is_no_description() {
-        assert!(same_words("Позвонить маме.", "позвонить  маме"));
-        assert!(!same_words("Позвонить маме, код 12", "позвонить маме"));
-        assert!(!same_words("", ""));
-    }
 
     #[test]
     fn only_words_about_reminding_cost_a_request() {

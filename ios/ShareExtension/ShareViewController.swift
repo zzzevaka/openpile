@@ -84,13 +84,8 @@ struct ShareView: View {
     private func save() {
         let comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            if pictures.isEmpty {
-                try Inbox.put(.text, text: [comment, text].filter { !$0.isEmpty }.joined(separator: "\n\n"))
-            }
-            let about = [comment, text].filter { !$0.isEmpty }.joined(separator: "\n")
-            for picture in pictures {
-                try Inbox.put(.screenshot, text: about.isEmpty ? nil : about, data: picture.data, fileExtension: picture.fileExtension)
-            }
+            let about = [comment, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            try Inbox.put(text: about.isEmpty ? nil : about, pictures: pictures.map { ($0.data, $0.fileExtension) })
             close()
         } catch {
             self.error = error.localizedDescription

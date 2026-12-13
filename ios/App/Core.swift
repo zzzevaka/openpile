@@ -18,18 +18,27 @@ struct Reminder: Codable, Hashable {
     var nextAt: Int64?
 }
 
+struct Attachment: Codable, Hashable, Identifiable {
+    var id: String
+    var kind: AttachmentKind
+    /// The name of the file; the original text has none.
+    var path: String?
+    /// Read in the picture, heard in the recording, or the original text itself.
+    var text: String?
+    /// The words of the recording are part of the note's text already.
+    var inText: Bool
+}
+
 struct Item: Codable, Hashable, Identifiable {
     var id: String
-    var kind: CaptureKind
     var createdAt: Int64
     var title: String
     var titleSource: String
-    var description: String
-    var descriptionSource: String
-    var contentText: String?
-    var attachmentPath: String?
-    var transcript: String?
-    var imageText: String?
+    var text: String
+    var textSource: String
+    /// The text for the list, empty if the title says it all.
+    var preview: String
+    var attachments: [Attachment]
     var tags: [Tag]
     var suggestedTags: [String]
     var jobStatus: String?
@@ -44,10 +53,9 @@ struct Item: Codable, Hashable, Identifiable {
 struct Job: Codable {
     var id: String
     var itemId: String
-    var kind: CaptureKind
     var attempts: Int
-    var contentText: String?
-    var attachmentPath: String?
+    var text: String?
+    var attachments: [Attachment]
 }
 
 struct Claimed: Decodable {

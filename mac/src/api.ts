@@ -1,7 +1,8 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import type { Lang } from "./i18n";
 
-export type Kind = "text" | "screenshot" | "audio";
+/** "original": what the user wrote, if the note's text has become another one. */
+export type AttachmentKind = "image" | "audio" | "original";
 export type Source = "user" | "ai" | "placeholder";
 export type JobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
 
@@ -10,19 +11,25 @@ export interface Tag {
   name: string;
 }
 
+export interface Attachment {
+  id: string;
+  kind: AttachmentKind;
+  path: string | null;
+  /** Read in the picture, heard in the recording, or the original text itself. */
+  text: string | null;
+}
+
 export interface Item {
   id: string;
-  kind: Kind;
   created_at: number;
   updated_at: number;
   title: string;
   title_source: Source;
-  description: string;
-  description_source: Source;
-  content_text: string | null;
-  attachment_path: string | null;
-  transcript: string | null;
-  image_text: string | null;
+  text: string;
+  text_source: Source;
+  /** The text for the list, empty if the title says it all. */
+  preview: string;
+  attachments: Attachment[];
   tags: Tag[];
   suggested_tags: string[];
   job_status: JobStatus | null;
@@ -171,14 +178,14 @@ export interface Language {
 export const api = {
   listItems: (query: string | null) => invoke<Item[]>("list_items", { query }),
   quickAdd: (text: string) => invoke<string>("quick_add", { text }),
-  setField: (id: string, field: "title" | "description", value: string | null) =>
+  setField: (id: string, field: "title" | "text", value: string | null) =>
     invoke<void>("set_field", { id, field, value }),
   listProfiles: () => invoke<Profiles>("list_profiles"),
   selectProfile: (id: string) => invoke<void>("select_profile", { id }),
   createProfile: (name: string) => invoke<void>("create_profile", { name }),
   renameProfile: (id: string, name: string) => invoke<void>("rename_profile", { id, name }),
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
-  setProcessing: (kind: "screenshot" | "audio", on: boolean) => invoke<void>("set_processing", { kind, on }),
+  setProcessing: (kind: "image" | "audio", on: boolean) => invoke<void>("set_processing", { kind, on }),
   setAi: (on: boolean) => invoke<void>("set_ai", { on }),
   clearStack: (profile: string) => invoke<number>("clear_stack", { profile }),
   commentTarget: () => invoke<CommentTarget | null>("comment_target"),
@@ -186,6 +193,11 @@ export const api = {
   startDictation: () => invoke<void>("start_dictation"),
   stopDictation: () => invoke<string>("stop_dictation"),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
+  attachImage: async (item: string, file: File) =>
+    invoke<void>("attach_image", new Uint8Array(await file.arrayBuffer()), {
+      headers: { item, extension: file.type.replace(/^image\//, "").replace(/\W.*/, "") },
+    }),
+  removeAttachment: (id: string, attachment: string) => invoke<void>("remove_attachment", { id, attachment }),
   addTag: (id: string, name: string) => invoke<void>("add_tag", { id, name }),
   removeTag: (id: string, tagId: string) => invoke<void>("remove_tag", { id, tagId }),
   listTags: () => invoke<TagStat[]>("list_tags"),

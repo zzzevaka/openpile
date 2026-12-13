@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use putonstack_core::{CaptureKind, Id};
+use putonstack_core::{AttachmentKind, Id};
 use putonstack_macos::{MacError, Recording, Stopped};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -14,9 +14,9 @@ use crate::tray::{notify_changed, refresh_tray};
 use crate::windows::{hide_comment, hide_recorder, show_comment, show_recorder, show_stack};
 
 /// Common tail of every file capture: store, wake the worker, tell the UI.
-fn finish(app: &AppHandle, profile: &str, kind: CaptureKind, staged: &Path, name: &str) -> Option<Id> {
+fn finish(app: &AppHandle, profile: &str, kind: AttachmentKind, staged: &Path, name: &str) -> Option<Id> {
     let state = app.state::<AppState>();
-    match pipeline::store_attachment(&state.storage, &state.data_dir, profile, kind, staged, name) {
+    match pipeline::store_capture(&state.storage, &state.data_dir, profile, kind, staged, name) {
         Ok(id) => {
             state.jobs.notify_one();
             notify_changed(app, Some(&id));
@@ -48,7 +48,7 @@ pub fn start_screenshot(app: &AppHandle) {
         state.capturing.store(false, Ordering::SeqCst);
         match result {
             Ok((true, tmp)) => {
-                if let Some(id) = finish(&app, &profile, CaptureKind::Screenshot, &tmp, &name) {
+                if let Some(id) = finish(&app, &profile, AttachmentKind::Image, &tmp, &name) {
                     ask_comment(&app, id);
                 }
             }
@@ -67,7 +67,7 @@ pub fn start_screenshot(app: &AppHandle) {
 fn ask_comment(app: &AppHandle, id: Id) {
     let state = app.state::<AppState>();
     let path = match state.storage.get_item(&id) {
-        Ok(item) => item.attachment_path.unwrap_or_default(),
+        Ok(item) => item.attachments.into_iter().find_map(|a| a.path).unwrap_or_default(),
         Err(e) => return tracing::warn!("comment dialog: {e}"), // deleted meanwhile
     };
     *lock(&state.commenting) = Some(CommentTarget { id, path });
@@ -80,7 +80,21 @@ pub fn finish_comment(app: &AppHandle, comment: Option<&str>) {
     let target = lock(&state.commenting).take();
     hide_comment(app);
     cancel_dictation(app);
+    let dictated = std::mem::take(&mut *lock(&state.dictated));
     let Some(target) = target else { return };
+    for (path, said) in dictated {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // With the comment its recordings stay, without it nobody wants them.
+        let result = match comment.map(str::trim) {
+            Some(c) if !c.is_empty() => {
+                pipeline::attach(&state.storage, &state.data_dir, &target.id, AttachmentKind::Audio, &path, &name, Some(&said))
+            }
+            _ => std::fs::remove_file(&path).map_err(|e| e.to_string()),
+        };
+        if let Err(e) = result {
+            tracing::warn!("recording of the comment: {e}");
+        }
+    }
     if let Err(e) = state.storage.release_item(&target.id, comment) {
         tracing::warn!("comment not saved: {e}"); // item deleted while the dialog was open
     }
@@ -90,7 +104,7 @@ pub fn finish_comment(app: &AppHandle, comment: Option<&str>) {
 
 pub fn start_dictation(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    if !pipeline::processing_enabled(&state.storage, CaptureKind::Audio) {
+    if !pipeline::processing_enabled(&state.storage, AttachmentKind::Audio) {
         return Err("audio_off".into());
     }
     if state.starting.load(Ordering::SeqCst) || state.recorder.is_recording() {
@@ -119,12 +133,13 @@ pub fn start_dictation(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The audio is only a way to type: it is transcribed and removed.
+/// Returns what was said. The recording is kept for `finish_comment`.
 pub async fn stop_dictation(app: &AppHandle) -> Result<String, String> {
     let state = app.state::<AppState>();
     if !state.dictating.swap(false, Ordering::SeqCst) {
         return Ok(String::new());
     }
+    let target = state.comment_target().map(|t| t.id);
     let stopped = state.recorder.stop();
     refresh_tray(app);
     let rec = match stopped.and_then(Stopped::save) {
@@ -136,7 +151,10 @@ pub async fn stop_dictation(app: &AppHandle) -> Result<String, String> {
         Some(Unusable::Short) => Ok(String::new()),
         None => state.ai.transcribe(&rec.path).await.map_err(|e| e.to_string()),
     };
-    let _ = std::fs::remove_file(&rec.path);
+    match &result {
+        Ok(said) if !said.is_empty() && state.comment_target().map(|t| t.id) == target => lock(&state.dictated).push((rec.path, said.clone())),
+        _ => drop(std::fs::remove_file(&rec.path)),
+    }
     result
 }
 
@@ -235,7 +253,7 @@ fn save_stopped(app: &AppHandle, profile: &str, stopped: Stopped) {
         Err(e) => return tracing::error!("save recording: {e}"),
     };
     let Some(reason) = unusable(&rec) else {
-        finish(app, profile, CaptureKind::Audio, &rec.path, &wav_name(&rec));
+        finish(app, profile, AttachmentKind::Audio, &rec.path, &wav_name(&rec));
         return;
     };
     let _ = std::fs::remove_file(&rec.path);
@@ -257,7 +275,7 @@ pub fn save_on_exit(state: &AppState) {
     let profile = lock(&state.recording_profile).clone();
     let saved = stopped.save().map_err(|e| e.to_string()).and_then(|rec| match unusable(&rec) {
         Some(_) => Ok(()),
-        None => pipeline::store_attachment(&state.storage, &state.data_dir, &profile, CaptureKind::Audio, &rec.path, &wav_name(&rec))
+        None => pipeline::store_capture(&state.storage, &state.data_dir, &profile, AttachmentKind::Audio, &rec.path, &wav_name(&rec))
             .map(|_| ()),
     });
     if let Err(e) = saved {

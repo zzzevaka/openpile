@@ -117,12 +117,16 @@ input, textarea { font: inherit; color: inherit; }
 .suggest { height: 26px; padding: 0 8px; font-size: 12px; border-color: var(--suggest-line); background: var(--suggest); }
 .suggest.new { border-style: dashed; background: transparent; }
 
-.orig { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.attachment { display: flex; flex-direction: column; gap: 8px; }
+.orig { position: relative; margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .orig img { display: block; max-width: 100%; max-height: 520px; margin: 0 auto; }
-.orig.audio { padding: 12px; }
+.orig > .icon-btn { position: absolute; top: 8px; right: 8px; background: var(--raised); opacity: 0; }
+.orig:hover > .icon-btn, .orig > .icon-btn:focus-visible { opacity: 1; }
+.orig.audio { padding: 12px; display: flex; align-items: center; gap: 8px; }
+.orig.audio .player { flex: 1; min-width: 0; }
+.orig.audio > .icon-btn { position: static; flex: none; opacity: 1; }
 .player { display: flex; align-items: center; gap: 10px; }
 .player input { flex: 1; min-width: 0; accent-color: var(--accent); }
-.orig.text { padding: 12px 14px; background: var(--panel); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .d-more summary { cursor: pointer; color: var(--ink-2); }
 .d-more p { margin-top: 8px; color: var(--muted); line-height: 1.5; }
 

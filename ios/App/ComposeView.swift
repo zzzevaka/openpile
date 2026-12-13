@@ -1,20 +1,29 @@
 import PhotosUI
 import SwiftUI
 
-/// A new note: text, typed or dictated, and a picture if there is one.
+/// A new note: text, typed or dictated, and pictures.
 struct ComposeView: View {
     @Environment(Stack.self) private var stack
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var text = ""
-    @State private var picture: Data?
-    @State private var picked: PhotosPickerItem?
+    @State private var pictures: [Picture] = []
+    @State private var recordings: [Stack.NewFile] = []
+    @State private var picked: [PhotosPickerItem] = []
     @State private var picking = false
     @State private var recorder = Recorder()
     @State private var noMicrophone = false
     @State private var transcribing = false
     @State private var recording: Task<Void, Never>?
     @FocusState private var focused: Bool
+
+    private struct Picture: Identifiable {
+        let id = UUID()
+        let data: Data
+        let image: UIImage
+    }
+
+    private var isEmpty: Bool { words.isEmpty && pictures.isEmpty }
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -23,10 +32,10 @@ struct ComposeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     TextField("What to remember?", text: $text, axis: .vertical).font(.title3).focused($focused)
-                    if let picture, let image = UIImage(data: picture) {
-                        Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
+                    ForEach(pictures) { picture in
+                        Image(uiImage: picture.image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
                             .overlay(alignment: .topTrailing) {
-                                Button("Remove picture", systemImage: "xmark.circle.fill") { self.picture = nil }
+                                Button("Remove picture", systemImage: "xmark.circle.fill") { pictures.removeAll { $0.id == picture.id } }
                                     .labelStyle(.iconOnly).font(.title2).padding(8)
                             }
                     }
@@ -38,17 +47,18 @@ struct ComposeView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark", action: save)
-                        .disabled(transcribing || (words.isEmpty && picture == nil && !recorder.isRecording))
+                        .disabled(transcribing || (isEmpty && recordings.isEmpty && !recorder.isRecording))
                 }
             }
         }
-        .interactiveDismissDisabled(recorder.isRecording || !words.isEmpty || picture != nil)
+        .interactiveDismissDisabled(recorder.isRecording || !isEmpty)
         .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
         .onChange(of: picked) {
-            guard let picked else { return }
-            self.picked = nil
+            guard !picked.isEmpty else { return }
+            let new = picked
+            picked = []
             Task {
-                picture = try? await picked.loadTransferable(type: Data.self)
+                pictures += await new.pictures().compactMap { data in UIImage(data: data).map { Picture(data: data, image: $0) } }
                 focused = true
             }
         }
@@ -56,6 +66,7 @@ struct ComposeView: View {
         .onDisappear {
             recording?.cancel()
             recorder.stop(keep: false)
+            for recording in recordings { try? FileManager.default.removeItem(at: recording.url) } // those of a saved note have moved
         }
     }
 
@@ -69,7 +80,7 @@ struct ComposeView: View {
         } else {
             HStack(spacing: 12) {
                 Button { record() } label: { icon("mic.fill") }.accessibilityLabel("Dictate")
-                Button { picking = true } label: { icon("photo.on.rectangle") }.accessibilityLabel("Add picture")
+                Button { picking = true } label: { icon("photo.on.rectangle") }.accessibilityLabel("Add pictures")
                 Spacer()
             }
             .buttonStyle(.bordered).buttonBorderShape(.circle)
@@ -89,30 +100,28 @@ struct ComposeView: View {
         }
     }
 
-    /// Ends the dictation and adds its words to the text.
+    /// Ends the dictation and adds its words to the text. The recording stays with the note.
     private func insertRecording() async {
         guard let file = recorder.stop(keep: true) else { return }
         transcribing = true
         defer { transcribing = false }
-        do {
-            let said = try await Speech.shared.transcribe(file)
-            text = words.isEmpty ? said : words + " " + said
-            try? FileManager.default.removeItem(at: file)
-        } catch {
-            stack.addRecording(file) // not lost, and tried again
-            if words.isEmpty, picture == nil { dismiss() }
-        }
+        let said = try? await Speech.shared.transcribe(file)
+        if let said { text = words.isEmpty ? said : words + " " + said }
+        // Without its words it is transcribed again as a part of the note.
+        recordings.append(.init(kind: .audio, url: file, text: said))
     }
 
     private func save() {
-        // Nothing to wait for: the recording is the whole note.
-        if recorder.isRecording, words.isEmpty, picture == nil {
-            if let file = recorder.stop(keep: true) { stack.addRecording(file) }
-            return dismiss()
-        }
         Task {
-            if recorder.isRecording { await insertRecording() }
-            if !words.isEmpty || picture != nil { stack.addNote(words, picture: picture) }
+            if recorder.isRecording {
+                if isEmpty, recordings.isEmpty, let file = recorder.stop(keep: true) {
+                    // Nothing to wait for: the recording is the whole note.
+                    recordings = [.init(kind: .audio, url: file)]
+                } else {
+                    await insertRecording()
+                }
+            }
+            stack.addNote(words, pictures: pictures.map(\.data), recordings: recordings)
             dismiss()
         }
     }

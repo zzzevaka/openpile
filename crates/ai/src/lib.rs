@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use putonstack_core::spoken::Spoken;
-use putonstack_core::{AiOutput, CaptureKind, Job};
+use putonstack_core::{AiOutput, Attachment, AttachmentKind, Job};
 use putonstack_prompts::{
     card_rules, card_schema, check_language, image_intro, image_rule, mentions_reminder, reminder_schema, system_prompt, text_message,
     without_repetition, Checked, MAX_INPUT_CHARS,
@@ -33,8 +33,9 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(2 * STARTUP_TIMEOUT.as_secs() + 2 * REQUEST_TIMEOUT.as_secs());
 /// A model is unloaded this long after it finished its last request.
 const IDLE_UNLOAD: Duration = Duration::from_secs(30);
-/// Long side of the image sent to the VLM (limits visual tokens).
-const VLM_IMAGE_PX: u32 = 1600;
+/// Long side of the images sent to the VLM, by their number: together they have to fit into
+/// the context. Further images of a note are not looked at.
+const VLM_IMAGE_PX: [u32; 4] = [1600, 1200, 900, 800];
 /// A server log is started over when it has grown past this.
 const MAX_LOG_BYTES: u64 = 5 << 20;
 
@@ -559,53 +560,37 @@ impl Ai {
         models::delete(&self.models_dir, kind, file)
     }
 
-    /// Runs one job end to end. Returns the card and the transcript (audio only).
-    pub async fn process(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<(AiOutput, Option<String>)> {
-        let transcript = self.transcript(job).await?;
-        let card = self.card_for(job, transcript.as_deref(), known_tags, fallback_lang).await?;
-        Ok((card, transcript))
+    /// Runs one job end to end. Returns the card, and the job with what has been heard.
+    pub async fn process(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<(AiOutput, Job)> {
+        let mut job = job.clone();
+        self.hear(&mut job, |_| ()).await?;
+        let card = self.card_for(&job, known_tags, fallback_lang).await?;
+        Ok((card, job))
     }
 
-    /// What was said in a voice note; None for other kinds.
-    pub async fn transcript(&self, job: &Job) -> Result<Option<String>> {
-        match job.kind {
-            CaptureKind::Audio => Ok(Some(self.transcribe(attachment(job)?).await?)),
-            CaptureKind::Text | CaptureKind::Screenshot => Ok(None),
+    /// Transcribes the recordings that have not been yet. `heard` gets each one, with its text.
+    pub async fn hear(&self, job: &mut Job, heard: impl Fn(&Attachment)) -> Result<()> {
+        for a in job.attachments.iter_mut().filter(|a| a.kind == AttachmentKind::Audio && a.text.is_none()) {
+            let Some(path) = &a.path else { continue };
+            a.text = Some(self.transcribe(Path::new(path)).await?);
+            heard(a);
         }
+        Ok(())
     }
 
-    pub async fn card_for(
-        &self,
-        job: &Job,
-        transcript: Option<&str>,
-        known_tags: &[String],
-        fallback_lang: &str,
-    ) -> Result<AiOutput> {
-        let card = self.card_of_kind(job, transcript, known_tags, fallback_lang).await?;
-        Ok(without_repetition(card, transcript.or(job.content_text.as_deref()).unwrap_or_default()))
-    }
-
-    async fn card_of_kind(
-        &self,
-        job: &Job,
-        transcript: Option<&str>,
-        known_tags: &[String],
-        fallback_lang: &str,
-    ) -> Result<AiOutput> {
-        match job.kind {
-            CaptureKind::Text => {
-                let text = job.content_text.as_deref().unwrap_or_default();
-                self.card_from_text(text, known_tags, "a text note").await
-            }
-            CaptureKind::Audio => match transcript.unwrap_or_default() {
-                // The UI says "no speech" in its own language.
-                "" => Ok(AiOutput::default()),
-                text => self.card_from_text(text, known_tags, "a voice memo transcript").await,
-            },
-            CaptureKind::Screenshot => {
-                self.card_from_image(attachment(job)?, job.content_text.as_deref(), known_tags, fallback_lang).await
-            }
-        }
+    /// The card for the user's words and the pictures.
+    pub async fn card_for(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<AiOutput> {
+        let words = job.own_words();
+        let images: Vec<&Path> = job.of_kind(AttachmentKind::Image).filter_map(|a| a.path.as_deref()).map(Path::new).collect();
+        let card = if !images.is_empty() {
+            self.card_from_images(&images, Some(words.as_str()).filter(|w| !w.is_empty()), known_tags, fallback_lang).await?
+        } else if words.is_empty() {
+            AiOutput::default() // The UI says "no speech" in its own language.
+        } else {
+            let written = job.text.as_deref().is_some_and(|t| !t.trim().is_empty());
+            self.card_from_text(&words, known_tags, if written { "a text note" } else { "a voice memo transcript" }).await?
+        };
+        Ok(without_repetition(card, &words))
     }
 
     pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str) -> Result<AiOutput> {
@@ -632,24 +617,26 @@ impl Ai {
         Ok(Some(spoken.checked(text.as_str())))
     }
 
-    /// `comment`: what the user wrote or said about the screenshot.
-    pub async fn card_from_image(
+    /// `comment`: what the user wrote or said about the pictures.
+    pub async fn card_from_images(
         &self,
-        png: &Path,
+        images: &[&Path],
         comment: Option<&str>,
         known_tags: &[String],
         fallback_lang: &str,
     ) -> Result<AiOutput> {
-        let bytes = self.scaled_png(png).await?;
-        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         let rule = image_rule(comment, fallback_lang);
+        let images = &images[..images.len().min(VLM_IMAGE_PX.len())];
+        let mut content = vec![json!({"type": "text", "text": image_intro(comment)})];
+        for png in images {
+            let bytes = self.scaled_png(png, VLM_IMAGE_PX[images.len() - 1]).await?;
+            let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+            content.push(json!({"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}}));
+        }
+        content.push(json!({"type": "text", "text": format!("({rule})")}));
         let messages = json!([
             {"role": "system", "content": system_prompt(&self.prompt(PromptKind::Card), known_tags, true, &rule)},
-            {"role": "user", "content": [
-                {"type": "text", "text": image_intro(comment)},
-                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}},
-                {"type": "text", "text": format!("({rule})")}
-            ]}
+            {"role": "user", "content": content}
         ]);
         self.card_in_language_of(comment.unwrap_or_default(), messages, true).await
     }
@@ -675,13 +662,13 @@ impl Ai {
         }
     }
 
-    /// PNG bytes with VLM_IMAGE_PX on the long side. Smaller images are enlarged
+    /// PNG bytes with `px` on the long side. Smaller images are enlarged
     /// on purpose: the model misreads small text at its original size.
-    async fn scaled_png(&self, png: &Path) -> Result<Vec<u8>> {
+    async fn scaled_png(&self, png: &Path, px: u32) -> Result<Vec<u8>> {
         std::fs::create_dir_all(&self.tmp_dir)?;
         let scaled = self.tmp_dir.join(format!("{}.vlm.png", uuid::Uuid::now_v7()));
         let ok = Command::new("/usr/bin/sips")
-            .args(["-Z", &VLM_IMAGE_PX.to_string()])
+            .args(["-Z", &px.to_string()])
             .arg(png)
             .arg("--out")
             .arg(&scaled)
@@ -740,10 +727,6 @@ impl Ai {
         }
         Ok(v["text"].as_str().unwrap_or_default().trim().to_string())
     }
-}
-
-fn attachment(job: &Job) -> Result<&Path> {
-    job.attachment_path.as_deref().map(Path::new).ok_or_else(|| AiError::BadOutput("job has no attachment".into()))
 }
 
 /// OpenAI-compatible request; llama-server turns the schema into a grammar.

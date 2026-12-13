@@ -36,7 +36,7 @@ pub fn plan(items: &[ItemView], now: i64) -> HashMap<String, Planned> {
     all.into_iter()
         .map(|(i, at)| {
             let title = if i.title.is_empty() { "Put On Stack" } else { &i.title };
-            let body = i.description.chars().take(MAX_BODY).collect();
+            let body = i.preview.chars().take(MAX_BODY).collect();
             (key(&i.id, at), Planned { at, title: title.into(), body })
         })
         .collect()

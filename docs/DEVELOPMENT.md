@@ -1,6 +1,6 @@
 # Development
 
-Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text / screenshot / voice, process locally
+Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text, screenshots and voice, process locally
 (llama-server + whisper-server on Metal), triage in one Stack.
 
 ## Layout
@@ -15,6 +15,12 @@ Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text / screenshot
   through the private MediaRemote framework), because Bluetooth headphones change their volume when their microphone opens
 - Reminders: rules in `crates/core/src/reminder.rs`, scheduling in `mac/src-tauri/src/reminders.rs`; macOS delivers them (`UNUserNotificationCenter`), also while the app is closed
 - `mac/` — the Mac app: Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
+
+## A note and its attachments
+A note has a title, a text, tags, perhaps a reminder, and attachments: pictures and recordings (table `attachments`, with the
+text read or heard in each). Its text is the user's own, typed or said, until the model writes another one; then the user's
+words are shown as an attachment of the kind `original`, which is worked out from `items.content_text` and not stored.
+An edit by the user always wins. Databases from before are converted at the first start, after a copy (`putonstack.bak-…`).
 
 ## Prerequisites
 Xcode, cmake (`brew install cmake`), rustup, Node. The first build also compiles the model servers (a minute or two). Models: download and switch them
@@ -39,8 +45,8 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 `ios/` is a SwiftUI app for iOS 26 and later on iPhones with Apple Intelligence. Everything runs on the phone:
 - storage, search, reminders, prompts: the Rust crates `core`, `storage` and `prompts`, through `crates/mobile` (JSON in and out)
 - cards and reminders: Apple's model (Foundation Models). Notes in a language that it does not know are kept as they are
-- text in screenshots: Vision. Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app
-- ways in: the share sheet, and the window for a new note (text, dictation, a picture) from the app, its widget or the shortcut
+- text in pictures: Vision. Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app
+- ways in: the share sheet, and the window for a new note (text, dictation, pictures) from the app, its widget or the shortcut
   New Note, also for the Action button
 
 ```bash

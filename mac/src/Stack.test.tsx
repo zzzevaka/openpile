@@ -20,17 +20,14 @@ const status: Status = {
 
 const mk = (id: string, over: Partial<Item> = {}): Item => ({
   id,
-  kind: "text",
   created_at: Date.now(),
   updated_at: Date.now(),
   title: `Заметка ${id}`,
   title_source: "ai",
-  description: `Описание ${id}`,
-  description_source: "ai",
-  content_text: `текст ${id}`,
-  attachment_path: null,
-  transcript: null,
-  image_text: null,
+  text: `Описание ${id}`,
+  text_source: "ai",
+  preview: `Описание ${id}`,
+  attachments: [],
   tags: [],
   suggested_tags: [],
   job_status: "completed",
@@ -166,10 +163,25 @@ describe("Stack", () => {
     expect(cmds("select_profile")).toEqual([]);
   });
 
-  it("shows the comment of a screenshot", async () => {
-    items = [mk("s", { kind: "screenshot", content_text: "показать Ане", attachment_path: "/data/attachments/images/s.png" })];
+  it("shows the attachments with their words and removes one", async () => {
+    items = [
+      mk("s", {
+        text: "Ане",
+        attachments: [
+          { id: "p1", kind: "image", path: "/data/attachments/images/1.png", text: "рейс 4471" },
+          { id: "p2", kind: "image", path: "/data/attachments/images/2.png", text: "" },
+          { id: "v", kind: "audio", path: "/data/attachments/audio/a.wav", text: "Ане" },
+          { id: "o", kind: "original", path: null, text: "показать Ане" },
+        ],
+      }),
+    ];
     render(<Stack />);
     expect(await screen.findByText("показать Ане")).toBeTruthy();
+    expect(screen.getByText("рейс 4471")).toBeTruthy();
+    expect(screen.getAllByAltText("Картинка")).toHaveLength(2);
+    expect(screen.queryByText("Расшифровка")).toBeNull(); // it is the text above
+    fireEvent.click(screen.getAllByLabelText("Удалить картинку")[1]);
+    expect(cmds("remove_attachment")).toEqual([{ id: "s", attachment: "p2" }]);
   });
 
   it("switches language: picker saves it, the tree re-renders", async () => {

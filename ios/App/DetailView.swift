@@ -7,7 +7,7 @@ struct DetailView: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var reminding = false
-    @State private var picked: PhotosPickerItem?
+    @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
         // Not from the list: a search may have filtered it out.
@@ -33,17 +33,9 @@ struct DetailView: View {
                 if let reminder = item.reminder {
                     Button(reminder.label, systemImage: "bell") { reminding = true }
                 }
-                EditableField(placeholder: item.isProcessing ? "…" : "Description", saved: item.description) {
-                    stack.set("description", of: item, to: $0)
-                }
+                EditableField(placeholder: item.isProcessing ? "…" : "Text", saved: item.text) { stack.set("text", of: item, to: $0) }
                 Tags(item: item)
-                original(item)
-                if let transcript = item.transcript, !transcript.isEmpty { Text(transcript).textSelection(.enabled) }
-                if let text = item.imageText, !text.isEmpty {
-                    DisclosureGroup("Text from the screenshot") {
-                        Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
-                    }
-                }
+                ForEach(item.attachments) { AttachmentView(attachment: $0, item: item) }
             }
             .padding()
         }
@@ -51,9 +43,7 @@ struct DetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Remind me", systemImage: "bell") { reminding = true }
-            if item.kind == .text {
-                PhotosPicker(selection: $picked, matching: .images) { Label("Add picture", systemImage: "photo.badge.plus") }
-            }
+            PhotosPicker(selection: $picked, matching: .images) { Label("Add pictures", systemImage: "photo.badge.plus") }
             ShareLink(item: item.markdown)
             Button("Delete", systemImage: "trash", role: .destructive) {
                 stack.delete(item)
@@ -62,31 +52,75 @@ struct DetailView: View {
         }
         .sheet(isPresented: $reminding) { ReminderView(item: item) }
         .onChange(of: picked) {
-            guard let picked else { return }
-            self.picked = nil
-            Task { if let data = try? await picked.loadTransferable(type: Data.self) { stack.addPicture(data, to: item) } }
+            guard !picked.isEmpty else { return }
+            let new = picked
+            picked = []
+            Task { stack.addPictures(await new.pictures(), to: item) }
         }
     }
 
-    @ViewBuilder private func original(_ item: Item) -> some View {
-        if let text = item.contentText { Text(text).textSelection(.enabled) }
-        if let url = stack.url(of: item) {
-            switch item.kind {
-            case .screenshot:
-                if let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) {
-                    Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
+}
+
+extension [PhotosPickerItem] {
+    func pictures() async -> [Data] {
+        var all: [Data] = []
+        for item in self { if let data = try? await item.loadTransferable(type: Data.self) { all.append(data) } }
+        return all
+    }
+}
+
+/// A picture, a recording or the original text, with the words in it folded away.
+private struct AttachmentView: View {
+    @Environment(Stack.self) private var stack
+    let attachment: Attachment
+    let item: Item
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let url = stack.url(of: attachment) {
+                switch attachment.kind {
+                case .image:
+                    if let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) {
+                        Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
+                            .overlay(alignment: .topTrailing) { more.foregroundStyle(.white, .black.opacity(0.5)).padding(8) }
+                    }
+                case .audio:
+                    HStack(spacing: 12) {
+                        Player(file: url)
+                        more.foregroundStyle(.secondary)
+                    }
+                case .original: EmptyView()
                 }
-            case .audio: Player(file: url)
-            case .text: EmptyView()
+            }
+            if let text = attachment.text, !text.isEmpty, text != item.text {
+                DisclosureGroup(label) {
+                    Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+                }
+                .font(.subheadline)
             }
         }
+    }
+
+    private var label: LocalizedStringKey {
+        switch attachment.kind {
+        case .image: "Text from the picture"
+        case .audio: "What was said"
+        case .original: "Original text"
+        }
+    }
+
+    private var more: some View {
+        Menu("More", systemImage: "ellipsis.circle.fill") {
+            Button(attachment.kind == .audio ? "Delete recording" : "Delete picture", systemImage: "trash", role: .destructive) { stack.remove(attachment) }
+        }
+        .labelStyle(.iconOnly).font(.title2)
     }
 }
 
 extension Item {
     var markdown: String {
-        ["# \(shownTitle)", description, contentText, transcript, tags.map { "#\($0.name)" }.joined(separator: " ")]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        ["# \(shownTitle)", preview, tags.map { "#\($0.name)" }.joined(separator: " ")]
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 }
 

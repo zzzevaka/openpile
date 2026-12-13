@@ -1,6 +1,6 @@
 //! Manual smoke test: cargo run -p putonstack-ai --example smoke -- <data_dir> <text|image.png|audio.wav> [model file]
 use putonstack_ai::Ai;
-use putonstack_core::{CaptureKind, Job};
+use putonstack_core::{Attachment, AttachmentKind, Job};
 
 #[tokio::main]
 async fn main() {
@@ -10,14 +10,15 @@ async fn main() {
         ai.set_model(putonstack_ai::ServerKind::Llama, file).expect("model file relative to models/");
     }
     let input = &args[2];
-    let (kind, text, path) = if input.ends_with(".png") {
-        (CaptureKind::Screenshot, None, Some(input.clone()))
+    let file = |kind| Attachment { id: "a".into(), kind, path: Some(input.clone()), text: None, in_text: false };
+    let (text, attachments) = if input.ends_with(".png") {
+        (None, vec![file(AttachmentKind::Image)])
     } else if input.ends_with(".wav") {
-        (CaptureKind::Audio, None, Some(input.clone()))
+        (None, vec![file(AttachmentKind::Audio)])
     } else {
-        (CaptureKind::Text, Some(input.clone()), None)
+        (Some(input.clone()), vec![])
     };
-    let job = Job { id: "x".into(), item_id: "x".into(), kind, attempts: 0, content_text: text, attachment_path: path };
+    let job = Job { id: "x".into(), item_id: "x".into(), attempts: 0, text, attachments };
     for i in 0..2 {
         let t = std::time::Instant::now();
         let res = ai.process(&job, &["work".into(), "personal".into()], "English").await;

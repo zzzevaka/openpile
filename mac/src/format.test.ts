@@ -1,23 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "./api";
-import { dateTimeLabel, displayTitle, fmtSecs, kindLabel, timeLabel, toMarkdown } from "./format";
+import { dateTimeLabel, displayTitle, fmtSecs, timeLabel, toMarkdown } from "./format";
 import { setLang } from "./i18n";
 
 setLang("ru");
 
 const item = (over: Partial<Item> = {}): Item => ({
   id: "1",
-  kind: "text",
   created_at: 0,
   updated_at: 0,
   title: "Позвонить в банк",
   title_source: "ai",
-  description: "Уточнить лимит",
-  description_source: "ai",
-  content_text: "позвонить в банк",
-  attachment_path: null,
-  transcript: null,
-  image_text: null,
+  text: "Уточнить лимит",
+  text_source: "ai",
+  preview: "Уточнить лимит",
+  attachments: [],
   tags: [{ id: "t", name: "личное дело" }],
   suggested_tags: [],
   job_status: "completed",
@@ -47,20 +44,16 @@ describe("timeLabel", () => {
 });
 
 describe("toMarkdown", () => {
-  it("renders title, description, tags and text", () => {
+  it("renders title, text and tags", () => {
     expect(toMarkdown(item())).toBe(
-      "## Позвонить в банк\n\nУточнить лимит\n\n#личное-дело\n\nпозвонить в банк\n",
+      "## Позвонить в банк\n\nУточнить лимит\n\n#личное-дело\n",
     );
   });
   it("quotes transcripts and links attachments", () => {
     const md = toMarkdown(
       item({
-        kind: "audio",
-        description: "",
         tags: [],
-        content_text: null,
-        transcript: "строка 1\nстрока 2",
-        attachment_path: "/Users/me/Library/Application Support/a.wav",
+        attachments: [{ id: "a", kind: "audio", path: "/Users/me/Library/Application Support/a.wav", text: "строка 1\nстрока 2" }],
       }),
     );
     expect(md).toContain("> строка 1\n> строка 2");
@@ -68,11 +61,10 @@ describe("toMarkdown", () => {
   });
 });
 
-describe("kindLabel", () => {
-  it("is Russian", () => expect(kindLabel("screenshot")).toBe("Скриншот"));
+describe("displayTitle", () => {
   it("labels an untitled item with its kind and time", () => {
     const at = new Date(2026, 11, 12, 14, 5).getTime();
-    expect(displayTitle(item({ kind: "screenshot", title: "", created_at: at }))).toMatch(/^Скриншот, 12 дек.*14:05$/);
+    expect(displayTitle(item({ title: "", created_at: at, attachments: [{ id: "p", kind: "image", path: "/a.png", text: null }] }))).toMatch(/^Картинка, 12 дек.*14:05$/);
     expect(displayTitle(item())).toBe("Позвонить в банк");
   });
 });

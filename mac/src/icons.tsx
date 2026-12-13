@@ -31,6 +31,16 @@ export function TrashIcon() {
   );
 }
 
+export function ImageIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <circle cx="5.5" cy="6.3" r="1" />
+      <path d="M2.5 11.5l3.5-3 2.5 2 2.5-2.5 2.5 2.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function TextIcon() {
   return (
     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">

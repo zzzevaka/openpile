@@ -6,7 +6,8 @@ use std::sync::Mutex;
 use putonstack_core::reminder::{local_ms, Reminder, Repeat, RepeatUnit};
 use putonstack_core::spoken::{Spoken, SpokenWhen};
 use putonstack_core::{
-    new_id, normalize_tag, now_ms, placeholder_title, resolve_field, AiOutput, CaptureKind, Id, ItemView, Job, JobStatus, Tag, TagError,
+    new_id, normalize_tag, now_ms, own_words, placeholder_title, resolve_field, same_words, AiOutput, Attachment, AttachmentKind, FieldSource,
+    Id, ItemView, Job, JobStatus, Tag, TagError,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
@@ -25,6 +26,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("0002_retry_backoff", include_str!("../migrations/0002_retry_backoff.sql")),
     ("0003_profiles", include_str!("../migrations/0003_profiles.sql")),
     ("0004_reminders", include_str!("../migrations/0004_reminders.sql")),
+    ("0005_attachments", include_str!("../migrations/0005_attachments.sql")),
 ];
 
 /// Cancels what is running or waiting for an item and queues a new job.
@@ -61,7 +63,25 @@ pub type Result<T> = std::result::Result<T, StorageError>;
 #[serde(rename_all = "lowercase")]
 pub enum UserField {
     Title,
-    Description,
+    Text,
+}
+
+/// A file for a note. The file is in its place already.
+#[derive(Debug, Clone, Copy)]
+pub struct NewAttachment<'a> {
+    pub kind: AttachmentKind,
+    pub path: &'a str,
+    /// What was heard in a recording, if it is part of the note's text already.
+    pub text: Option<&'a str>,
+}
+
+impl<'a> NewAttachment<'a> {
+    pub fn image(path: &'a str) -> Self {
+        Self { kind: AttachmentKind::Image, path, text: None }
+    }
+    pub fn audio(path: &'a str) -> Self {
+        Self { kind: AttachmentKind::Audio, path, text: None }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -264,34 +284,21 @@ impl Storage {
         Ok(())
     }
 
-    /// One transaction: item + processing job + FTS row.
-    pub fn create_item(
-        &self,
-        profile: &str,
-        kind: CaptureKind,
-        content_text: Option<&str>,
-        attachment_path: Option<&str>,
-    ) -> Result<Id> {
-        self.insert_item(profile, kind, content_text, attachment_path, None, now_ms())
+    /// One transaction: item + attachments + processing job + FTS row.
+    pub fn create_item(&self, profile: &str, text: Option<&str>, attachments: &[NewAttachment]) -> Result<Id> {
+        self.insert_item(profile, text, attachments, None, now_ms())
     }
 
     /// Like `create_item`, but the job is not claimable until `release_item`
     /// (or the next app start, see `recover_jobs`).
-    pub fn create_item_held(&self, profile: &str, kind: CaptureKind, attachment_path: &str) -> Result<Id> {
-        self.insert_item(profile, kind, None, Some(attachment_path), Some(HELD), now_ms())
+    pub fn create_item_held(&self, profile: &str, attachments: &[NewAttachment]) -> Result<Id> {
+        self.insert_item(profile, None, attachments, Some(HELD), now_ms())
     }
 
     /// A capture made earlier (UTC ms) and handed over now, as by the iPhone's share sheet
     /// while the app was closed. "Remind me in an hour" counts from that moment.
-    pub fn create_item_at(
-        &self,
-        profile: &str,
-        kind: CaptureKind,
-        content_text: Option<&str>,
-        attachment_path: Option<&str>,
-        at: i64,
-    ) -> Result<Id> {
-        self.insert_item(profile, kind, content_text, attachment_path, None, at)
+    pub fn create_item_at(&self, profile: &str, text: Option<&str>, attachments: &[NewAttachment], at: i64) -> Result<Id> {
+        self.insert_item(profile, text, attachments, None, at)
     }
 
     /// Ends the hold; a non-empty comment becomes the item's text.
@@ -314,22 +321,52 @@ impl Storage {
         Ok(())
     }
 
-    /// Adds a picture to a note without one; the text becomes what is said about it.
-    /// The card is made again, with the text in the picture.
-    pub fn attach_picture(&self, id: &str, path: &str) -> Result<()> {
+    /// Adds something to a note. The card is made again, with what is in it.
+    pub fn attach(&self, item_id: &str, attachment: NewAttachment) -> Result<Id> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        ensure_alive(&tx, id)?;
+        ensure_alive(&tx, item_id)?;
         let now = now_ms();
-        let n = tx.execute(
-            "UPDATE items SET kind='screenshot', attachment_path=?1, updated_at=?2, revision=revision+1
-             WHERE id=?3 AND attachment_path IS NULL",
-            params![path, now, id],
-        )?;
-        if n == 0 {
-            return Err(StorageError::Code("has_attachment"));
+        let id = insert_attachment(&tx, item_id, attachment, now)?;
+        touch(&tx, item_id, now)?;
+        // A job that waits for `release_item` goes on waiting and will see it too.
+        let held = "SELECT EXISTS(SELECT 1 FROM processing_jobs WHERE item_id=?1 AND status='pending' AND next_attempt_at=?2)";
+        if !tx.query_row(held, params![item_id, HELD], |r| r.get::<_, bool>(0))? {
+            restart(&tx, item_id, now)?;
         }
-        restart(&tx, id, now)?; // an answer that is under way is about the text alone
+        reindex(&tx, item_id)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// The file is the caller's to remove, see `files_of_deleted`. The card stays as it is.
+    pub fn remove_attachment(&self, id: &str) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let item_id = attachment_item(&tx, id)?;
+        let now = now_ms();
+        // What was said is the user's text and stays without the recording.
+        let words = own_words_of(&tx, &item_id)?;
+        if !words.is_empty() {
+            own_text(&tx, &item_id, &words)?;
+        }
+        tx.execute("UPDATE attachments SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE id=?2", params![now, id])?;
+        touch(&tx, &item_id, now)?;
+        reindex(&tx, &item_id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// What was read in a picture or heard in a recording. Kept at once, so it is there even
+    /// if no card can be made, and need not be done again.
+    pub fn set_attachment_text(&self, id: &str, text: &str) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let item_id = attachment_item(&tx, id)?;
+        let now = now_ms();
+        tx.execute("UPDATE attachments SET text=?1, updated_at=?2, revision=revision+1 WHERE id=?3", params![text, now, id])?;
+        touch(&tx, &item_id, now)?;
+        reindex(&tx, &item_id)?;
         tx.commit()?;
         Ok(())
     }
@@ -348,9 +385,8 @@ impl Storage {
     fn insert_item(
         &self,
         profile: &str,
-        kind: CaptureKind,
-        content_text: Option<&str>,
-        attachment_path: Option<&str>,
+        text: Option<&str>,
+        attachments: &[NewAttachment],
         next_attempt_at: Option<i64>,
         created_at: i64,
     ) -> Result<Id> {
@@ -360,10 +396,12 @@ impl Storage {
         let id = new_id();
         let now = now_ms();
         tx.execute(
-            "INSERT INTO items(id, kind, created_at, updated_at, device_id, content_text, attachment_path, profile_id)
-             VALUES (?1, ?2, ?3, ?8, ?4, ?5, ?6, ?7)",
-            params![id, kind.as_str(), created_at, self.device_id, content_text, attachment_path, profile, now],
+            "INSERT INTO items(id, created_at, updated_at, device_id, content_text, profile_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, created_at, now, self.device_id, text, profile],
         )?;
+        for a in attachments {
+            insert_attachment(&tx, &id, *a, created_at)?;
+        }
         tx.execute(
             "INSERT INTO processing_jobs(id, item_id, status, created_at, next_attempt_at) VALUES (?1, ?2, 'pending', ?3, ?4)",
             params![new_id(), id, now, next_attempt_at],
@@ -420,11 +458,13 @@ impl Storage {
             .collect::<std::result::Result<_, _>>()?;
         let ids: Vec<&str> = raws.iter().map(|r| r.id.as_str()).collect();
         let mut tags = tags_of(&conn, &ids)?;
+        let mut attachments = attachments_of(&conn, &ids)?;
         Ok(raws
             .into_iter()
             .map(|raw| {
                 let t = tags.remove(&raw.id).unwrap_or_default();
-                assemble(raw, t)
+                let a = attachments.remove(&raw.id).unwrap_or_default();
+                assemble(raw, t, a)
             })
             .collect())
     }
@@ -435,8 +475,13 @@ impl Storage {
         let tx = conn.transaction()?;
         let col = match field {
             UserField::Title => "title_user",
-            UserField::Description => "description_user",
+            UserField::Text => "description_user",
         };
+        let rewritten = matches!(load_item(&tx, id)?, Some(i) if i.text_source == FieldSource::Ai);
+        if let (UserField::Text, Some(text), false) = (field, value, rewritten) {
+            // Still the user's own words: an edit of the original, not another text next to it.
+            own_text(&tx, id, text)?;
+        }
         let n = tx.execute(
             &format!(
                 "UPDATE items SET {col}=?1, updated_at=?2, revision=revision+1 WHERE id=?3 AND deleted_at IS NULL"
@@ -510,9 +555,14 @@ impl Storage {
         let conn = self.read();
         let mut stmt = conn.prepare_cached(&format!("{ITEM_SELECT} WHERE i.deleted_at IS NULL AND m.item_id IS NOT NULL"))?;
         let rows = stmt.query_map([], raw_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        let mut attachments = attachments_of(&conn, &ids)?;
         Ok(rows
             .into_iter()
-            .map(|raw| assemble(raw, vec![]))
+            .map(|raw| {
+                let a = attachments.remove(&raw.id).unwrap_or_default();
+                assemble(raw, vec![], a)
+            })
             .filter(|i| i.reminder.as_ref().is_some_and(|r| r.next_at.is_some()))
             .collect())
     }
@@ -522,7 +572,7 @@ impl Storage {
         ensure_alive(&self.read(), item_id)
     }
 
-    /// Soft delete. The files are the caller's to remove, see `files_of_deleted_items`.
+    /// Soft delete. The files are the caller's to remove, see `files_of_deleted`.
     pub fn delete_item(&self, id: &str) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -543,22 +593,25 @@ impl Storage {
         Ok(())
     }
 
-    /// Id and file of deleted items that still have one no living item uses.
-    pub fn files_of_deleted_items(&self) -> Result<Vec<(Id, String)>> {
+    /// Id and file of attachments that are deleted, alone or with their note, and still have a
+    /// file that nothing else uses.
+    pub fn files_of_deleted(&self) -> Result<Vec<(Id, String)>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
-            "SELECT id, attachment_path FROM items d WHERE deleted_at IS NOT NULL AND attachment_path IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM items i WHERE i.deleted_at IS NULL AND i.attachment_path=d.attachment_path)",
+            "SELECT a.id, a.path FROM attachments a JOIN items i ON i.id=a.item_id
+             WHERE a.path IS NOT NULL AND (a.deleted_at IS NOT NULL OR i.deleted_at IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM attachments b JOIN items j ON j.id=b.item_id
+                               WHERE b.path=a.path AND b.deleted_at IS NULL AND j.deleted_at IS NULL)",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// The file of a deleted item is gone.
-    pub fn forget_file(&self, id: &str) -> Result<()> {
+    /// The file of a deleted attachment is gone.
+    pub fn forget_file(&self, attachment_id: &str) -> Result<()> {
         self.conn().execute(
-            "UPDATE items SET attachment_path=NULL, updated_at=?1, revision=revision+1 WHERE id=?2 AND deleted_at IS NOT NULL",
-            params![now_ms(), id],
+            "UPDATE attachments SET path=NULL, updated_at=?1, revision=revision+1 WHERE id=?2",
+            params![now_ms(), attachment_id],
         )?;
         Ok(())
     }
@@ -645,9 +698,9 @@ impl Storage {
     pub fn claim_next_job_at(&self, now: i64) -> Result<Option<Job>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let job = tx
+        let mut job = tx
             .query_row(
-                "SELECT j.id, j.item_id, i.kind, j.attempts, i.content_text, i.attachment_path
+                "SELECT j.id, j.item_id, j.attempts, i.content_text
                  FROM processing_jobs j JOIN items i ON i.id=j.item_id
                  WHERE j.status='pending' AND i.deleted_at IS NULL
                    AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?1)
@@ -657,15 +710,15 @@ impl Storage {
                     Ok(Job {
                         id: r.get(0)?,
                         item_id: r.get(1)?,
-                        kind: CaptureKind::parse(&r.get::<_, String>(2)?).unwrap_or(CaptureKind::Text),
-                        attempts: r.get(3)?,
-                        content_text: r.get(4)?,
-                        attachment_path: r.get(5)?,
+                        attempts: r.get(2)?,
+                        text: r.get(3)?,
+                        attachments: vec![],
                     })
                 },
             )
             .optional()?;
-        if let Some(j) = &job {
+        if let Some(j) = &mut job {
+            j.attachments = attachments_of(&tx, &[&j.item_id])?.remove(&j.item_id).unwrap_or_default();
             tx.execute(
                 "UPDATE processing_jobs SET status='running', started_at=?1, attempts=attempts+1, error=NULL, next_attempt_at=NULL WHERE id=?2",
                 params![now_ms(), j.id],
@@ -679,7 +732,6 @@ impl Storage {
         &self,
         job: &Job,
         output: &AiOutput,
-        transcript: Option<&str>,
         model: &str,
         prompt_version: &str,
     ) -> Result<()> {
@@ -697,8 +749,8 @@ impl Storage {
         }
         let rid = new_id();
         tx.execute(
-            "INSERT INTO processing_results(id, job_id, item_id, title, description, suggested_tags, transcript, image_text, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO processing_results(id, job_id, item_id, title, description, suggested_tags, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 rid,
                 job.id,
@@ -706,11 +758,17 @@ impl Storage {
                 output.title,
                 output.description,
                 serde_json::to_string(&output.tags).unwrap_or_else(|_| "[]".into()),
-                transcript,
-                (!output.image_text.is_empty()).then_some(&output.image_text),
                 now
             ],
         )?;
+        if !output.image_text.is_empty() {
+            // A model that sees the pictures itself tells the text of all of them at once.
+            tx.execute(
+                "UPDATE attachments SET text=?1, updated_at=?2, revision=revision+1 WHERE id=
+                   (SELECT id FROM attachments WHERE item_id=?3 AND kind='image' AND deleted_at IS NULL ORDER BY created_at, rowid LIMIT 1)",
+                params![output.image_text, now, job.item_id],
+            )?;
+        }
         tx.execute(
             "UPDATE items SET current_result_id=?1, updated_at=?2, revision=revision+1 WHERE id=?3",
             params![rid, now, job.item_id],
@@ -757,18 +815,6 @@ impl Storage {
         )?)
     }
 
-    /// Runs the latest jobs again that were completed with `model`, which the iPhone app
-    /// notes as "none" while its model was missing. The old result stays until the new one is there.
-    pub fn redo_completed(&self, model: &str) -> Result<usize> {
-        Ok(self.conn().execute(
-            "UPDATE processing_jobs AS j
-             SET status='pending', attempts=0, model=NULL, finished_at=NULL, next_attempt_at=NULL
-             WHERE status='completed' AND model=?1
-               AND NOT EXISTS (SELECT 1 FROM processing_jobs n WHERE n.item_id=j.item_id AND n.created_at>j.created_at)",
-            [model],
-        )?)
-    }
-
     /// Time until the earliest delayed retry, if one is waiting.
     pub fn next_retry_in(&self) -> Result<Option<std::time::Duration>> {
         let at: Option<i64> = self.read().query_row(
@@ -779,6 +825,44 @@ impl Storage {
         )?;
         Ok(at.map(|t| std::time::Duration::from_millis((t - now_ms()).max(0) as u64)))
     }
+}
+
+fn insert_attachment(conn: &Connection, item_id: &str, a: NewAttachment, now: i64) -> Result<Id> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO attachments(id, item_id, kind, path, text, in_text, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+        params![id, item_id, a.kind.as_str(), a.path, a.text, a.text.is_some(), now],
+    )?;
+    Ok(id)
+}
+
+/// The note of an attachment; NotFound unless both exist and are not deleted.
+fn attachment_item(conn: &Connection, id: &str) -> Result<Id> {
+    conn.query_row(
+        "SELECT i.id FROM attachments a JOIN items i ON i.id=a.item_id WHERE a.id=?1 AND a.deleted_at IS NULL AND i.deleted_at IS NULL",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or(StorageError::NotFound)
+}
+
+fn own_words_of(conn: &Connection, item_id: &str) -> Result<String> {
+    let text: Option<String> = conn.query_row("SELECT content_text FROM items WHERE id=?1", [item_id], |r| r.get(0))?;
+    let attachments = attachments_of(conn, &[item_id])?.remove(item_id).unwrap_or_default();
+    Ok(own_words(text.as_deref(), &attachments))
+}
+
+/// Makes `text` all of the user's own words: those of the recordings are part of it.
+fn own_text(conn: &Connection, item_id: &str, text: &str) -> Result<()> {
+    conn.execute("UPDATE items SET content_text=?1 WHERE id=?2", params![text, item_id])?;
+    conn.execute("UPDATE attachments SET in_text=1 WHERE item_id=?1 AND kind='audio' AND text IS NOT NULL", [item_id])?;
+    Ok(())
+}
+
+fn touch(conn: &Connection, item_id: &str, now: i64) -> Result<()> {
+    conn.execute("UPDATE items SET updated_at=?1, revision=revision+1 WHERE id=?2", params![now, item_id])?;
+    Ok(())
 }
 
 /// The item's profile; NotFound unless the item exists and is not deleted.
@@ -918,25 +1002,21 @@ struct LatestJob {
 
 struct RawItem {
     id: String,
-    kind: CaptureKind,
     created_at: i64,
     updated_at: i64,
     content_text: Option<String>,
-    attachment_path: Option<String>,
     title_user: Option<String>,
     description_user: Option<String>,
     ai_title: Option<String>,
     ai_description: Option<String>,
     suggested_tags: Option<String>,
-    transcript: Option<String>,
-    image_text: Option<String>,
     job: Option<LatestJob>,
     reminder: Option<Reminder>,
 }
 
 /// Item + current AI result + latest job in one row. Callers append WHERE/ORDER.
-const ITEM_SELECT: &str = "SELECT i.id, i.kind, i.created_at, i.updated_at, i.content_text, i.attachment_path,
-        i.title_user, i.description_user, r.title, r.description, r.suggested_tags, r.transcript, r.image_text,
+const ITEM_SELECT: &str = "SELECT i.id, i.created_at, i.updated_at, i.content_text,
+        i.title_user, i.description_user, r.title, r.description, r.suggested_tags,
         j.status, j.error, m.start_local, m.repeat_every, m.repeat_unit
  FROM items i
  LEFT JOIN processing_results r ON r.id=i.current_result_id
@@ -944,30 +1024,26 @@ const ITEM_SELECT: &str = "SELECT i.id, i.kind, i.created_at, i.updated_at, i.co
  LEFT JOIN processing_jobs j ON j.id=(SELECT id FROM processing_jobs WHERE item_id=i.id ORDER BY created_at DESC LIMIT 1)";
 
 fn reminder_from_row(r: &Row) -> rusqlite::Result<Option<Reminder>> {
-    let Some(start) = r.get::<_, Option<String>>(15)? else { return Ok(None) };
-    let unit = r.get::<_, Option<String>>(17)?.and_then(|u| RepeatUnit::parse(&u));
-    let repeat = r.get::<_, Option<u32>>(16)?.zip(unit).map(|(every, unit)| Repeat { every, unit });
+    let Some(start) = r.get::<_, Option<String>>(11)? else { return Ok(None) };
+    let unit = r.get::<_, Option<String>>(13)?.and_then(|u| RepeatUnit::parse(&u));
+    let repeat = r.get::<_, Option<u32>>(12)?.zip(unit).map(|(every, unit)| Repeat { every, unit });
     Ok(Reminder::new(&start, repeat, now_ms()))
 }
 
 fn raw_from_row(r: &Row) -> rusqlite::Result<RawItem> {
-    let job = r.get::<_, Option<String>>(13)?.map(|status| -> rusqlite::Result<LatestJob> {
-        Ok(LatestJob { status, error: r.get(14)? })
+    let job = r.get::<_, Option<String>>(9)?.map(|status| -> rusqlite::Result<LatestJob> {
+        Ok(LatestJob { status, error: r.get(10)? })
     });
     Ok(RawItem {
         id: r.get(0)?,
-        kind: CaptureKind::parse(&r.get::<_, String>(1)?).unwrap_or(CaptureKind::Text),
-        created_at: r.get(2)?,
-        updated_at: r.get(3)?,
-        content_text: r.get(4)?,
-        attachment_path: r.get(5)?,
-        title_user: r.get(6)?,
-        description_user: r.get(7)?,
-        ai_title: r.get(8)?,
-        ai_description: r.get(9)?,
-        suggested_tags: r.get(10)?,
-        transcript: r.get(11)?,
-        image_text: r.get(12)?,
+        created_at: r.get(1)?,
+        updated_at: r.get(2)?,
+        content_text: r.get(3)?,
+        title_user: r.get(4)?,
+        description_user: r.get(5)?,
+        ai_title: r.get(6)?,
+        ai_description: r.get(7)?,
+        suggested_tags: r.get(8)?,
         job: job.transpose()?,
         reminder: reminder_from_row(r)?,
     })
@@ -993,17 +1069,40 @@ fn tags_of(conn: &Connection, ids: &[&str]) -> Result<std::collections::HashMap<
     Ok(out)
 }
 
+/// Attachments of many items in one query, in the order they were added.
+fn attachments_of(conn: &Connection, ids: &[&str]) -> Result<std::collections::HashMap<String, Vec<Attachment>>> {
+    let mut out: std::collections::HashMap<String, Vec<Attachment>> = std::collections::HashMap::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    let json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
+    let mut stmt = conn.prepare_cached(
+        "SELECT item_id, id, kind, path, text, in_text FROM attachments
+         WHERE deleted_at IS NULL AND item_id IN (SELECT value FROM json_each(?1)) ORDER BY created_at, rowid",
+    )?;
+    let rows = stmt.query_map([json], |r| {
+        let kind = AttachmentKind::parse(&r.get::<_, String>(2)?).unwrap_or(AttachmentKind::Image);
+        Ok((r.get::<_, String>(0)?, Attachment { id: r.get(1)?, kind, path: r.get(3)?, text: r.get(4)?, in_text: r.get(5)? }))
+    })?;
+    for row in rows {
+        let (item, attachment) = row?;
+        out.entry(item).or_default().push(attachment);
+    }
+    Ok(out)
+}
+
 fn load_item(conn: &Connection, id: &str) -> Result<Option<ItemView>> {
     let raw = conn
         .query_row(&format!("{ITEM_SELECT} WHERE i.id=?1 AND i.deleted_at IS NULL"), [id], raw_from_row)
         .optional()?;
     let Some(raw) = raw else { return Ok(None) };
     let tags = tags_of(conn, &[id])?.remove(id).unwrap_or_default();
-    Ok(Some(assemble(raw, tags)))
+    let attachments = attachments_of(conn, &[id])?.remove(id).unwrap_or_default();
+    Ok(Some(assemble(raw, tags, attachments)))
 }
 
 /// Resolves user/AI/placeholder fields and filters suggestions already assigned.
-fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
+fn assemble(raw: RawItem, tags: Vec<Tag>, mut attachments: Vec<Attachment>) -> ItemView {
     let assigned: std::collections::HashSet<String> =
         tags.iter().filter_map(|t| normalize_tag(&t.name).ok()).collect();
     let suggested_tags: Vec<String> = raw
@@ -1015,31 +1114,34 @@ fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
         .filter(|t| normalize_tag(t).map(|n| !assigned.contains(&n)).unwrap_or(false))
         .collect();
 
-    let (title, title_source) = resolve_field(raw.title_user.as_deref(), raw.ai_title.as_deref(), || {
-        placeholder_title(raw.kind, raw.content_text.as_deref())
-    });
-    let (description, description_source) = resolve_field(
-        raw.description_user.as_deref(),
-        raw.ai_description.as_deref(),
-        String::new,
-    );
+    let words = own_words(raw.content_text.as_deref(), &attachments);
+    let (title, title_source) = resolve_field(raw.title_user.as_deref(), raw.ai_title.as_deref(), || placeholder_title(&words));
+    let (text, text_source) = resolve_field(raw.description_user.as_deref(), raw.ai_description.as_deref(), || words.clone());
+    // What the user wrote is not lost when the text has become another one.
+    if let Some(written) = raw.content_text.filter(|t| !t.trim().is_empty() && text_source != FieldSource::Placeholder && !same_words(t, &text)) {
+        attachments.push(Attachment {
+            id: format!("{}:original", raw.id),
+            kind: AttachmentKind::Original,
+            path: None,
+            text: Some(written),
+            in_text: false,
+        });
+    }
+    let preview = if same_words(&text, &title) { String::new() } else { text.clone() };
     let (job_status, job_error) = match raw.job {
         Some(j) => (JobStatus::parse(&j.status), j.error),
         None => (None, None),
     };
     ItemView {
         id: raw.id,
-        kind: raw.kind,
         created_at: raw.created_at,
         updated_at: raw.updated_at,
         title,
         title_source,
-        description,
-        description_source,
-        content_text: raw.content_text,
-        attachment_path: raw.attachment_path,
-        transcript: raw.transcript,
-        image_text: raw.image_text,
+        text,
+        text_source,
+        preview,
+        attachments,
         tags,
         suggested_tags,
         job_status,
@@ -1052,15 +1154,12 @@ fn assemble(raw: RawItem, tags: Vec<Tag>) -> ItemView {
 fn reindex(conn: &Connection, id: &str) -> Result<()> {
     conn.execute("DELETE FROM items_fts WHERE item_id=?1", [id])?;
     let Some(item) = load_item(conn, id)? else { return Ok(()) };
-    let body = [item.content_text.as_deref(), item.transcript.as_deref(), item.image_text.as_deref()]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join("\n");
+    // With the original text, which is one of the attachments.
+    let body = item.attachments.iter().filter_map(|a| a.text.as_deref()).collect::<Vec<_>>().join("\n");
     let tags = item.tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(" ");
     conn.execute(
         "INSERT INTO items_fts(item_id, title, description, body, tags) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![id, item.title, item.description, body, tags],
+        params![id, item.title, item.text, body, tags],
     )?;
     Ok(())
 }
@@ -1068,7 +1167,6 @@ fn reindex(conn: &Connection, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putonstack_core::FieldSource;
 
     fn store() -> (tempfile::TempDir, Storage) {
         let dir = tempfile::tempdir().unwrap();
@@ -1088,7 +1186,7 @@ mod tests {
     #[test]
     fn capture_process_and_user_priority() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("купить молоко и хлеб"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("купить молоко и хлеб"), &[]).unwrap();
         let item = s.get_item(&id).unwrap();
         assert_eq!(item.title_source, FieldSource::Placeholder);
         assert_eq!(item.job_status, Some(JobStatus::Pending));
@@ -1097,7 +1195,7 @@ mod tests {
         s.set_user_field(&id, UserField::Title, Some("Моё")).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         assert_eq!(job.item_id, id);
-        s.complete_job(&job, &ai("Покупки"), None, "m", "text.v1").unwrap();
+        s.complete_job(&job, &ai("Покупки"), "m", "text.v1").unwrap();
         let item = s.get_item(&id).unwrap();
         assert_eq!(item.title, "Моё");
         assert_eq!(item.title_source, FieldSource::User);
@@ -1112,9 +1210,9 @@ mod tests {
     #[test]
     fn tags_dedupe_and_suggestions_filter() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
-        s.complete_job(&job, &ai("t"), None, "m", "v").unwrap();
+        s.complete_job(&job, &ai("t"), "m", "v").unwrap();
         let a = s.assign_tag(&id, "дизайн").unwrap();
         let b = s.assign_tag(&id, "ДИЗАЙН").unwrap();
         assert_eq!(a.id, b.id);
@@ -1127,8 +1225,8 @@ mod tests {
     #[test]
     fn search_fts_and_like() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("Позвонить в банк насчёт карты"), None).unwrap();
-        s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("other note"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("Позвонить в банк насчёт карты"), &[]).unwrap();
+        s.create_item(&s.active_profile().unwrap(), Some("other note"), &[]).unwrap();
         let r = s.list_items(&s.active_profile().unwrap(), Some("банк")).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].id, id);
@@ -1141,7 +1239,7 @@ mod tests {
     #[test]
     fn delete_and_recover() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap();
         s.claim_next_job().unwrap().unwrap();
         assert_eq!(s.recover_jobs().unwrap(), 1);
         s.delete_item(&id).unwrap();
@@ -1155,11 +1253,11 @@ mod tests {
         let path = dir.path().join("db.sqlite");
         let (id, device) = {
             let s = Storage::open(&path).unwrap();
-            (s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap(), s.device_id.clone())
+            (s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap(), s.device_id.clone())
         };
         let s = Storage::open(&path).unwrap();
         assert_eq!(s.device_id, device);
-        assert_eq!(s.get_item(&id).unwrap().content_text.as_deref(), Some("x"));
+        assert_eq!(s.get_item(&id).unwrap().text, "x");
         let backups = std::fs::read_dir(dir.path())
             .unwrap()
             .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("bak-"))
@@ -1181,10 +1279,10 @@ mod tests {
     fn requeue_takes_only_the_named_failure() {
         let (_d, s) = store();
         let p = s.active_profile().unwrap();
-        let missing = s.create_item(&p, CaptureKind::Text, Some("a"), None).unwrap();
+        let missing = s.create_item(&p, Some("a"), &[]).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         s.fail_job(&job.id, "model file missing: /x", None).unwrap();
-        let other = s.create_item(&p, CaptureKind::Text, Some("b"), None).unwrap();
+        let other = s.create_item(&p, Some("b"), &[]).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         s.fail_job(&job.id, "bad output", None).unwrap();
 
@@ -1198,7 +1296,7 @@ mod tests {
     #[test]
     fn retry_then_fail_is_visible_on_card() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Screenshot, None, Some("/tmp/x.png")).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), None, &[NewAttachment::image("/tmp/x.png")]).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         assert_eq!(job.attempts, 0);
         s.fail_job(&job.id, "crash", Some(std::time::Duration::from_secs(60))).unwrap();
@@ -1206,10 +1304,10 @@ mod tests {
         assert!(s.claim_next_job().unwrap().is_none(), "retry waits for its time");
         let wait = s.next_retry_in().unwrap().unwrap();
         assert!(wait > std::time::Duration::from_secs(50) && wait <= std::time::Duration::from_secs(60));
-        let other = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("next"), None).unwrap();
+        let other = s.create_item(&s.active_profile().unwrap(), Some("next"), &[]).unwrap();
         let j2 = s.claim_next_job().unwrap().unwrap();
         assert_eq!(j2.item_id, other, "a delayed retry does not block other jobs");
-        s.complete_job(&j2, &ai("t"), None, "m", "v").unwrap();
+        s.complete_job(&j2, &ai("t"), "m", "v").unwrap();
         let job = s.claim_next_job_at(now_ms() + 61_000).unwrap().unwrap();
         assert_eq!(job.attempts, 1);
         s.fail_job(&job.id, "bad output", None).unwrap();
@@ -1223,11 +1321,11 @@ mod tests {
     #[test]
     fn stale_job_result_is_rejected() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         s.recover_jobs().unwrap(); // e.g. app restarted meanwhile
         assert!(matches!(
-            s.complete_job(&job, &ai("t"), None, "m", "v"),
+            s.complete_job(&job, &ai("t"), "m", "v"),
             Err(StorageError::NotFound)
         ));
         assert_eq!(s.get_item(&id).unwrap().title_source, FieldSource::Placeholder);
@@ -1236,22 +1334,25 @@ mod tests {
     #[test]
     fn completed_job_indexes_transcript() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Audio, None, Some("/tmp/a.wav")).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), None, &[NewAttachment::audio("/tmp/a.wav")]).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
-        s.complete_job(&job, &ai("Голос"), Some("расшифровка встречи"), "Qwen", "card.v1").unwrap();
+        s.set_attachment_text(&job.attachments[0].id, "расшифровка встречи").unwrap();
+        assert_eq!(s.get_item(&id).unwrap().text, "расшифровка встречи", "there before the card");
+        s.complete_job(&job, &ai("Голос"), "Qwen", "card.v1").unwrap();
         let item = s.get_item(&id).unwrap();
         assert_eq!(item.job_status, Some(JobStatus::Completed));
-        assert_eq!(item.transcript.as_deref(), Some("расшифровка встречи"));
+        assert_eq!(item.text, "desc");
+        assert_eq!(item.attachments.len(), 1, "what was said stays with the recording");
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("встреч")).unwrap().len(), 1, "transcript is searchable");
     }
 
     #[test]
     fn search_follows_edits_and_tags() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("alpha"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("alpha"), &[]).unwrap();
         s.set_user_field(&id, UserField::Title, Some("Квартальный отчёт")).unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("квартал")).unwrap().len(), 1, "user title indexed");
-        s.set_user_field(&id, UserField::Description, Some("про бюджет")).unwrap();
+        s.set_user_field(&id, UserField::Text, Some("про бюджет")).unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("бюджет")).unwrap().len(), 1, "user description indexed");
         s.assign_tag(&id, "финансы").unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("финанс")).unwrap().len(), 1, "tag names indexed");
@@ -1261,7 +1362,7 @@ mod tests {
     fn another_process_can_write_and_is_noticed() {
         let (dir, s) = store();
         let other = Storage::open(&dir.path().join("db.sqlite")).unwrap();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap();
         let before = s.version().unwrap();
         assert_eq!(s.version().unwrap(), before);
         other.assign_tag(&id, "Агент").unwrap();
@@ -1280,8 +1381,8 @@ mod tests {
     #[test]
     fn search_escapes_special_characters() {
         let (_d, s) = store();
-        s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("скидка 50% на всё"), None).unwrap();
-        s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("цена 500"), None).unwrap();
+        s.create_item(&s.active_profile().unwrap(), Some("скидка 50% на всё"), &[]).unwrap();
+        s.create_item(&s.active_profile().unwrap(), Some("цена 500"), &[]).unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("0%")).unwrap().len(), 1, "% is literal in LIKE");
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("\"50%")).unwrap().len(), 0, "quote does not break FTS");
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("  ")).unwrap().len(), 2, "blank query = no filter");
@@ -1290,8 +1391,8 @@ mod tests {
     #[test]
     fn unassign_and_counts_ignore_deleted_items() {
         let (_d, s) = store();
-        let a = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("a"), None).unwrap();
-        let b = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("b"), None).unwrap();
+        let a = s.create_item(&s.active_profile().unwrap(), Some("a"), &[]).unwrap();
+        let b = s.create_item(&s.active_profile().unwrap(), Some("b"), &[]).unwrap();
         let t = s.assign_tag(&a, "work").unwrap();
         s.assign_tag(&b, "Work").unwrap();
         assert_eq!(s.list_tags(&s.active_profile().unwrap()).unwrap()[0].count, 2);
@@ -1307,7 +1408,7 @@ mod tests {
     #[test]
     fn short_query_is_case_insensitive_for_cyrillic() {
         let (_d, s) = store();
-        s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("Яблоко"), None).unwrap();
+        s.create_item(&s.active_profile().unwrap(), Some("Яблоко"), &[]).unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("яб")).unwrap().len(), 1);
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("ЯБ")).unwrap().len(), 1);
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("яблок")).unwrap().len(), 1, "trigram path folds case too");
@@ -1316,18 +1417,18 @@ mod tests {
     #[test]
     fn held_item_waits_for_its_comment() {
         let (_d, s) = store();
-        let id = s.create_item_held(&s.active_profile().unwrap(), CaptureKind::Screenshot, "/tmp/a.png").unwrap();
+        let id = s.create_item_held(&s.active_profile().unwrap(), &[NewAttachment::image("/tmp/a.png")]).unwrap();
         assert!(s.claim_next_job().unwrap().is_none());
         s.release_item(&id, Some("  оплатить счёт ")).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
-        assert_eq!(job.content_text.as_deref(), Some("оплатить счёт"));
+        assert_eq!(job.text.as_deref(), Some("оплатить счёт"));
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("счёт")).unwrap().len(), 1, "comment is searchable");
 
         // No comment: released as is. App restart with the dialog open: released too.
-        let id = s.create_item_held(&s.active_profile().unwrap(), CaptureKind::Screenshot, "/tmp/b.png").unwrap();
+        let id = s.create_item_held(&s.active_profile().unwrap(), &[NewAttachment::image("/tmp/b.png")]).unwrap();
         s.release_item(&id, Some(" ")).unwrap();
-        assert_eq!(s.claim_next_job().unwrap().unwrap().content_text, None);
-        let id = s.create_item_held(&s.active_profile().unwrap(), CaptureKind::Screenshot, "/tmp/c.png").unwrap();
+        assert_eq!(s.claim_next_job().unwrap().unwrap().text, None);
+        let id = s.create_item_held(&s.active_profile().unwrap(), &[NewAttachment::image("/tmp/c.png")]).unwrap();
         s.recover_jobs().unwrap();
         s.delete_item(&id).unwrap();
         assert!(matches!(s.release_item(&id, Some("x")), Err(StorageError::NotFound)));
@@ -1337,38 +1438,38 @@ mod tests {
     #[test]
     fn clear_removes_everything_and_cancels_jobs() {
         let (_d, s) = store();
-        s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("alpha"), None).unwrap();
-        s.create_item_held(&s.active_profile().unwrap(), CaptureKind::Screenshot, "/tmp/a.png").unwrap();
+        s.create_item(&s.active_profile().unwrap(), Some("alpha"), &[]).unwrap();
+        s.create_item_held(&s.active_profile().unwrap(), &[NewAttachment::image("/tmp/a.png")]).unwrap();
         let running = s.claim_next_job().unwrap().unwrap();
         assert_eq!(s.clear_items(&s.active_profile().unwrap()).unwrap(), 2);
         assert!(s.list_items(&s.active_profile().unwrap(), None).unwrap().is_empty());
         assert!(s.list_items(&s.active_profile().unwrap(), Some("alpha")).unwrap().is_empty());
         assert_eq!(s.pending_count().unwrap(), 0);
-        assert!(s.complete_job(&running, &ai("late"), None, "m", "v").is_err());
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("new"), None).unwrap();
+        assert!(s.complete_job(&running, &ai("late"), "m", "v").is_err());
+        let id = s.create_item(&s.active_profile().unwrap(), Some("new"), &[]).unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), None).unwrap()[0].id, id);
     }
 
     #[test]
     fn deleting_cancels_running_job() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
         s.delete_item(&id).unwrap();
         assert_eq!(s.pending_count().unwrap(), 0);
-        assert!(matches!(s.complete_job(&job, &ai("t"), None, "m", "v"), Err(StorageError::NotFound)));
+        assert!(matches!(s.complete_job(&job, &ai("t"), "m", "v"), Err(StorageError::NotFound)));
         assert!(matches!(s.delete_item(&id), Err(StorageError::NotFound)));
     }
 
     #[test]
     fn list_batches_tags_and_jobs_per_item() {
         let (_d, s) = store();
-        let a = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("a"), None).unwrap();
-        let b = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("b"), None).unwrap();
+        let a = s.create_item(&s.active_profile().unwrap(), Some("a"), &[]).unwrap();
+        let b = s.create_item(&s.active_profile().unwrap(), Some("b"), &[]).unwrap();
         s.assign_tag(&a, "one").unwrap();
         s.assign_tag(&a, "two").unwrap();
         let job = s.claim_next_job().unwrap().unwrap();
-        s.complete_job(&job, &ai("A"), None, "m", "v").unwrap();
+        s.complete_job(&job, &ai("A"), "m", "v").unwrap();
         let list = s.list_items(&s.active_profile().unwrap(), None).unwrap();
         let get = |id: &str| list.iter().find(|i| i.id == id).unwrap();
         let names: Vec<_> = get(&a).tags.iter().map(|t| t.name.as_str()).collect();
@@ -1382,7 +1483,7 @@ mod tests {
     #[test]
     fn reads_do_not_wait_for_the_writer() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap();
         let _writer = s.conn(); // e.g. the worker inside a long transaction
         assert_eq!(s.list_items(&s.active_profile().unwrap(), None).unwrap().len(), 1);
         assert_eq!(s.get_item(&id).unwrap().id, id);
@@ -1393,7 +1494,7 @@ mod tests {
     fn readers_see_committed_writes_and_cannot_write() {
         let (_d, s) = store();
         assert!(s.list_items(&s.active_profile().unwrap(), None).unwrap().is_empty());
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("новое"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("новое"), &[]).unwrap();
         assert_eq!(s.list_items(&s.active_profile().unwrap(), None).unwrap()[0].id, id);
         assert!(s.read().execute("DELETE FROM items", []).is_err(), "query_only");
     }
@@ -1404,7 +1505,7 @@ mod tests {
         let path = dir.path().join("db.sqlite");
         {
             let s = Storage::open(&path).unwrap();
-            s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("старая"), None).unwrap();
+            s.create_item(&s.active_profile().unwrap(), Some("старая"), &[]).unwrap();
             // Roll the file back to the 0001 schema, as on a PoC install from before.
             s.conn()
                 .execute_batch(
@@ -1427,7 +1528,7 @@ mod tests {
     #[test]
     fn edits_on_deleted_items_fail() {
         let (_d, s) = store();
-        let id = s.create_item(&s.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = s.create_item(&s.active_profile().unwrap(), Some("x"), &[]).unwrap();
         s.delete_item(&id).unwrap();
         assert!(matches!(s.get_item(&id), Err(StorageError::NotFound)));
         assert!(matches!(
@@ -1443,14 +1544,14 @@ mod tests {
         let (_d, s) = store();
         let home = s.active_profile().unwrap();
         s.name_first_profile("Личный").unwrap();
-        let a = s.create_item(&home, CaptureKind::Text, Some("общая заметка"), None).unwrap();
+        let a = s.create_item(&home, Some("общая заметка"), &[]).unwrap();
         s.assign_tag(&a, "план").unwrap();
 
         let work = s.create_profile("  Рабочий ").unwrap();
         assert_eq!(s.active_profile().unwrap(), work, "a new profile becomes active");
         assert!(s.list_items(&work, Some("")).unwrap().is_empty());
         assert!(s.list_tags(&work).unwrap().is_empty());
-        let b = s.create_item(&work, CaptureKind::Text, Some("общая работа"), None).unwrap();
+        let b = s.create_item(&work, Some("общая работа"), &[]).unwrap();
         s.assign_tag(&b, "ПЛАН").unwrap();
         assert_eq!(s.list_items(&work, Some("общая")).unwrap().len(), 1);
         assert_eq!(s.frequent_tag_names(&b, 5).unwrap(), vec!["ПЛАН".to_string()]);
@@ -1478,13 +1579,13 @@ mod tests {
         s.rename_profile(&home, "home").unwrap();
 
         let work = s.create_profile("Work").unwrap();
-        s.create_item(&work, CaptureKind::Text, Some("x"), None).unwrap();
+        s.create_item(&work, Some("x"), &[]).unwrap();
         s.delete_profile(&work).unwrap();
         assert_eq!(s.active_profile().unwrap(), home);
         assert_eq!(s.pending_count().unwrap(), 0);
         assert!(matches!(s.select_profile(&work), Err(StorageError::NotFound)));
         // A recording started in the deleted profile is not lost.
-        s.create_item(&work, CaptureKind::Audio, None, Some("/a.wav")).unwrap();
+        s.create_item(&work, None, &[NewAttachment::audio("/a.wav")]).unwrap();
         assert_eq!(s.list_items(&home, Some("")).unwrap().len(), 1);
         s.create_profile("Work").unwrap(); // the name is free again
     }
@@ -1493,7 +1594,7 @@ mod tests {
     fn reminder_set_replace_remove() {
         let (_d, s) = store();
         let p = s.active_profile().unwrap();
-        let id = s.create_item(&p, CaptureKind::Text, Some("a"), None).unwrap();
+        let id = s.create_item(&p, Some("a"), &[]).unwrap();
         let daily = Some(Repeat { every: 1, unit: RepeatUnit::Day });
         assert!(matches!(s.set_reminder(&id, "2020-01-01T09:00", None), Err(StorageError::Code("reminder_past"))));
         assert!(matches!(s.set_reminder(&id, "soon", None), Err(StorageError::Code("reminder_invalid"))));
@@ -1530,7 +1631,12 @@ mod tests {
                 "INSERT INTO items(id, kind, created_at, updated_at, device_id, content_text) VALUES ('i','text',1,1,'d','старая');
                  INSERT INTO items_fts VALUES ('i','старая','','старая','Дом');
                  INSERT INTO tags(id, name, norm, created_at, updated_at) VALUES ('t','Дом','дом',1,1);
-                 INSERT INTO item_tags VALUES ('i','t',1);",
+                 INSERT INTO item_tags VALUES ('i','t',1);
+                 INSERT INTO items(id, kind, created_at, updated_at, device_id, content_text, attachment_path, current_result_id)
+                   VALUES ('p','screenshot',2,2,'d','оплатить','/p.png','rp'), ('v','audio',3,3,'d',NULL,'/v.wav','rv');
+                 INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES ('jp','p','completed',2), ('jv','v','completed',3);
+                 INSERT INTO processing_results(id, job_id, item_id, title, description, transcript, image_text, created_at)
+                   VALUES ('rp','jp','p','Счёт','За свет',NULL,'148 EUR',2), ('rv','jv','v','Звонок','','позвонить Ане',NULL,3);",
             )
             .unwrap();
         }
@@ -1541,8 +1647,104 @@ mod tests {
         assert_eq!(items[0].tags[0].id, "t");
         s.assign_tag("i", "дом").unwrap();
         assert_eq!(s.list_tags(&p).unwrap().len(), 1);
+        let picture = s.get_item("p").unwrap();
+        assert_eq!((picture.title.as_str(), picture.text.as_str()), ("Счёт", "За свет"));
+        let kinds: Vec<_> = picture.attachments.iter().map(|a| (a.kind, a.path.as_deref(), a.text.as_deref())).collect();
+        assert_eq!(kinds, [(AttachmentKind::Image, Some("/p.png"), Some("148 EUR")), (AttachmentKind::Original, None, Some("оплатить"))]);
+        let voice = s.get_item("v").unwrap();
+        assert_eq!((voice.text.as_str(), voice.attachments[0].kind), ("позвонить Ане", AttachmentKind::Audio));
+        assert_ne!(voice.attachments[0].id, picture.attachments[0].id);
         let broken: i64 =
             s.conn().query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
         assert_eq!(broken, 0);
+    }
+
+    #[test]
+    fn the_original_text_becomes_an_attachment_when_the_ai_changes_it() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let id = s.create_item(&p, Some("зуб болит, в среду в 16 стоматолог"), &[]).unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!((item.text.as_str(), item.attachments.len()), ("зуб болит, в среду в 16 стоматолог", 0));
+        assert_eq!(item.preview, "", "the title says it all");
+
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.complete_job(&job, &AiOutput { description: String::new(), ..ai("Стоматолог") }, "m", "v").unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!((item.text.as_str(), item.attachments.len()), ("зуб болит, в среду в 16 стоматолог", 0), "only a title");
+
+        s.redo_item(&id).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.complete_job(&job, &ai("Стоматолог"), "m", "v").unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!(item.text, "desc");
+        assert_eq!(item.attachments[0].kind, AttachmentKind::Original);
+        assert_eq!(item.attachments[0].text.as_deref(), Some("зуб болит, в среду в 16 стоматолог"));
+        assert_eq!(s.list_items(&p, Some("болит")).unwrap().len(), 1, "and is found");
+    }
+
+    #[test]
+    fn several_attachments_of_one_note() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let dictated = NewAttachment { text: Some("купить билеты"), ..NewAttachment::audio("/a.wav") };
+        let id = s.create_item(&p, Some("купить билеты"), &[dictated, NewAttachment::image("/1.png")]).unwrap();
+        let old = s.claim_next_job().unwrap().unwrap();
+        assert_eq!(old.own_words(), "купить билеты", "not twice");
+
+        let second = s.attach(&id, NewAttachment::image("/2.png")).unwrap();
+        assert!(s.complete_job(&old, &ai("t"), "m", "v").is_err(), "made without the second picture");
+        let job = s.claim_next_job().unwrap().unwrap();
+        let paths: Vec<_> = job.of_kind(AttachmentKind::Image).filter_map(|a| a.path.clone()).collect();
+        assert_eq!(paths, ["/1.png", "/2.png"]);
+        s.complete_job(&job, &AiOutput { image_text: "рейс 4471".into(), ..ai("Билеты") }, "m", "v").unwrap();
+        assert_eq!(s.list_items(&p, Some("4471")).unwrap().len(), 1);
+
+        s.remove_attachment(&second).unwrap();
+        assert!(s.files_of_deleted().unwrap().iter().any(|(a, path)| *a == second && path == "/2.png"));
+        s.forget_file(&second).unwrap();
+        assert!(s.files_of_deleted().unwrap().is_empty());
+        assert!(matches!(s.remove_attachment(&second), Err(StorageError::NotFound)));
+        s.delete_item(&id).unwrap();
+        assert_eq!(s.files_of_deleted().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn editing_the_own_words_makes_no_second_text() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let id = s.create_item(&p, None, &[NewAttachment::audio("/a.wav")]).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        s.set_attachment_text(&job.attachments[0].id, "позвонить Анне").unwrap();
+        s.set_user_field(&id, UserField::Text, Some("позвонить Ане")).unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!((item.text.as_str(), item.attachments.len()), ("позвонить Ане", 1));
+        s.redo_item(&id).unwrap();
+        assert_eq!(s.claim_next_job().unwrap().unwrap().own_words(), "позвонить Ане");
+    }
+
+    #[test]
+    fn what_was_said_stays_without_the_recording() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let id = s.create_item(&p, None, &[NewAttachment::audio("/a.wav")]).unwrap();
+        let audio = s.claim_next_job().unwrap().unwrap().attachments[0].id.clone();
+        s.set_attachment_text(&audio, "позвонить Ане").unwrap();
+        s.remove_attachment(&audio).unwrap();
+        let item = s.get_item(&id).unwrap();
+        assert_eq!((item.text.as_str(), item.attachments.len()), ("позвонить Ане", 0));
+    }
+
+    #[test]
+    fn a_dictated_comment_does_not_end_the_hold() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let id = s.create_item_held(&p, &[NewAttachment::image("/a.png")]).unwrap();
+        s.attach(&id, NewAttachment { text: Some("для Ани"), ..NewAttachment::audio("/a.wav") }).unwrap();
+        assert!(s.claim_next_job().unwrap().is_none());
+        s.release_item(&id, Some("для Ани")).unwrap();
+        let job = s.claim_next_job().unwrap().unwrap();
+        assert_eq!((job.attachments.len(), job.own_words().as_str()), (2, "для Ани"));
+        assert!(s.claim_next_job().unwrap().is_none());
     }
 }

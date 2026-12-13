@@ -4,7 +4,7 @@ use putonstack_ai::models::{default_file, default_repo, DownloadState, Installed
 use putonstack_ai::prompts::PromptKind;
 use putonstack_ai::{RuntimeStatus, ServerKind};
 use putonstack_core::reminder::Repeat;
-use putonstack_core::{CaptureKind, Id, ItemView};
+use putonstack_core::{AttachmentKind, Id, ItemView};
 use putonstack_storage::{Profile, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -35,7 +35,7 @@ pub fn quick_add(app: AppHandle, state: tauri::State<AppState>, text: String) ->
         return Err("empty_note".into());
     }
     let profile = state.storage.active_profile().map_err(err)?;
-    let id = state.storage.create_item(&profile, CaptureKind::Text, Some(text), None).map_err(err)?;
+    let id = state.storage.create_item(&profile, Some(text), &[]).map_err(err)?;
     state.jobs.notify_one();
     windows::hide_quick_add(&app);
     notify_changed(&app, Some(&id));
@@ -45,6 +45,30 @@ pub fn quick_add(app: AppHandle, state: tauri::State<AppState>, text: String) ->
 #[tauri::command]
 pub fn set_field(app: AppHandle, state: tauri::State<AppState>, id: String, field: UserField, value: Option<String>) -> CmdResult<()> {
     state.storage.set_user_field(&id, field, value.as_deref()).map_err(err)?;
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+/// Another picture for a note: the body is the file, the headers tell which note.
+#[tauri::command(async)]
+pub fn attach_image(app: AppHandle, state: tauri::State<AppState>, request: tauri::ipc::Request) -> CmdResult<()> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no file".into()) };
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let (id, extension) = (header("item"), header("extension"));
+    let extension = if extension.chars().all(|c| c.is_ascii_alphanumeric()) && !extension.is_empty() { extension } else { "png".into() };
+    let name = format!("{}.{extension}", uuid::Uuid::now_v7());
+    let staged = pipeline::staging_path(&state.data_dir, &name).map_err(err)?;
+    std::fs::write(&staged, bytes).map_err(err)?;
+    pipeline::attach(&state.storage, &state.data_dir, &id, AttachmentKind::Image, &staged, &name, None)?;
+    state.jobs.notify_one();
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn remove_attachment(app: AppHandle, state: tauri::State<AppState>, id: String, attachment: String) -> CmdResult<()> {
+    state.storage.remove_attachment(&attachment).map_err(err)?;
+    cleanup::spawn(&app);
     notify_changed(&app, Some(&id));
     Ok(())
 }
@@ -303,8 +327,8 @@ pub async fn status(state: tauri::State<'_, AppState>) -> CmdResult<Status> {
         screen_permission: putonstack_macos::screen_capture_allowed(),
         data_dir: state.data_dir.display().to_string(),
         process_notes: pipeline::ai_enabled(&state.storage),
-        process_screenshots: pipeline::processing_enabled(&state.storage, CaptureKind::Screenshot),
-        process_audio: pipeline::processing_enabled(&state.storage, CaptureKind::Audio),
+        process_screenshots: pipeline::processing_enabled(&state.storage, AttachmentKind::Image),
+        process_audio: pipeline::processing_enabled(&state.storage, AttachmentKind::Audio),
     })
 }
 
@@ -319,7 +343,7 @@ pub fn set_ai(app: AppHandle, state: tauri::State<AppState>, on: bool) -> CmdRes
 
 /// Turns AI processing of screenshots or audio on or off.
 #[tauri::command]
-pub fn set_processing(app: AppHandle, state: tauri::State<AppState>, kind: CaptureKind, on: bool) -> CmdResult<()> {
+pub fn set_processing(app: AppHandle, state: tauri::State<AppState>, kind: AttachmentKind, on: bool) -> CmdResult<()> {
     pipeline::set_processing(&state.storage, kind, on).map_err(err)?;
     state.jobs.notify_one(); // queued captures of this kind are dropped right away
     refresh_tray(&app);
@@ -415,7 +439,7 @@ pub async fn download_model(
 #[tauri::command]
 pub async fn download_default_models(app: AppHandle, state: tauri::State<'_, AppState>) -> CmdResult<()> {
     for kind in [ServerKind::Llama, ServerKind::Whisper] {
-        let needed = kind == ServerKind::Llama || pipeline::processing_enabled(&state.storage, CaptureKind::Audio);
+        let needed = kind == ServerKind::Llama || pipeline::processing_enabled(&state.storage, AttachmentKind::Audio);
         if !needed || state.ai.model_present(kind) {
             continue;
         }

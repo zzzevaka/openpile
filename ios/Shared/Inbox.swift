@@ -1,16 +1,19 @@
 import Foundation
 
-enum CaptureKind: String, Codable {
-    case text, screenshot, audio
+enum AttachmentKind: String, Codable {
+    case image, audio
+    /// What the user wrote, if the note's text has become another one.
+    case original
 }
 
 /// Where the share sheet puts its captures: a folder that it shares with the app, which
 /// takes them over when it runs. Only the app opens the database.
 enum Inbox {
     struct Capture: Codable {
-        var kind: CaptureKind
         var text: String?
-        /// Next to the JSON.
+        /// Pictures, next to the JSON.
+        var files: [String]?
+        /// As captures were until a note could have several pictures.
         var file: String?
         /// UTC ms. "In an hour" counts from here.
         var at: Int64
@@ -29,21 +32,21 @@ enum Inbox {
         return dir
     }
 
-    static func put(_ kind: CaptureKind, text: String?, data: Data? = nil, fileExtension: String = "", folder: URL? = nil) throws {
+    static func put(text: String?, pictures: [(data: Data, fileExtension: String)] = [], folder: URL? = nil) throws {
         let dir = try inbox(folder)
         let name = UUID().uuidString
-        var capture = Capture(kind: kind, text: text, file: nil, at: Int64(Date.now.timeIntervalSince1970 * 1000))
-        if let data {
-            let file = "\(name).\(fileExtension)"
-            try data.write(to: dir.appending(path: file), options: .atomic)
-            capture.file = file
+        var files: [String] = []
+        for (i, picture) in pictures.enumerated() {
+            files.append("\(name)-\(i).\(picture.fileExtension)")
+            try picture.data.write(to: dir.appending(path: files[i]), options: .atomic)
         }
+        let capture = Capture(text: text, files: files, at: Int64(Date.now.timeIntervalSince1970 * 1000))
         // Last: the app looks for the JSON.
         try JSONEncoder().encode(capture).write(to: dir.appending(path: "\(name).json"), options: .atomic)
     }
 
     /// Hands over what is there, the oldest first. What `take` throws on stays.
-    static func takeAll(folder: URL? = nil, _ take: (Capture, URL?) throws -> Void) {
+    static func takeAll(folder: URL? = nil, _ take: (Capture, [URL]) throws -> Void) {
         guard let dir = try? inbox(folder),
               let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         else { return }
@@ -53,7 +56,7 @@ enum Inbox {
         }
         for (url, capture) in captures.sorted(by: { $0.1.at < $1.1.at }) {
             do {
-                try take(capture, capture.file.map { dir.appending(path: $0) })
+                try take(capture, (capture.files ?? [capture.file].compactMap { $0 }).map { dir.appending(path: $0) })
                 try FileManager.default.removeItem(at: url)
             } catch {
                 print("inbox: \(error)")

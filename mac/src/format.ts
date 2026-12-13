@@ -1,7 +1,7 @@
-import type { Item, Kind } from "./api";
+import type { AttachmentKind, Item } from "./api";
 import { getLang, LOCALES, t } from "./i18n";
 
-export const kindLabel = (k: Kind) => t(k);
+export const has = (it: Item, kind: AttachmentKind) => it.attachments.some((a) => a.kind === kind);
 
 const locale = () => LOCALES[getLang()];
 
@@ -23,18 +23,19 @@ export function dateTimeLabel(ms: number, now: Date = new Date()): string {
   return d.toLocaleString(locale(), { year, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-/** Title to show: the item's own, or "Screenshot, 12 Dec 14:05" while it has none. */
+/** Title to show: the item's own, or "Picture, 12 Dec 14:05" while it has none. */
 export function displayTitle(it: Item): string {
-  return it.title || `${kindLabel(it.kind)}, ${dateTimeLabel(it.created_at)}`;
+  return it.title || `${t(has(it, "image") ? "image" : has(it, "audio") ? "audio" : "text")}, ${dateTimeLabel(it.created_at)}`;
 }
 
 export function toMarkdown(it: Item): string {
   const lines = [`## ${displayTitle(it)}`, ""];
-  if (it.description) lines.push(it.description, "");
+  if (it.preview) lines.push(it.preview, "");
   if (it.tags.length) lines.push(it.tags.map((t) => `#${t.name.replace(/\s+/g, "-")}`).join(" "), "");
-  if (it.content_text) lines.push(it.content_text, "");
-  if (it.transcript) lines.push("> " + it.transcript.replace(/\n/g, "\n> "), "");
-  if (it.attachment_path) lines.push(`![](file://${encodeURI(it.attachment_path)})`, "");
+  for (const a of it.attachments) {
+    if (a.text && a.kind !== "image" && a.text !== it.text) lines.push("> " + a.text.replace(/\n/g, "\n> "), "");
+    if (a.path) lines.push(`![](file://${encodeURI(a.path)})`, "");
+  }
   return lines.join("\n").trim() + "\n";
 }
 

@@ -43,7 +43,7 @@ if CommandLine.arguments.dropFirst().first == "--answers" {
 print("model ready: \(AppleModel.isReady)")
 for note in CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : notes {
     print("\n\(note)")
-    try core.run("create", ["kind": CaptureKind.text, "text": note])
+    try core.run("create", ["text": note])
     guard let job = try core.ask("claim", as: Claimed.self)?.job,
           let question = try core.ask("ask_card", ["job": job, "fallback_lang": "English", "language": AppleModel.language(of: note)], as: Question.self) else { continue }
     guard AppleModel.knowsLanguage(of: note) else { print("   kept as it is"); continue }

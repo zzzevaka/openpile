@@ -65,6 +65,8 @@ pub struct AppState {
     pub starting: AtomicBool,
     /// The running recording is dictation for that comment, not a voice note.
     pub dictating: AtomicBool,
+    /// Recordings of the open comment, with what was said in them.
+    pub dictated: Mutex<Vec<(PathBuf, String)>>,
     /// Profile of the running voice note: the one it was started in.
     pub recording_profile: Mutex<Id>,
     /// Bumped on each recording start; a timer loop stops when it is stale.
@@ -108,6 +110,7 @@ impl AppState {
             commenting: Default::default(),
             starting: AtomicBool::new(false),
             dictating: AtomicBool::new(false),
+            dictated: Mutex::default(),
             recording_profile: Default::default(),
             recording_gen: AtomicU64::new(0),
             lang: Mutex::new(lang),

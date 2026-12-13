@@ -18,8 +18,6 @@ final class Processor {
     /// A failure that ends when Apple Intelligence is there; `Stack.activate` queues the notes again.
     nonisolated static let modelMissing = "model unavailable"
 
-    /// Kept as the name of the model while it was missing; `Stack.activate` runs the note again.
-    nonisolated static let noModel = "none"
     private static let apple = "apple"
 
     private unowned let stack: Stack
@@ -59,20 +57,20 @@ final class Processor {
     }
 
     private func run(_ claimed: Claimed) async {
-        let job = claimed.job
+        var job = claimed.job
         do {
-            var transcript: String?
-            var pictureText: String?
-            let file = job.attachmentPath.map { stack.files.appending(path: $0) }
-            switch job.kind {
-            case .text: break
-            case .audio: transcript = try await services.transcribe(file!)
-            case .screenshot: pictureText = try await services.readPicture(file!)
+            for (i, a) in job.attachments.enumerated() where a.text == nil {
+                guard let file = stack.url(of: a) else { continue }
+                let text = try await a.kind == .audio ? services.transcribe(file) : services.readPicture(file)
+                job.attachments[i].text = text
+                // At once: worth keeping even if no card can be made.
+                try core.run("recognized", ["id": a.id, "text": text])
+                if a.kind == .audio { stack.reload() }
             }
+            let words = try core.ask("words", ["job": job], as: Words.self) ?? Words(own: "", pictures: "")
             // The text in a picture is not the user's, it asks for no reminder.
-            if let words = transcript ?? job.contentText { await remind(job, words) }
-            let (card, model) = try await card(for: claimed, transcript: transcript, pictureText: pictureText)
-            try core.run("complete", ["job": job, "card": card, "transcript": transcript, "model": model])
+            await remind(job, words.own)
+            try core.run("complete", ["job": job, "card": try await card(for: job, words), "model": Self.apple])
         } catch {
             let retry = !(error is MissingModel)
             print("job \(job.id): \(error)")
@@ -81,21 +79,18 @@ final class Processor {
         await services.remindersChanged(core, false)
     }
 
-    /// The card and the name of its model. Without a card the note shows its own words.
-    private func card(for claimed: Claimed, transcript: String?, pictureText: String?) async throws -> (Card, model: String) {
-        let job = claimed.job
-        let none = Card(imageText: pictureText ?? "")
-        let about: [String: (any Encodable)?] = ["job": job, "transcript": transcript, "picture_text": pictureText]
-        let words = [transcript, job.contentText, pictureText].compactMap { $0 }.first { !$0.isEmpty } ?? ""
-        guard !words.isEmpty,
-              let question = try core.ask("ask_card", about.merging(["fallback_lang": "English", "language": AppleModel.language(of: words)]) { $1 }, as: Question.self)
-        else { return (none, Self.apple) }
-        guard AppleModel.knowsLanguage(of: words) else { return (none, Self.apple) }
-        guard services.modelReady() else {
-            // What has been read or heard is worth keeping.
-            if job.kind != .text { return (none, Self.noModel) }
-            throw MissingModel(Self.modelMissing)
-        }
+    private struct Words: Decodable {
+        var own: String
+        var pictures: String
+    }
+
+    /// An empty card leaves the note as it is.
+    private func card(for job: Job, _ found: Words) async throws -> Card {
+        let words = found.own.isEmpty ? found.pictures : found.own
+        guard !words.isEmpty, AppleModel.knowsLanguage(of: words),
+              let question = try core.ask("ask_card", ["job": job, "fallback_lang": "English", "language": AppleModel.language(of: words)], as: Question.self)
+        else { return Card() }
+        guard services.modelReady() else { throw MissingModel(Self.modelMissing) }
 
         struct Checked: Decodable {
             var card: Card?
@@ -105,15 +100,14 @@ final class Processor {
             let model = services.model(question.system)
             var answer = try await model.card(question.user)
             for retried in [false, true] {
-                let checked = try core.ask("check_card", about.merging(["answer": answer, "retried": retried]) { $1 }, as: Checked.self)
-                if let card = checked?.card { return (card, Self.apple) }
+                let checked = try core.ask("check_card", ["job": job, "answer": answer, "retried": retried], as: Checked.self)
+                if let card = checked?.card { return card }
                 answer = try await model.card(checked?.again ?? "")
             }
-            return (none, Self.apple)
+            return Card()
         } catch {
             print("no card: \(error)")
-            // What has been read or heard is worth keeping without a card.
-            if AppleModel.isFinal(error) || (job.kind != .text && !claimed.canRetry) { return (none, Self.apple) }
+            if AppleModel.isFinal(error) { return Card() }
             throw CoreError(message: Self.modelMissing)
         }
     }

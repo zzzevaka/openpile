@@ -4,25 +4,16 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use putonstack_ai::Ai;
-use putonstack_core::{CaptureKind, Id, Job};
-use putonstack_storage::{Storage, StorageError};
+use putonstack_core::{AttachmentKind, Id, Job};
+use putonstack_storage::{NewAttachment, Storage, StorageError};
 
-/// Moves a finished file from staging/ into the profile's attachments/<sub>/ (atomic rename),
-/// makes a thumbnail for images and creates the item + job in one transaction.
-/// A screenshot's job is held until its comment dialog closes.
-/// If the transaction fails, the file stays in attachments/ (not lost).
-pub fn store_attachment(
-    storage: &Storage,
-    data_dir: &Path,
-    profile: &str,
-    kind: CaptureKind,
-    staged: &Path,
-    file_name: &str,
-) -> Result<Id, String> {
+/// Moves a finished file from staging/ into the profile's attachments/<sub>/ (atomic rename)
+/// and makes a thumbnail for images.
+fn keep_file(storage: &Storage, data_dir: &Path, profile: &str, kind: AttachmentKind, staged: &Path, file_name: &str) -> Result<String, String> {
     let sub = match kind {
-        CaptureKind::Screenshot => "images",
-        CaptureKind::Audio => "audio",
-        CaptureKind::Text => return Err("text has no attachment".into()),
+        AttachmentKind::Image => "images",
+        AttachmentKind::Audio => "audio",
+        AttachmentKind::Original => return Err("text is no file".into()),
     };
     let profile = storage.resolve_profile(profile).map_err(|e| e.to_string())?;
     // Captures made before profiles existed stay in <data>/attachments.
@@ -31,19 +22,48 @@ pub fn store_attachment(
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dst = dir.join(file_name);
     std::fs::rename(staged, &dst).map_err(|e| e.to_string())?;
-    if kind == CaptureKind::Screenshot {
+    if kind == AttachmentKind::Image {
         let thumbs = root.join("thumbs");
         let _ = std::fs::create_dir_all(&thumbs);
         if let Err(e) = putonstack_macos::make_thumbnail(&dst, &thumbs.join(file_name), 480) {
             tracing::warn!("thumbnail failed: {e}");
         }
     }
-    let path = dst.to_string_lossy();
+    Ok(dst.to_string_lossy().into_owned())
+}
+
+/// A capture as a note of its own. The job of a screenshot is held until its comment dialog
+/// closes. If the transaction fails, the file stays in attachments/ (not lost).
+pub fn store_capture(
+    storage: &Storage,
+    data_dir: &Path,
+    profile: &str,
+    kind: AttachmentKind,
+    staged: &Path,
+    file_name: &str,
+) -> Result<Id, String> {
+    let path = keep_file(storage, data_dir, profile, kind, staged, file_name)?;
+    let file = [NewAttachment { kind, path: &path, text: None }];
     match kind {
-        CaptureKind::Screenshot => storage.create_item_held(&profile, kind, &path),
-        _ => storage.create_item(&profile, kind, None, Some(&path)),
+        AttachmentKind::Image => storage.create_item_held(profile, &file),
+        _ => storage.create_item(profile, None, &file),
     }
     .map_err(|e| e.to_string())
+}
+
+/// Another file for a note. `text`: what was said in it, if the note's text has it already.
+pub fn attach(
+    storage: &Storage,
+    data_dir: &Path,
+    item: &str,
+    kind: AttachmentKind,
+    staged: &Path,
+    file_name: &str,
+    text: Option<&str>,
+) -> Result<(), String> {
+    let profile = storage.profile_of(item).map_err(|e| e.to_string())?;
+    let path = keep_file(storage, data_dir, &profile, kind, staged, file_name)?;
+    storage.attach(item, NewAttachment { kind, path: &path, text }).map(|_| ()).map_err(|e| e.to_string())
 }
 
 pub fn staging_path(data_dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {
@@ -61,11 +81,11 @@ pub enum JobOutcome {
     Skipped,
 }
 
-fn processing_key(kind: CaptureKind) -> Option<&'static str> {
+fn processing_key(kind: AttachmentKind) -> Option<&'static str> {
     match kind {
-        CaptureKind::Screenshot => Some("process_screenshots"),
-        CaptureKind::Audio => Some("process_audio"),
-        CaptureKind::Text => None,
+        AttachmentKind::Image => Some("process_screenshots"),
+        AttachmentKind::Audio => Some("process_audio"),
+        AttachmentKind::Original => None,
     }
 }
 
@@ -85,11 +105,11 @@ pub fn set_ai(storage: &Storage, on: bool) -> putonstack_storage::Result<()> {
 }
 
 /// On unless turned off in Settings, for everything or for this kind.
-pub fn processing_enabled(storage: &Storage, kind: CaptureKind) -> bool {
+pub fn processing_enabled(storage: &Storage, kind: AttachmentKind) -> bool {
     ai_enabled(storage) && processing_key(kind).is_none_or(|key| is_on(storage, key))
 }
 
-pub fn set_processing(storage: &Storage, kind: CaptureKind, on: bool) -> putonstack_storage::Result<()> {
+pub fn set_processing(storage: &Storage, kind: AttachmentKind, on: bool) -> putonstack_storage::Result<()> {
     let Some(key) = processing_key(kind) else { return Ok(()) };
     storage.set_setting(key, if on { "on" } else { "off" })
 }
@@ -98,39 +118,40 @@ pub fn set_processing(storage: &Storage, kind: CaptureKind, on: bool) -> putonst
 /// `fallback_lang`: language for the card when the capture has no clear language.
 /// `on_reminder` is called if a reminder has been set, usually before the card is ready.
 pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str, on_reminder: impl Fn()) -> JobOutcome {
-    // Checked here, not at capture: covers jobs that were queued before the switch.
-    if !processing_enabled(storage, job.kind) {
+    // Checked here, not at capture: covers jobs that were queued before the switch. What is
+    // turned off is left out; the rest of the note is processed all the same.
+    let mut job = job.clone();
+    job.attachments.retain(|a| processing_enabled(storage, a.kind) || (a.kind == AttachmentKind::Audio && a.text.is_some()));
+    if !ai_enabled(storage) || (job.attachments.is_empty() && job.own_words().is_empty()) {
         if let Err(e) = storage.cancel_job(&job.id) {
             tracing::error!("cancel job {}: {e}", job.id);
-        }
-        if ai_enabled(storage) {
-            set_spoken_reminder(storage, ai, job, None, &on_reminder).await; // the comment is the user's, not the screenshot
         }
         return JobOutcome::Skipped;
     }
     let tags = storage.frequent_tag_names(&job.item_id, putonstack_prompts::MAX_TAGS).unwrap_or_default();
     let started = Instant::now();
     let work = async {
-        let transcript = ai.transcript(job).await?;
+        let mut job = job.clone();
+        let keep = |a: &putonstack_core::Attachment| {
+            if let Err(e) = storage.set_attachment_text(&a.id, a.text.as_deref().unwrap_or_default()) {
+                tracing::error!("transcript of {}: {e}", a.id);
+            }
+        };
+        ai.hear(&mut job, keep).await?;
         // Two questions to the model at once; each answer is shown when it is there.
+        let words = job.own_words();
         let (card, ()) = tokio::join!(
-            ai.card_for(job, transcript.as_deref(), &tags, fallback_lang),
-            set_spoken_reminder(storage, ai, job, transcript.as_deref(), &on_reminder),
+            ai.card_for(&job, &tags, fallback_lang),
+            set_spoken_reminder(storage, ai, &job.item_id, &words, &on_reminder),
         );
-        Ok((card?, transcript))
+        card
     };
     let res: Result<putonstack_ai::Result<_>, _> = tokio::time::timeout(putonstack_ai::JOB_TIMEOUT, work).await;
     let can_retry = job.can_retry();
     match res {
-        Ok(Ok((out, transcript))) => {
+        Ok(Ok(out)) => {
             tracing::info!("job {} done in {:?}", job.id, started.elapsed());
-            match storage.complete_job(
-                job,
-                &out,
-                transcript.as_deref(),
-                &ai.llama.model().label,
-                ai.prompt_version(),
-            ) {
+            match storage.complete_job(&job, &out, &ai.llama.model().label, ai.prompt_version()) {
                 Ok(()) => JobOutcome::Completed,
                 Err(StorageError::NotFound) => {
                     // Item deleted (job cancelled) while the model was busy.
@@ -140,29 +161,27 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str,
                 Err(e) => {
                     // Left as running, the card would say "processing" until the next start.
                     tracing::error!("save result of {}: {e}", job.id);
-                    fail(storage, job, &e.to_string(), can_retry)
+                    fail(storage, &job, &e.to_string(), can_retry)
                 }
             }
         }
         Ok(Err(e)) => {
             let retry = e.retryable() && can_retry;
             tracing::warn!("job {} failed (retry={retry}): {e}", job.id);
-            fail(storage, job, &e.to_string(), retry)
+            fail(storage, &job, &e.to_string(), retry)
         }
         Err(_) => {
             tracing::warn!("job {} timed out", job.id);
             // Code, translated by the UI.
             let msg = format!("timeout:{}", putonstack_ai::JOB_TIMEOUT.as_secs());
-            fail(storage, job, &msg, can_retry)
+            fail(storage, &job, &msg, can_retry)
         }
     }
 }
 
-/// Sets the reminder that a note, a voice note or the comment on a screenshot asks for; the text in the
-/// screenshot itself does not count. A failure here only costs the reminder, not the card.
-async fn set_spoken_reminder(storage: &Storage, ai: &Ai, job: &Job, transcript: Option<&str>, on_reminder: &impl Fn()) {
-    let Some(text) = transcript.or(job.content_text.as_deref()) else { return };
-    let item_id = &job.item_id;
+/// Sets the reminder that the user's own words ask for; the text in a picture does not count.
+/// A failure here only costs the reminder, not the card.
+async fn set_spoken_reminder(storage: &Storage, ai: &Ai, item_id: &str, text: &str, on_reminder: &impl Fn()) {
     let Ok(item) = storage.get_item(item_id) else { return }; // deleted meanwhile
     if item.reminder.is_some() {
         return; // set by hand, or by an earlier attempt at this job
@@ -227,7 +246,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let storage = Storage::open(&d.path().join("db.sqlite")).unwrap();
         let ai = fake_ai(d.path(), true);
-        let id = storage.create_item(&storage.active_profile().unwrap(), CaptureKind::Text, Some("молоко"), None).unwrap();
+        let id = storage.create_item(&storage.active_profile().unwrap(), Some("молоко"), &[]).unwrap();
         let job = storage.claim_next_job().unwrap().unwrap();
         assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Completed);
         let item = storage.get_item(&id).unwrap();
@@ -244,14 +263,14 @@ mod tests {
         let ai = fake_ai(d.path(), true);
         let staged = staging_path(d.path(), "a.wav.part").unwrap();
         std::fs::write(&staged, b"RIFF").unwrap();
-        let id = store_attachment(&storage, d.path(), &storage.active_profile().unwrap(), CaptureKind::Audio, &staged, "a.wav").unwrap();
+        let id = store_capture(&storage, d.path(), &storage.active_profile().unwrap(), AttachmentKind::Audio, &staged, "a.wav").unwrap();
         assert!(!staged.exists());
         let item = storage.get_item(&id).unwrap();
-        assert!(item.attachment_path.unwrap().ends_with("attachments/audio/a.wav"));
+        assert!(item.attachments[0].path.as_deref().unwrap().ends_with("attachments/audio/a.wav"));
         let job = storage.claim_next_job().unwrap().unwrap();
         assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Completed);
         let item = storage.get_item(&id).unwrap();
-        assert_eq!(item.transcript.as_deref(), Some("Купить молоко по дороге домой."));
+        assert_eq!(item.attachments[0].text.as_deref(), Some("Купить молоко по дороге домой."));
         assert_eq!(storage.list_items(&storage.active_profile().unwrap(), Some("дороге")).unwrap().len(), 1);
         ai.shutdown().await;
     }
@@ -267,7 +286,7 @@ mod tests {
         let run = |by_hand: bool| {
             let (storage, ai, wav, profile) = (&storage, &ai, &wav, &profile);
             async move {
-                let id = storage.create_item(profile, CaptureKind::Audio, None, Some(wav.to_str().unwrap())).unwrap();
+                let id = storage.create_item(profile, None, &[NewAttachment::audio(wav.to_str().unwrap())]).unwrap();
                 if by_hand {
                     storage.set_reminder(&id, "2099-01-01T09:00", None).unwrap();
                 }
@@ -286,7 +305,7 @@ mod tests {
             run_job(&storage, &ai, &job, "English", || ()).await;
             storage.get_item(&job.item_id).unwrap().reminder
         };
-        let text = |t: &str| storage.create_item(&profile, CaptureKind::Text, Some(t), None).unwrap();
+        let text = |t: &str| storage.create_item(&profile, Some(t), &[]).unwrap();
         text("напомни через полчаса про молоко");
         assert!(run_next().await.is_some(), "typed note");
         text("молоко");
@@ -294,8 +313,8 @@ mod tests {
         let png = d.path().join("s.png");
         std::fs::write(&png, TINY_PNG).unwrap();
         for on in [true, false] {
-            set_processing(&storage, CaptureKind::Screenshot, on).unwrap();
-            let id = storage.create_item_held(&profile, CaptureKind::Screenshot, png.to_str().unwrap()).unwrap();
+            set_processing(&storage, AttachmentKind::Image, on).unwrap();
+            let id = storage.create_item_held(&profile, &[NewAttachment::image(png.to_str().unwrap())]).unwrap();
             storage.release_item(&id, Some("напомни через полчаса")).unwrap();
             assert!(run_next().await.is_some(), "comment on a screenshot, processing {on}");
         }
@@ -308,11 +327,11 @@ mod tests {
         let storage = Storage::open(&d.path().join("db.sqlite")).unwrap();
         let ai = fake_ai(d.path(), true);
         let profile = storage.active_profile().unwrap();
-        assert!(processing_enabled(&storage, CaptureKind::Audio), "on by default");
+        assert!(processing_enabled(&storage, AttachmentKind::Audio), "on by default");
         // Queued before the switch.
-        let id = storage.create_item(&profile, CaptureKind::Audio, None, Some("/a.wav")).unwrap();
-        set_processing(&storage, CaptureKind::Audio, false).unwrap();
-        assert!(processing_enabled(&storage, CaptureKind::Screenshot));
+        let id = storage.create_item(&profile, None, &[NewAttachment::audio("/a.wav")]).unwrap();
+        set_processing(&storage, AttachmentKind::Audio, false).unwrap();
+        assert!(processing_enabled(&storage, AttachmentKind::Image));
         let job = storage.claim_next_job().unwrap().unwrap();
         assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Skipped);
         let item = storage.get_item(&id).unwrap();
@@ -320,8 +339,8 @@ mod tests {
         assert_eq!(storage.pending_count().unwrap(), 0);
         // Everything off: not even the reminder is looked for.
         set_ai(&storage, false).unwrap();
-        assert!(!processing_enabled(&storage, CaptureKind::Text));
-        let id = storage.create_item(&profile, CaptureKind::Text, Some("напомни через час"), None).unwrap();
+        assert!(!processing_enabled(&storage, AttachmentKind::Image));
+        let id = storage.create_item(&profile, Some("напомни через час"), &[]).unwrap();
         let job = storage.claim_next_job().unwrap().unwrap();
         assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Skipped);
         assert!(storage.get_item(&id).unwrap().reminder.is_none());
@@ -336,11 +355,11 @@ mod tests {
         let storage = Storage::open(&d.path().join("db.sqlite")).unwrap();
         let staged = staging_path(d.path(), "s.png").unwrap();
         std::fs::write(&staged, TINY_PNG).unwrap();
-        store_attachment(&storage, d.path(), &storage.active_profile().unwrap(), CaptureKind::Screenshot, &staged, "s.png").unwrap();
+        store_capture(&storage, d.path(), &storage.active_profile().unwrap(), AttachmentKind::Image, &staged, "s.png").unwrap();
         let root = d.path().join("profiles").join(storage.active_profile().unwrap()).join("attachments");
         assert!(root.join("images/s.png").is_file());
         assert!(root.join("thumbs/s.png").is_file());
-        assert!(store_attachment(&storage, d.path(), &storage.active_profile().unwrap(), CaptureKind::Text, &staged, "x").is_err());
+        assert!(store_capture(&storage, d.path(), &storage.active_profile().unwrap(), AttachmentKind::Original, &staged, "x").is_err());
     }
 
     #[tokio::test]
@@ -349,7 +368,7 @@ mod tests {
         let storage = Storage::open(&d.path().join("db.sqlite")).unwrap();
         // No model files: permanent error, no retry.
         let ai = fake_ai(d.path(), false);
-        let id = storage.create_item(&storage.active_profile().unwrap(), CaptureKind::Text, Some("x"), None).unwrap();
+        let id = storage.create_item(&storage.active_profile().unwrap(), Some("x"), &[]).unwrap();
         let job = storage.claim_next_job().unwrap().unwrap();
         assert_eq!(run_job(&storage, &ai, &job, "English", || ()).await, JobOutcome::Failed);
         let item = storage.get_item(&id).unwrap();
@@ -358,7 +377,7 @@ mod tests {
 
         // A runtime that dies on every request: retried, then failed after the last attempt.
         let ai = fake_ai(d.path(), true);
-        let id = storage.create_item(&storage.active_profile().unwrap(), CaptureKind::Text, Some("CRASH"), None).unwrap();
+        let id = storage.create_item(&storage.active_profile().unwrap(), Some("CRASH"), &[]).unwrap();
         let mut outcomes = vec![];
         // Claim "in the future" so the retry delays do not slow the test.
         while let Some(job) = storage.claim_next_job_at(i64::MAX).unwrap() {

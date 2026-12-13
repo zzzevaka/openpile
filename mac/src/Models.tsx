@@ -27,7 +27,7 @@ export function Models({ notes, screenshots, audio }: { notes: boolean; screensh
   return (
     <>
       {main}
-      <Switch on={screenshots} label={t("processScreenshots")} onChange={(on) => api.setProcessing("screenshot", on)} />
+      <Switch on={screenshots} label={t("processScreenshots")} onChange={(on) => api.setProcessing("image", on)} />
       <Switch on={audio} label={t("processAudio")} onChange={(on) => api.setProcessing("audio", on)} />
       <ModelPicker kind="llama" title={screenshots ? t("modelCards") : t("modelCardsText")} busy={active} onDownload={refresh} />
       {audio && <ModelPicker kind="whisper" title={t("modelSpeech")} busy={active} onDownload={refresh} />}

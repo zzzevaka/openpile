@@ -46,28 +46,57 @@ pub fn new_id() -> Id {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum CaptureKind {
-    Text,
-    Screenshot,
+pub enum AttachmentKind {
+    Image,
     Audio,
+    /// What the user wrote, once the text of the note is another one. Not stored as an
+    /// attachment of its own: it is there as long as the two differ.
+    Original,
 }
 
-impl CaptureKind {
+impl AttachmentKind {
     pub fn as_str(&self) -> &'static str {
         match self {
-            CaptureKind::Text => "text",
-            CaptureKind::Screenshot => "screenshot",
-            CaptureKind::Audio => "audio",
+            AttachmentKind::Image => "image",
+            AttachmentKind::Audio => "audio",
+            AttachmentKind::Original => "original",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "text" => Some(Self::Text),
-            "screenshot" => Some(Self::Screenshot),
+            "image" => Some(Self::Image),
             "audio" => Some(Self::Audio),
+            "original" => Some(Self::Original),
             _ => None,
         }
     }
+}
+
+/// Something that belongs to a note beside its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: Id,
+    pub kind: AttachmentKind,
+    pub path: Option<String>,
+    /// Read in the picture, heard in the recording, or the original text. None: not yet.
+    pub text: Option<String>,
+    /// What was heard is part of the note's own text already: it was dictated into it.
+    #[serde(default)]
+    pub in_text: bool,
+}
+
+/// The user's own words: what was written, and what was said in recordings.
+pub fn own_words(text: Option<&str>, attachments: &[Attachment]) -> String {
+    let said = attachments.iter().filter(|a| a.kind == AttachmentKind::Audio && !a.in_text).filter_map(|a| a.text.as_deref());
+    text.into_iter().chain(said).map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Equal apart from case, punctuation and spacing.
+pub fn same_words(a: &str, b: &str) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+    };
+    !a.trim().is_empty() && words(a) == words(b)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,17 +234,10 @@ pub fn resolve_field(
     (placeholder(), FieldSource::Placeholder)
 }
 
-/// Placeholder title before AI finishes: the start of the note or comment, or empty.
-/// The UI shows its own localized label (kind and time) for an empty one.
-pub fn placeholder_title(kind: CaptureKind, text: Option<&str>) -> String {
-    match kind {
-        // A screenshot's text is its comment.
-        CaptureKind::Text | CaptureKind::Screenshot => {
-            let t = text.unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
-            truncate_chars(&t, 60)
-        }
-        CaptureKind::Audio => String::new(),
-    }
+/// Title before the AI is ready, or without it: the start of the user's words, or empty.
+/// The UI shows its own localized label for an empty one.
+pub fn placeholder_title(words: &str) -> String {
+    truncate_chars(&words.split_whitespace().collect::<Vec<_>>().join(" "), 60)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -228,17 +250,17 @@ pub struct Tag {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ItemView {
     pub id: Id,
-    pub kind: CaptureKind,
     pub created_at: i64,
     pub updated_at: i64,
     pub title: String,
     pub title_source: FieldSource,
-    pub description: String,
-    pub description_source: FieldSource,
-    pub content_text: Option<String>,
-    pub attachment_path: Option<String>,
-    pub transcript: Option<String>,
-    pub image_text: Option<String>,
+    /// The main text: the user's edit, the AI's version, or the user's own words as they came
+    /// (`Placeholder`). In the last two cases and if they differ, the words are an attachment.
+    pub text: String,
+    pub text_source: FieldSource,
+    /// The text for a list: empty if it only says what the title says.
+    pub preview: String,
+    pub attachments: Vec<Attachment>,
     pub tags: Vec<Tag>,
     /// AI-suggested tags not yet assigned (display names).
     pub suggested_tags: Vec<String>,
@@ -251,13 +273,26 @@ pub struct ItemView {
 pub struct Job {
     pub id: Id,
     pub item_id: Id,
-    pub kind: CaptureKind,
     pub attempts: i64,
-    pub content_text: Option<String>,
-    pub attachment_path: Option<String>,
+    /// What the user wrote.
+    pub text: Option<String>,
+    pub attachments: Vec<Attachment>,
 }
 
 impl Job {
+    pub fn of_kind(&self, kind: AttachmentKind) -> impl Iterator<Item = &Attachment> {
+        self.attachments.iter().filter(move |a| a.kind == kind)
+    }
+
+    pub fn own_words(&self) -> String {
+        own_words(self.text.as_deref(), &self.attachments)
+    }
+
+    /// What was read in the pictures.
+    pub fn picture_text(&self) -> String {
+        self.of_kind(AttachmentKind::Image).filter_map(|a| a.text.as_deref()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
+    }
+
     /// Runs of one job, the first included, for failures that may pass.
     const MAX_ATTEMPTS: i64 = 3;
 
@@ -299,8 +334,8 @@ mod tests {
 
     #[test]
     fn enums_roundtrip_through_strings() {
-        for k in [CaptureKind::Text, CaptureKind::Screenshot, CaptureKind::Audio] {
-            assert_eq!(CaptureKind::parse(k.as_str()), Some(k));
+        for k in [AttachmentKind::Image, AttachmentKind::Audio, AttachmentKind::Original] {
+            assert_eq!(AttachmentKind::parse(k.as_str()), Some(k));
         }
         for s in [
             JobStatus::Pending,
@@ -311,18 +346,31 @@ mod tests {
         ] {
             assert_eq!(JobStatus::parse(s.as_str()), Some(s));
         }
-        assert_eq!(CaptureKind::parse("video"), None);
+        assert_eq!(AttachmentKind::parse("video"), None);
         assert_eq!(JobStatus::parse(""), None);
     }
 
     #[test]
     fn placeholder_titles() {
-        assert_eq!(placeholder_title(CaptureKind::Text, Some("  a\n b ")), "a b");
-        assert_eq!(placeholder_title(CaptureKind::Text, Some("   ")), "");
-        assert_eq!(placeholder_title(CaptureKind::Text, Some(&"я".repeat(100))).chars().count(), 60);
-        assert_eq!(placeholder_title(CaptureKind::Screenshot, None), "");
-        assert_eq!(placeholder_title(CaptureKind::Screenshot, Some("оплатить")), "оплатить");
-        assert_eq!(placeholder_title(CaptureKind::Audio, None), "");
+        assert_eq!(placeholder_title("  a\n b "), "a b");
+        assert_eq!(placeholder_title("   "), "");
+        assert_eq!(placeholder_title(&"я".repeat(100)).chars().count(), 60);
+    }
+
+    #[test]
+    fn words_come_from_the_text_and_the_recordings() {
+        let audio = |text: &str, in_text| Attachment { id: "a".into(), kind: AttachmentKind::Audio, path: None, text: Some(text.into()), in_text };
+        let image = Attachment { kind: AttachmentKind::Image, ..audio("in the picture", false) };
+        assert_eq!(own_words(Some(" look "), &[audio("call Tom", false), image.clone()]), "look\n\ncall Tom");
+        assert_eq!(own_words(Some("look, call Tom"), &[audio("call Tom", true)]), "look, call Tom", "dictated into the text");
+        assert_eq!(own_words(None, &[image]), "");
+    }
+
+    #[test]
+    fn same_words_ignores_punctuation() {
+        assert!(same_words("Позвонить маме.", "позвонить  маме"));
+        assert!(!same_words("Позвонить маме, код 12", "позвонить маме"));
+        assert!(!same_words("", ""));
     }
 
     #[test]

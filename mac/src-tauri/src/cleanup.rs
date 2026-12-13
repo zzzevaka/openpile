@@ -1,4 +1,4 @@
-//! Files of deleted notes: screenshots and recordings go to the Trash, where the
+//! Files of deleted notes and attachments: screenshots and recordings go to the Trash, where the
 //! user can still get them back; thumbnails are removed.
 
 use std::path::Path;
@@ -22,7 +22,7 @@ pub fn spawn(app: &AppHandle) {
 
 /// Returns the number of files handed to `trash`. One that fails is tried again next time.
 fn run(storage: &Storage, data_dir: &Path, trash: impl Fn(&Path) -> std::io::Result<()>) -> usize {
-    let files = match storage.files_of_deleted_items() {
+    let files = match storage.files_of_deleted() {
         Ok(f) => f,
         Err(e) => {
             tracing::error!("files of deleted notes: {e}");
@@ -30,7 +30,7 @@ fn run(storage: &Storage, data_dir: &Path, trash: impl Fn(&Path) -> std::io::Res
         }
     };
     let mut moved = 0;
-    for (item, path) in files {
+    for (attachment, path) in files {
         let file = Path::new(&path);
         // The path comes from the database: never touch anything but the app's own attachments.
         let own = file.starts_with(data_dir) && path.contains("/attachments/") && !path.contains("/../");
@@ -49,8 +49,8 @@ fn run(storage: &Storage, data_dir: &Path, trash: impl Fn(&Path) -> std::io::Res
         if thumb != path {
             let _ = std::fs::remove_file(thumb);
         }
-        if let Err(e) = storage.forget_file(&item) {
-            tracing::error!("file of {item}: {e}");
+        if let Err(e) = storage.forget_file(&attachment) {
+            tracing::error!("file of {attachment}: {e}");
         }
     }
     moved
@@ -59,7 +59,7 @@ fn run(storage: &Storage, data_dir: &Path, trash: impl Fn(&Path) -> std::io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putonstack_core::CaptureKind;
+    use putonstack_storage::NewAttachment;
 
     #[test]
     fn only_files_of_deleted_notes_go() {
@@ -72,7 +72,7 @@ mod tests {
             std::fs::write(&path, b"x").unwrap();
             path
         };
-        let add = |path: &Path| s.create_item(&p, CaptureKind::Screenshot, None, path.to_str()).unwrap();
+        let add = |path: &Path| s.create_item(&p, None, &[NewAttachment::image(path.to_str().unwrap())]).unwrap();
         let (kept, gone, thumb) = (file("images/a.png"), file("images/b.png"), file("thumbs/b.png"));
         let outside = d.path().join("mine.png");
         std::fs::write(&outside, b"x").unwrap();

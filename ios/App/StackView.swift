@@ -57,14 +57,14 @@ struct Row: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.shownTitle).fontWeight(.medium).lineLimit(2)
                 if item.isProcessing {
-                    Text(item.jobStatus == "pending" ? "Queued…" : item.kind == .audio ? "Transcribing…" : "Processing…")
+                    Text(item.jobStatus == "pending" ? "Queued…" : item.attachments.contains { $0.kind == .audio && $0.text == nil } ? "Transcribing…" : "Processing…")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else if let missing = item.missing {
                     Text("\(Image(systemName: "exclamationmark.circle")) \(missing)").font(.subheadline).foregroundStyle(.orange)
                 } else if item.jobStatus == "failed" {
                     Text(item.failure).font(.subheadline).foregroundStyle(.red).lineLimit(2)
-                } else if !item.description.isEmpty {
-                    Text(item.description).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                } else if !item.preview.isEmpty {
+                    Text(item.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
                 HStack(spacing: 6) {
                     ForEach(item.tags) { tag in
@@ -87,12 +87,14 @@ struct Thumbnail: View {
     let item: Item
     @State private var image: UIImage?
 
+    private var picture: Attachment? { item.attachments.first { $0.kind == .image } }
+
     var body: some View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: item.kind == .audio ? "mic" : item.kind == .screenshot ? "photo" : "textformat")
+                Image(systemName: item.has(.image) ? "photo" : item.has(.audio) ? "mic" : "textformat")
                     .foregroundStyle(.secondary)
             }
         }
@@ -100,8 +102,8 @@ struct Thumbnail: View {
         .background(.quinary)
         .clipShape(.rect(cornerRadius: 8))
         .accessibilityHidden(true)
-        .task(id: item.id) {
-            guard item.kind == .screenshot, let url = stack.url(of: item) else { return }
+        .task(id: picture) {
+            guard let url = picture.flatMap(stack.url) else { return image = nil }
             image = await UIImage(contentsOfFile: url.path(percentEncoded: false))?.byPreparingThumbnail(ofSize: CGSize(width: 132, height: 132 * 2))
         }
     }
@@ -110,10 +112,10 @@ struct Thumbnail: View {
 extension Item {
     var shownTitle: String {
         if !title.isEmpty { return title }
-        let words = (transcript ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if !words.isEmpty { return String(words.prefix(60)) }
-        return kind == .audio ? "Audio" : kind == .screenshot ? "Screenshot" : "Text"
+        return has(.image) ? "Picture" : has(.audio) ? "Audio" : "Text"
     }
+
+    func has(_ kind: AttachmentKind) -> Bool { attachments.contains { $0.kind == kind } }
 
     var failure: String {
         jobError == "interrupted"

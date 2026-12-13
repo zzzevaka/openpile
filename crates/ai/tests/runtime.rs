@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use putonstack_ai::{Ai, AiError, BinarySource, Catalog, RuntimeState, ServerKind};
-use putonstack_core::{CaptureKind, Job};
+use putonstack_core::{Attachment, AttachmentKind, Job};
 
 fn fake_bin() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake_server.py")
@@ -24,14 +24,14 @@ fn setup(with_models: bool) -> (tempfile::TempDir, Arc<Ai>) {
     (dir, ai)
 }
 
-fn job(kind: CaptureKind, text: Option<&str>, path: Option<&Path>) -> Job {
+fn job(text: Option<&str>, file: Option<(AttachmentKind, &Path)>) -> Job {
+    let attachment = |(kind, p): (_, &Path)| Attachment { id: "a".into(), kind, path: Some(p.display().to_string()), text: None, in_text: false };
     Job {
         id: "j".into(),
         item_id: "i".into(),
-        kind,
         attempts: 0,
-        content_text: text.map(Into::into),
-        attachment_path: path.map(|p| p.display().to_string()),
+        text: text.map(Into::into),
+        attachments: file.map(attachment).into_iter().collect(),
     }
 }
 
@@ -48,10 +48,9 @@ const PNG: &[u8] = &[
 async fn text_job_starts_runtime_and_returns_card() {
     let (_d, ai) = setup(true);
     assert_eq!(ai.llama.status().await.state, RuntimeState::Stopped);
-    let (out, transcript) = ai.process(&job(CaptureKind::Text, Some("молоко"), None), &[], "English").await.unwrap();
+    let (out, _) = ai.process(&job(Some("молоко"), None), &[], "English").await.unwrap();
     assert_eq!(out.title, "Купить молоко");
     assert_eq!(out.tags, vec!["Покупки".to_string(), "дом".to_string()], "deduped by normalized name");
-    assert!(transcript.is_none());
     let st = ai.llama.status().await;
     assert_eq!(st.state, RuntimeState::Running);
     assert!(st.pid.is_some());
@@ -65,7 +64,7 @@ async fn screenshot_job_sends_image_and_reads_image_text() {
     let (d, ai) = setup(true);
     let png = d.path().join("s.png");
     std::fs::write(&png, PNG).unwrap();
-    let (out, _) = ai.process(&job(CaptureKind::Screenshot, None, Some(&png)), &[], "English").await.unwrap();
+    let (out, _) = ai.process(&job(None, Some((AttachmentKind::Image, &png))), &[], "English").await.unwrap();
     assert_eq!(out.title, "Скриншот дашборда");
     assert_eq!(out.image_text, "checkout 5xx");
     ai.shutdown().await;
@@ -76,14 +75,14 @@ async fn audio_job_transcribes_then_summarizes() {
     let (d, ai) = setup(true);
     let wav = d.path().join("a.wav");
     std::fs::write(&wav, b"RIFF....WAVE").unwrap();
-    let (out, transcript) = ai.process(&job(CaptureKind::Audio, None, Some(&wav)), &[], "English").await.unwrap();
-    assert_eq!(transcript.as_deref(), Some("Купить молоко по дороге домой."));
+    let (out, heard) = ai.process(&job(None, Some((AttachmentKind::Audio, &wav))), &[], "English").await.unwrap();
+    assert_eq!(heard.attachments[0].text.as_deref(), Some("Купить молоко по дороге домой."));
     assert_eq!(out.title, "Купить молоко");
 
     let silent = d.path().join("s.wav");
     std::fs::write(&silent, b"SILENCE").unwrap();
-    let (out, transcript) = ai.process(&job(CaptureKind::Audio, None, Some(&silent)), &[], "English").await.unwrap();
-    assert_eq!(transcript.as_deref(), Some(""));
+    let (out, heard) = ai.process(&job(None, Some((AttachmentKind::Audio, &silent))), &[], "English").await.unwrap();
+    assert_eq!(heard.attachments[0].text.as_deref(), Some(""));
     assert!(out.title.is_empty(), "no AI title: card keeps its placeholder");
     ai.shutdown().await;
 }
@@ -91,7 +90,7 @@ async fn audio_job_transcribes_then_summarizes() {
 #[tokio::test]
 async fn bad_output_is_not_retryable() {
     let (_d, ai) = setup(true);
-    let err = ai.process(&job(CaptureKind::Text, Some("BADJSON"), None), &[], "English").await.unwrap_err();
+    let err = ai.process(&job(Some("BADJSON"), None), &[], "English").await.unwrap_err();
     assert!(matches!(err, AiError::BadOutput(_)));
     assert!(!err.retryable());
     ai.shutdown().await;
@@ -100,9 +99,9 @@ async fn bad_output_is_not_retryable() {
 #[tokio::test]
 async fn crashed_runtime_is_restarted_on_next_request() {
     let (_d, ai) = setup(true);
-    let err = ai.process(&job(CaptureKind::Text, Some("CRASH"), None), &[], "English").await.unwrap_err();
+    let err = ai.process(&job(Some("CRASH"), None), &[], "English").await.unwrap_err();
     assert!(err.retryable(), "a dead process is worth a retry: {err}");
-    let (out, _) = ai.process(&job(CaptureKind::Text, Some("ok"), None), &[], "English").await.unwrap();
+    let (out, _) = ai.process(&job(Some("ok"), None), &[], "English").await.unwrap();
     assert_eq!(out.title, "Купить молоко");
     ai.shutdown().await;
 }
@@ -110,7 +109,7 @@ async fn crashed_runtime_is_restarted_on_next_request() {
 #[tokio::test]
 async fn missing_model_or_binary_fails_fast() {
     let (_d, ai) = setup(false);
-    let err = ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap_err();
+    let err = ai.process(&job(Some("x"), None), &[], "English").await.unwrap_err();
     assert!(matches!(err, AiError::ModelMissing(_)));
     let st = ai.llama.status().await;
     assert!(!st.model_present);
@@ -122,14 +121,14 @@ async fn missing_model_or_binary_fails_fast() {
         BinarySource::Fixed(dir.path().join("nope")),
         BinarySource::Fixed(dir.path().join("nope")),
     );
-    let err = ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap_err();
+    let err = ai.process(&job(Some("x"), None), &[], "English").await.unwrap_err();
     assert!(matches!(err, AiError::BinaryMissing(_)));
 }
 
 #[tokio::test]
 async fn switching_the_model_restarts_the_runtime() {
     let (d, ai) = setup(true);
-    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
+    ai.process(&job(Some("x"), None), &[], "English").await.unwrap();
     let other = "hf/o/r/other-Q8.gguf";
     let dir = d.path().join("models/hf/o/r");
     std::fs::create_dir_all(&dir).unwrap();
@@ -142,7 +141,7 @@ async fn switching_the_model_restarts_the_runtime() {
     let st = ai.llama.status().await;
     assert_eq!((st.state, st.model.as_str()), (RuntimeState::Stopped, "other-Q8"));
     assert_eq!(ai.delete_model(ServerKind::Llama, other).unwrap_err().to_string(), "model_active");
-    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
+    ai.process(&job(Some("x"), None), &[], "English").await.unwrap();
     ai.delete_model(ServerKind::Llama, Catalog::VLM_FILE).unwrap();
     assert_eq!(ai.installed_models(ServerKind::Llama).len(), 1);
     ai.shutdown().await;
@@ -151,7 +150,7 @@ async fn switching_the_model_restarts_the_runtime() {
 #[tokio::test]
 async fn idle_runtime_is_unloaded_and_stale_pid_killed() {
     let (d, ai) = setup(true);
-    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
+    ai.process(&job(Some("x"), None), &[], "English").await.unwrap();
     ai.reap_idle(Duration::from_secs(3600)).await;
     assert_eq!(ai.llama.status().await.state, RuntimeState::Running, "not idle yet");
     ai.reap_idle(Duration::ZERO).await;
@@ -159,7 +158,7 @@ async fn idle_runtime_is_unloaded_and_stale_pid_killed() {
     assert!(!d.path().join("logs/llama-server.pid").exists());
 
     // A runtime left behind by a crashed app is killed on the next start.
-    ai.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await.unwrap();
+    ai.process(&job(Some("x"), None), &[], "English").await.unwrap();
     let pid = ai.llama.status().await.pid.unwrap();
     std::mem::forget(ai); // simulate a crash: no shutdown, no drop
     let _ai2 = Ai::with_binaries(d.path(), BinarySource::Fixed(fake_bin()), BinarySource::Fixed(fake_bin()));
@@ -175,7 +174,7 @@ async fn stop_does_not_wait_for_a_model_that_is_loading() {
     let (d, ai) = setup(true);
     std::fs::write(d.path().join("models").join(Catalog::VLM_FILE), b"slow").unwrap();
     let worker = Arc::clone(&ai);
-    let job = tokio::spawn(async move { worker.process(&job(CaptureKind::Text, Some("x"), None), &[], "English").await });
+    let job = tokio::spawn(async move { worker.process(&job(Some("x"), None), &[], "English").await });
     while !d.path().join("logs/llama-server.pid").exists() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -188,10 +187,10 @@ async fn stop_does_not_wait_for_a_model_that_is_loading() {
 #[tokio::test]
 async fn a_translated_card_is_asked_for_again_and_then_dropped() {
     let (_d, ai) = setup(true);
-    let (out, _) = ai.process(&job(CaptureKind::Text, Some("обязательно купить молоко по дороге домой TRANSLATE"), None), &[], "English").await.unwrap();
+    let (out, _) = ai.process(&job(Some("обязательно купить молоко по дороге домой TRANSLATE"), None), &[], "English").await.unwrap();
     assert_eq!(out.title, "Купить молоко");
     let (out, _) =
-        ai.process(&job(CaptureKind::Text, Some("обязательно купить молоко по дороге домой и позвонить маме вечером TRANSLATE STUBBORN"), None), &[], "English").await.unwrap();
+        ai.process(&job(Some("обязательно купить молоко по дороге домой и позвонить маме вечером TRANSLATE STUBBORN"), None), &[], "English").await.unwrap();
     assert_eq!((out.title.as_str(), out.tags), ("", vec!["дом".to_string()]), "the note itself is shown instead");
     ai.shutdown().await;
 }

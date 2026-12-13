@@ -1,5 +1,5 @@
 import { fileUrl, Item, thumbUrl, waitsForModel } from "./api";
-import { displayTitle, kindLabel, timeLabel } from "./format";
+import { displayTitle, has, timeLabel } from "./format";
 import { errorText, t } from "./i18n";
 import { BellIcon, MicIcon, TrashIcon } from "./icons";
 import { reminderLabel } from "./Reminder";
@@ -31,18 +31,18 @@ export function Row({
         {processing ? (
           <div className="row-status working">
             <span className="dot amber" />
-            {item.job_status === "pending" ? t("queued") : item.kind === "audio" ? t("transcribing") : t("processing")}
+            {item.job_status === "pending" ? t("queued") : item.attachments.some((a) => a.kind === "audio" && a.text === null) ? t("transcribing") : t("processing")}
           </div>
         ) : item.job_status === "failed" && !waitsForModel(item) ? (
           <div className="row-status failed">{t("failed", { error: errorText(item.job_error) })}</div>
         ) : (
-          item.description && <div className="row-desc">{item.description}</div>
+          item.preview && <div className="row-desc">{item.preview}</div>
         )}
         <div className="row-meta">
           {item.tags.map((tag) => (
             <span key={tag.id} className="chip">{tag.name}</span>
           ))}
-          <span>{kindLabel(item.kind)} · {timeLabel(item.created_at)}</span>
+          <span>{timeLabel(item.created_at)}</span>
           {item.reminder?.next_at && (
             <span className="row-reminder">
               <BellIcon size={11} /> {reminderLabel(item.reminder)}
@@ -66,8 +66,9 @@ export function Row({
 }
 
 function Thumb({ item }: { item: Item }) {
-  if (item.kind === "screenshot" && item.attachment_path) {
-    return <img className="thumb" src={thumbUrl(item.attachment_path)} alt="" onError={(e) => ((e.target as HTMLImageElement).src = fileUrl(item.attachment_path!))} />;
+  const path = item.attachments.find((a) => a.kind === "image" && a.path)?.path;
+  if (path) {
+    return <img className="thumb" src={thumbUrl(path)} alt="" onError={(e) => ((e.target as HTMLImageElement).src = fileUrl(path))} />;
   }
-  return <div className="thumb icon" aria-hidden="true">{item.kind === "audio" ? <MicIcon /> : "Aa"}</div>;
+  return <div className="thumb icon" aria-hidden="true">{has(item, "audio") ? <MicIcon /> : "Aa"}</div>;
 }

@@ -108,7 +108,6 @@ mod tests {
     use super::*;
     use putonstack_core::notifications::{key, MAX_PENDING};
     use putonstack_core::reminder::{Repeat, RepeatUnit};
-    use putonstack_core::CaptureKind;
     use putonstack_storage::Storage;
 
     #[test]
@@ -117,10 +116,10 @@ mod tests {
         let s = Storage::open(&d.path().join("db.sqlite")).unwrap();
         let p = s.active_profile().unwrap();
         for n in 0..10 {
-            let id = s.create_item(&p, CaptureKind::Text, Some(&format!("n{n}")), None).unwrap();
+            let id = s.create_item(&p, Some(&format!("n{n}")), &[]).unwrap();
             s.set_reminder(&id, "2020-01-01T09:00", Some(Repeat { every: 1, unit: RepeatUnit::Hour })).unwrap();
         }
-        let once = s.create_item(&p, CaptureKind::Text, Some("once"), None).unwrap();
+        let once = s.create_item(&p, Some("once"), &[]).unwrap();
         s.set_reminder(&once, "2099-01-01T09:00", None).unwrap();
 
         let now = now_ms();
