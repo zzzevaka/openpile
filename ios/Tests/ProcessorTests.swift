@@ -22,10 +22,10 @@ struct ProcessorTests {
     let data = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     let model = FakeModel()
 
-    func stack(ready: Bool = true, transcript: String = "", picture: String = "") -> Stack {
+    func stack(ready: Bool = true, russian: Bool = false, transcript: String = "", picture: String = "") -> Stack {
         let model = model
         return Stack(data: data, services: Services(
-            modelReady: { ready },
+            modelReady: { $0 == .apple ? ready : russian },
             model: { _ in model },
             transcribe: { _ in transcript },
             readPicture: { _ in picture },
@@ -57,11 +57,19 @@ struct ProcessorTests {
         #expect(model.asked.count == 2)
     }
 
-    @Test func russianIsKeptWithoutAskingTheModel() async throws {
-        let item = try await put(.text, "купить молоко", in: stack())
-        #expect(item.title == "купить молоко")
-        #expect(item.jobStatus == "completed")
+    @Test func russianGetsACardOnceQwenIsThere() async throws {
+        let item = try await put(.text, "Напомни завтра купить молоко", in: stack())
+        #expect(item.title == "Напомни завтра купить молоко")
+        #expect(item.lacksRussianCard && item.missing == nil)
         #expect(model.asked.isEmpty)
+        model.cards = [.success(#"{"title":"Купить молоко","description":"","tags":["покупки"]}"#)]
+        model.reminder = #"{"a":"завтра","b":"","c":"clock","f":"tomorrow"}"#
+        let later = stack(russian: true)
+        try later.core.run("redo", ["model": Processor.missing(.qwen)])
+        await later.processor.runAll()
+        let done = try #require(later.items.first)
+        #expect(done.title == "Купить молоко" && !done.lacksRussianCard)
+        #expect(done.reminder?.start.hasSuffix("T09:00:00") == true)
     }
 
     @Test func aNoteWaitsForTheModel() async throws {
@@ -83,7 +91,7 @@ struct ProcessorTests {
         // The card follows when the model is there.
         model.cards = [.success(#"{"title":"Call Tom","description":"","tags":[]}"#)]
         let later = stack(transcript: transcript)
-        try later.core.run("redo", ["model": Processor.noModel])
+        try later.core.run("redo", ["model": Processor.missing(.apple)])
         await later.processor.runAll()
         #expect(later.items.first?.title == "Call Tom")
     }

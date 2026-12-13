@@ -4,7 +4,7 @@ import SwiftUI
 /// A new note: text, typed or dictated, and a picture if there is one.
 struct ComposeView: View {
     @Environment(Stack.self) private var stack
-    @Environment(SpeechModel.self) private var speech
+    private let speech = ModelFile.speech
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     /// What to begin with.

@@ -244,6 +244,12 @@ impl Job {
     /// Runs of one job, the first included, for failures that may pass.
     const MAX_ATTEMPTS: i64 = 3;
 
+    /// It has had all its runs and none has ended, not even with an error: the program was
+    /// ended each time, on a phone probably for the memory that the model takes.
+    pub fn is_stuck(&self) -> bool {
+        self.attempts >= Self::MAX_ATTEMPTS
+    }
+
     /// Whether it may run again after this run. `attempts` was incremented on claim.
     pub fn can_retry(&self) -> bool {
         self.attempts + 1 < Self::MAX_ATTEMPTS

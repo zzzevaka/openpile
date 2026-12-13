@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use putonstack_core::reminder::{Reminder, Repeat, RepeatUnit};
+use putonstack_core::reminder::{local_ms, Reminder, Repeat, RepeatUnit};
 use putonstack_core::spoken::{Spoken, SpokenWhen};
 use putonstack_core::{
     new_id, normalize_tag, now_ms, placeholder_title, resolve_field, AiOutput, CaptureKind, Id, ItemView, Job, JobStatus, Tag, TagError,
@@ -16,6 +16,8 @@ const HELD: i64 = i64::MAX;
 
 /// Setting with the id of the profile in use on this device.
 const ACTIVE_PROFILE: &str = "active_profile";
+/// A delay asked for in words is made up for until this much later (ms).
+const LATEST: i64 = 3_600_000;
 const MAX_PROFILE_NAME: usize = 40;
 
 const MIGRATIONS: &[(&str, &str)] = &[
@@ -24,6 +26,19 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("0003_profiles", include_str!("../migrations/0003_profiles.sql")),
     ("0004_reminders", include_str!("../migrations/0004_reminders.sql")),
 ];
+
+/// Cancels what is running or waiting for an item and queues a new job.
+fn restart(tx: &Connection, item_id: &str, now: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE processing_jobs SET status='cancelled', finished_at=?1 WHERE item_id=?2 AND status IN ('pending', 'running')",
+        params![now, item_id],
+    )?;
+    tx.execute(
+        "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
+        params![new_id(), item_id, now],
+    )?;
+    Ok(())
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -314,15 +329,17 @@ impl Storage {
         if n == 0 {
             return Err(StorageError::Code("has_attachment"));
         }
-        // An answer that is under way is about the text alone.
-        tx.execute(
-            "UPDATE processing_jobs SET status='cancelled', finished_at=?1 WHERE item_id=?2 AND status IN ('pending', 'running')",
-            params![now, id],
-        )?;
-        tx.execute(
-            "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
-            params![new_id(), id, now],
-        )?;
+        restart(&tx, id, now)?; // an answer that is under way is about the text alone
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Makes the card of a note again. The old result stays until the new one is there.
+    pub fn redo_item(&self, id: &str) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        ensure_alive(&tx, id)?;
+        restart(&tx, id, now_ms())?;
         tx.commit()?;
         Ok(())
     }
@@ -460,8 +477,11 @@ impl Storage {
         let item = self.get_item(item_id)?;
         let Some((start, repeat)) = spoken.resolve(item.created_at).filter(|_| item.reminder.is_none()) else { return Ok(false) };
         match self.set_reminder(item_id, &start, repeat) {
-            // "In 5 minutes", but the queue took longer: better late than never.
-            Err(StorageError::Code("reminder_past")) if spoken.when == SpokenWhen::Delay => {
+            // "In 5 minutes", but the queue took longer: better late than never. Not for an
+            // old note whose card is made again.
+            Err(StorageError::Code("reminder_past"))
+                if spoken.when == SpokenWhen::Delay && local_ms(&start).is_some_and(|at| now_ms() - at < LATEST) =>
+            {
                 let soon = Spoken {
                     time_words: "soon".into(),
                     when: SpokenWhen::Delay,

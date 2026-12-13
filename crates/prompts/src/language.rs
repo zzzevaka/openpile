@@ -59,6 +59,12 @@ pub fn same_script(source: &str, text: &str) -> bool {
     a == b || is_mixed(source)
 }
 
+/// Whether a tag is in a script that has nothing to do with the note: Qwen slips into
+/// Chinese now and then. Latin is at home everywhere, as in "grafana".
+pub fn is_stray(source: &str, tag: &str) -> bool {
+    script(tag) == Some(Script::Other) && script(source) != Some(Script::Other)
+}
+
 fn is_mixed(text: &str) -> bool {
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
     let latin = text.chars().filter(|c| matches!(c, '\u{0041}'..='\u{024F}') && c.is_alphabetic()).count();
@@ -88,6 +94,7 @@ mod tests {
         assert!(same_script("проверить CDC миграцию", "Проверить миграцию CDC"));
         assert!(same_script("Deploy build на staging", "Deploy build"), "mixed itself");
         assert!(same_script("купить молоко", ""));
+        assert!(is_stray("убрать в комнате", "家务") && !is_stray("логи в Grafana", "grafana") && !is_stray("打扫房间", "家务"));
         assert!(same_script("4471", "Code 4471"));
     }
 }

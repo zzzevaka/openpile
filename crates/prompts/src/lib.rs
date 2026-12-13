@@ -60,6 +60,7 @@ pub fn check_language(mut card: AiOutput, words: &str, image: bool, retried: boo
     } else {
         (words.to_string(), 0)
     };
+    card.tags.retain(|t| !language::is_stray(&source, t));
     // What is in a picture is not shown otherwise: a translated title beats none.
     if image && (retried || letters(&source) < enough) {
         return Checked::Keep(card);

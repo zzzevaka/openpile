@@ -107,6 +107,11 @@ final class Stack {
         remindersChanged()
     }
 
+    func processAgain(_ item: Item) {
+        change { try core.run("redo_note", ["id": item.id]) }
+        process()
+    }
+
     func addTag(_ name: String, to item: Item) { change { try core.run("add_tag", ["id": item.id, "name": name]) } }
     func removeTag(_ tag: Tag, from item: Item) { change { try core.run("remove_tag", ["id": item.id, "tag": tag.id]) } }
 
@@ -130,19 +135,28 @@ final class Stack {
     }()
 
     private func remindersChanged(new: Bool = false) {
-        Task { await services.remindersChanged(core, new) }
+        Task { [services, core] in await services.remindersChanged(core, new) }
     }
 
     func process() { processor.wake() }
 
+    /// Notes from before Qwen were completed without a card. Once.
+    private func cardsForOldRussianNotes() {
+        let done = "russian_cards"
+        guard (try? core.ask("get_setting", ["key": done], as: String.self)) == nil else { return }
+        for item in items where item.lacksRussianCard { try? core.run("redo_note", ["id": item.id]) }
+        try? core.run("set_setting", ["key": done, "value": "done"])
+    }
+
     /// The app has come to the front.
     func activate() {
         takeInbox()
-        if services.modelReady() {
-            try? core.run("requeue", ["error": Processor.modelMissing])
-            try? core.run("redo", ["model": Processor.noModel])
+        if services.modelReady(.apple) { try? core.run("requeue", ["error": Processor.modelMissing]) }
+        for model in [Question.Model.apple, .qwen] where services.modelReady(model) {
+            try? core.run("redo", ["model": Processor.missing(model)])
         }
-        if SpeechModel.shared.isReady { try? core.run("requeue", ["error": Processor.speechMissing]) }
+        if services.modelReady(.qwen) { cardsForOldRussianNotes() }
+        if ModelFile.speech.isReady { try? core.run("requeue", ["error": Processor.speechMissing]) }
         reload()
         process()
         remindersChanged()

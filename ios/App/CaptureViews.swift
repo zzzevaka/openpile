@@ -54,15 +54,16 @@ struct ReminderView: View {
 }
 
 struct SettingsView: View {
-    @Environment(SpeechModel.self) private var speech
+    private let speech = ModelFile.speech
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
-                Missing()
+                Missing(all: true)
                 if AppleModel.isReady { LabeledContent("Cards and reminders", value: "Apple Intelligence") }
                 if speech.isReady { LabeledContent("Speech recognition", value: "Whisper") }
+                if ModelFile.qwen.isReady { LabeledContent("Cards in Russian", value: "Qwen") }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

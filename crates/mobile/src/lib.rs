@@ -6,11 +6,12 @@
 //! needs no new binding.
 
 mod ffi;
+mod grammar;
 
 use std::path::Path;
 
 use putonstack_core::reminder::Repeat;
-use putonstack_core::spoken::NamedSpoken;
+use putonstack_core::spoken::{NamedSpoken, Spoken};
 use putonstack_core::{now_ms, AiOutput, CaptureKind, Job};
 use putonstack_prompts as prompts;
 use putonstack_prompts::Checked;
@@ -48,8 +49,8 @@ enum Request {
     /// Seconds until the next retry, or null.
     NextRetry,
     /// What to ask the model for the card. `language`: its English name, as the system
-    /// recognizes it. `cyrillic`: Apple's model knows no language
-    /// written in it, so it need not be asked.
+    /// recognizes it. `model` is who to ask: "apple", or "qwen" for Cyrillic, since
+    /// Apple's knows no language written in it.
     AskCard { job: Job, transcript: Option<String>, picture_text: Option<String>, fallback_lang: String, language: Option<String> },
     /// Its answer: `{"card": …}` to keep, or `{"again": message}`.
     CheckCard { job: Job, transcript: Option<String>, picture_text: Option<String>, answer: String, retried: bool },
@@ -63,6 +64,8 @@ enum Request {
     Requeue { error: String },
     /// Notes completed with this model (`Complete`) run again.
     Redo { model: String },
+    /// Makes the card of this note again.
+    RedoNote { id: String },
 }
 
 pub struct Core {
@@ -104,9 +107,13 @@ impl Core {
             Request::SetSetting { key, value } => json!(s.set_setting(&key, &value).map_err(text)?),
 
             Request::Recover => json!(s.recover_jobs().map_err(text)?),
-            Request::Claim => match s.claim_next_job().map_err(text)? {
-                Some(job) => json!({ "can_retry": job.can_retry(), "job": job }),
-                None => Value::Null,
+            Request::Claim => loop {
+                match s.claim_next_job().map_err(text)? {
+                    // Once more, and the app might never stay open.
+                    Some(job) if job.is_stuck() => s.fail_job(&job.id, "interrupted", None).map_err(text)?,
+                    Some(job) => break json!({ "can_retry": job.can_retry(), "job": job }),
+                    None => break Value::Null,
+                }
             },
             Request::NextRetry => json!(s.next_retry_in().map_err(text)?.map(|d| d.as_secs_f64())),
             Request::AskCard { job, transcript, picture_text, fallback_lang, language } => {
@@ -116,14 +123,21 @@ impl Core {
             Request::CheckCard { job, transcript, picture_text, answer, retried } => {
                 check_card(&job, transcript.as_deref(), picture_text, &answer, retried)?
             }
-            Request::AskReminder { text } if prompts::mentions_reminder(&text) => json!({
-                "system": prompts::REMINDER_APPLE,
-                "user": shortened(&text),
-                "cyrillic": prompts::language::is_cyrillic(&text),
-            }),
+            Request::AskReminder { text } if prompts::mentions_reminder(&text) => {
+                let model = model_for(&text);
+                json!({
+                    "system": if model == QWEN { prompts::REMINDER } else { prompts::REMINDER_APPLE },
+                    "user": shortened(&text),
+                    "grammar": grammar::REMINDER,
+                    "model": model,
+                })
+            }
             Request::AskReminder { .. } => Value::Null,
             Request::CheckReminder { id, text: words, answer } => {
-                let spoken = parse::<NamedSpoken>(&answer)?.checked(&words);
+                let spoken = match model_for(&words) {
+                    QWEN => parse::<Spoken>(&answer)?.checked(&words),
+                    _ => parse::<NamedSpoken>(&answer)?.checked(&words),
+                };
                 json!(s.set_spoken_reminder(&id, &spoken).map_err(text)?)
             }
             Request::Complete { job, card, transcript, model } => {
@@ -133,10 +147,18 @@ impl Core {
                 let again = (retry && job.can_retry()).then_some(RETRY_AFTER);
                 json!(s.fail_job(&job.id, &error, again).map_err(text)?)
             }
+            Request::RedoNote { id } => json!(s.redo_item(&id).map_err(text)?),
             Request::Redo { model } => json!(s.redo_completed(&model).map_err(text)?),
             Request::Requeue { error } => json!(s.requeue_failed(&error).map_err(text)?),
         })
     }
+}
+
+const APPLE: &str = "apple";
+const QWEN: &str = "qwen";
+
+fn model_for(text: &str) -> &'static str {
+    if prompts::language::is_cyrillic(text) { QWEN } else { APPLE }
 }
 
 fn text(e: impl std::fmt::Display) -> String {
@@ -184,7 +206,8 @@ fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tag
     json!({
         "system": prompts::system_prompt(prompts::CARD, tags, false, &rule),
         "user": message,
-        "cyrillic": prompts::language::is_cyrillic(&seen_or_said),
+        "grammar": grammar::CARD,
+        "model": model_for(&seen_or_said),
     })
 }
 
@@ -224,9 +247,9 @@ mod tests {
         let q = ask(&c, json!({"do": "ask_card", "job": job, "fallback_lang": "English"}));
         assert!(q["system"].as_str().unwrap().contains("in Russian"));
         assert!(q["user"].as_str().unwrap().contains(words));
-        assert_eq!(q["cyrillic"], true);
+        assert_eq!(q["model"], "qwen");
         let q = ask(&c, json!({"do": "ask_reminder", "text": "Remind me tomorrow to call Мария"}));
-        assert_eq!(q["cyrillic"], false);
+        assert_eq!(q["model"], "apple");
 
         let check = |answer: &str, retried: bool| ask(&c, json!({"do": "check_card", "job": job, "answer": answer, "retried": retried}));
         let translated = r#"{"title":"Pay the bill","description":"","tags":[]}"#;
@@ -237,7 +260,7 @@ mod tests {
 
         assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко"})).is_null());
         assert!(!ask(&c, json!({"do": "ask_reminder", "text": words})).is_null());
-        let answer = apple(json!({"when": "завтра утром", "again": "завтра", "kind": "clock", "day": "tomorrow", "hour": 9, "every": 1, "everyUnit": "day"}));
+        let answer = r#"{"a":"завтра утром","b":"","c":"clock","f":"tomorrow","g":"09:00"}"#;
         assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer})), json!(true));
 
         ask(&c, json!({"do": "complete", "job": job, "card": good["card"], "model": "test"}));
@@ -311,6 +334,20 @@ mod tests {
         let job = ask(&c, json!({"do": "claim"}))["job"].clone();
         assert_eq!((&job["kind"], &job["content_text"], &job["attachment_path"]), (&json!("screenshot"), &json!("check in online"), &json!("a.png")));
         assert_eq!(c.call(&json!({"do": "attach", "id": id, "file": "b.png"}).to_string()).unwrap_err(), "has_attachment");
+    }
+
+    #[test]
+    fn a_note_that_ends_the_app_is_given_up() {
+        let (_dir, c) = core();
+        let id = ask(&c, json!({"do": "create", "kind": "text", "text": "купить молоко"}));
+        for _ in 0..3 {
+            assert!(ask(&c, json!({"do": "claim"}))["job"].is_object());
+            ask(&c, json!({"do": "recover"})); // the app was ended and starts again
+        }
+        assert!(ask(&c, json!({"do": "claim"})).is_null());
+        assert_eq!(ask(&c, json!({"do": "get", "id": id}))["job_error"], "interrupted");
+        ask(&c, json!({"do": "redo_note", "id": id}));
+        assert!(ask(&c, json!({"do": "claim"}))["job"].is_object(), "the user may insist");
     }
 
     #[test]

@@ -2,24 +2,24 @@ import SwiftUI
 
 /// What the app still needs and how to get it. Nothing when everything is there.
 struct Missing: View {
-    @Environment(SpeechModel.self) private var speech
+    /// In Settings: also what the user does not need or want.
+    var all = false
+    @Environment(Stack.self) private var stack
+    @AppStorage("noRussian") private var noRussian = false
+    private let speech = ModelFile.speech
+    private let qwen = ModelFile.qwen
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         if !speech.isReady {
             Banner(title: "Voice notes are not transcribed yet", symbol: "waveform") {
-                if let progress = speech.progress {
-                    if progress > 0 {
-                        ProgressView(value: progress) { Text("Downloading: \(progress, format: .percent.precision(.fractionLength(0)))") }
-                    } else {
-                        Text(speech.hasWiFi ? "Starting the download…" : "The download starts when the iPhone is on Wi-Fi.")
-                    }
-                } else {
-                    if let error = speech.error { Text(error).foregroundStyle(.red) }
-                    Text("Speech recognition runs on the iPhone and has to be downloaded once, on Wi-Fi.")
-                    Button("Download (\(SpeechModel.size.formatted(.byteCount(style: .file))))") { speech.download() }
-                        .buttonStyle(.borderedProminent)
-                }
+                Download(model: speech, reason: "Speech recognition runs on the iPhone and has to be downloaded once, on Wi-Fi.")
+            }
+        }
+        if !qwen.isReady, all || qwen.progress != nil || (!noRussian && stack.items.contains(where: \.lacksRussianCard)) {
+            Banner(title: "No titles, tags and reminders in Russian", symbol: "character.bubble") {
+                Download(model: qwen, reason: "Apple Intelligence does not know Russian. Another model, Qwen, can do it on the iPhone. It is downloaded once, on Wi-Fi.")
+                if !all, qwen.progress == nil { Button("Not now") { noRussian = true }.buttonStyle(.borderless) }
             }
         }
         if let problem = AppleModel.problem {
@@ -43,6 +43,25 @@ struct Missing: View {
     /// Apps can only open their own page there.
     private var settings: some View {
         Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(.bordered)
+    }
+}
+
+private struct Download: View {
+    let model: ModelFile
+    let reason: LocalizedStringKey
+
+    var body: some View {
+        if let progress = model.progress {
+            if progress > 0 {
+                ProgressView(value: progress) { Text("Downloading: \(progress, format: .percent.precision(.fractionLength(0)))") }
+            } else {
+                Text(model.hasWiFi ? "Starting the download…" : "The download starts when the iPhone is on Wi-Fi.")
+            }
+        } else {
+            if let error = model.error { Text(error).foregroundStyle(.red) }
+            Text(reason)
+            Button("Download (\(model.size.formatted(.byteCount(style: .file))))") { model.download() }.buttonStyle(.borderedProminent)
+        }
     }
 }
 

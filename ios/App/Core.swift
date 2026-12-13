@@ -63,9 +63,12 @@ struct Card: Codable {
 }
 
 struct Question: Codable {
+    enum Model: String, Codable { case apple, qwen }
     var system: String
     var user: String
-    var cyrillic: Bool
+    /// For Qwen; Apple's model has its own way to fix the form of an answer.
+    var grammar: String
+    var model: Model
 }
 
 struct Planned: Codable {

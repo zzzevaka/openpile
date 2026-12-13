@@ -28,7 +28,7 @@ struct AppTests {
     }
 
     @Test func notesAreEditedTaggedAndDeleted() throws {
-        let stack = Stack(data: try folder(), services: Services(modelReady: { false }, remindersChanged: { _, _ in }))
+        let stack = Stack(data: try folder(), services: Services(modelReady: { _ in false }, remindersChanged: { _, _ in }))
         try stack.core.run("create", ["kind": CaptureKind.text, "text": "buy milk"])
         stack.reload()
         let item = try #require(stack.items.first)

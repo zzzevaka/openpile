@@ -2,7 +2,6 @@ import SwiftUI
 
 struct StackView: View {
     @Environment(Stack.self) private var stack
-    @Environment(SpeechModel.self) private var speech
     @State private var sheet: Sheet?
     private let launcher = Launcher.shared
 
@@ -78,7 +77,7 @@ struct Row: View {
                 } else if let missing = item.missing {
                     Text("\(Image(systemName: "exclamationmark.circle")) \(missing)").font(.subheadline).foregroundStyle(.orange)
                 } else if item.jobStatus == "failed" {
-                    Text("Processing failed: \(item.jobError ?? "")").font(.subheadline).foregroundStyle(.red).lineLimit(2)
+                    Text(item.failure).font(.subheadline).foregroundStyle(.red).lineLimit(2)
                 } else if !item.description.isEmpty {
                     Text(item.description).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -129,6 +128,19 @@ extension Item {
         let words = (transcript ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if !words.isEmpty { return String(words.prefix(60)) }
         return kind == .audio ? "Audio" : kind == .screenshot ? "Screenshot" : "Text"
+    }
+
+    var failure: String {
+        jobError == "interrupted"
+            ? "The iPhone ended the app 3 times during this note, probably for lack of memory"
+            : "Processing failed: \(jobError ?? "")"
+    }
+
+    /// A note in Russian that shows only its own words.
+    var lacksRussianCard: Bool {
+        guard jobStatus == "completed", titleSource == "placeholder" else { return false }
+        let letters = (transcript ?? contentText ?? imageText ?? "").unicodeScalars.filter(\.properties.isAlphabetic)
+        return letters.count { (0x400...0x52F).contains($0.value) } * 2 > letters.count
     }
 
     /// What the note is waiting for. `Missing` says what to do about it.

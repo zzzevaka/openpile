@@ -26,6 +26,10 @@ struct DetailView: View {
                 if let missing = item.missing {
                     Text("\(Image(systemName: "exclamationmark.circle")) \(missing)").font(.subheadline).foregroundStyle(.orange)
                 }
+                if item.jobStatus == "failed", item.missing == nil {
+                    Text(item.failure).font(.subheadline).foregroundStyle(.red)
+                    Button("Try again") { stack.processAgain(item) }.buttonStyle(.bordered)
+                }
                 if let reminder = item.reminder {
                     Button(reminder.label, systemImage: "bell") { reminding = true }
                 }
