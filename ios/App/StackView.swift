@@ -1,25 +1,14 @@
-import PhotosUI
 import SwiftUI
 
 struct StackView: View {
     @Environment(Stack.self) private var stack
     @Environment(SpeechModel.self) private var speech
     @State private var sheet: Sheet?
-    @State private var picking = false
-    @State private var picked: PhotosPickerItem?
     private let launcher = Launcher.shared
 
-    enum Sheet: Identifiable {
-        case note, voice, settings
-        case picture(Data)
-        var id: String {
-            switch self {
-            case .note: "note"
-            case .voice: "voice"
-            case .settings: "settings"
-            case .picture: "picture"
-            }
-        }
+    enum Sheet: Hashable, Identifiable {
+        case compose(Launch), settings
+        var id: Self { self }
     }
 
     var body: some View {
@@ -51,34 +40,20 @@ struct StackView: View {
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 ToolbarSpacer(.flexible, placement: .bottomBar)
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Screenshot", systemImage: "photo") { picking = true }
-                    Button("Record voice", systemImage: "mic") { sheet = .voice }
-                    Button("New note", systemImage: "square.and.pencil") { sheet = .note }
+                    Button("Picture", systemImage: "photo") { sheet = .compose(.picture) }
+                    Button("Dictate", systemImage: "mic") { sheet = .compose(.voice) }
+                    Button("New note", systemImage: "square.and.pencil") { sheet = .compose(.note) }
                 }
             }
         }
-        .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
-        .onChange(of: picked) {
-            guard let picked else { return }
-            self.picked = nil
-            Task {
-                if let data = try? await picked.loadTransferable(type: Data.self) { sheet = .picture(data) }
-            }
-        }
         .onChange(of: launcher.pending, initial: true) {
-            switch launcher.pending {
-            case .note: sheet = .note
-            case .voice: sheet = .voice
-            case .picture: picking = true
-            case nil: return
-            }
+            guard let pending = launcher.pending else { return }
+            sheet = .compose(pending)
             launcher.pending = nil
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .note: ComposeView(picture: nil)
-            case .picture(let data): ComposeView(picture: data)
-            case .voice: RecorderView()
+            case .compose(let start): ComposeView(start: start)
             case .settings: SettingsView()
             }
         }

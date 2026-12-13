@@ -48,28 +48,44 @@ final class Stack {
     /// Attachments are kept by name: the app's folder moves with every update.
     func url(of item: Item) -> URL? { item.attachmentPath.map { files.appending(path: $0) } }
 
-    func add(_ kind: CaptureKind, text: String? = nil, file: URL? = nil, at: Int64? = nil) throws {
-        var name: String?
-        if let file {
-            name = "\(UUID().uuidString).\(file.pathExtension)"
-            try FileManager.default.moveItem(at: file, to: files.appending(path: name!))
-        }
-        try core.run("create", ["kind": kind, "text": text, "file": name, "at": at])
+    /// Returns the id of the new note.
+    @discardableResult
+    func add(_ kind: CaptureKind, text: String? = nil, file: URL? = nil, at: Int64? = nil) throws -> String {
+        let id = try core.ask("create", ["kind": kind, "text": text, "file": file.map(keep), "at": at], as: String.self)
+        reload()
+        process()
+        return id ?? ""
+    }
+
+    func attach(_ picture: URL, to id: String) throws {
+        try core.run("attach", ["id": id, "file": keep(picture)])
         reload()
         process()
     }
 
-    func addNote(_ text: String) { change { try add(.text, text: text) } }
-
-    func addPicture(_ data: Data, comment: String?) {
-        change {
-            let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
-            try data.write(to: file)
-            try add(.screenshot, text: comment, file: file)
-        }
+    /// Moves a file to the attachments under a name of its own.
+    private func keep(_ file: URL) throws -> String {
+        let name = "\(UUID().uuidString).\(file.pathExtension)"
+        try FileManager.default.moveItem(at: file, to: files.appending(path: name))
+        return name
     }
 
+    /// A note is text with or without a picture, however it was entered.
+    func addNote(_ text: String, picture: Data?) {
+        change { try add(picture == nil ? .text : .screenshot, text: text, file: picture.map(Self.file)) }
+    }
+
+    /// Dictated and saved at once: the words follow when they have been recognized.
     func addRecording(_ file: URL) { change { try add(.audio, file: file) } }
+
+    func addPicture(_ data: Data, to item: Item) { change { try attach(Self.file(of: data), to: item.id) } }
+
+    /// A picture as a temporary file. Its type is read from the content, whatever the name says.
+    static func file(of picture: Data) throws -> URL {
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+        try picture.write(to: file)
+        return file
+    }
 
     func takeInbox() {
         Inbox.takeAll { capture, file in

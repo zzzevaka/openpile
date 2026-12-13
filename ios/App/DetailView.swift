@@ -1,4 +1,5 @@
 import AVFoundation
+import PhotosUI
 import SwiftUI
 
 struct DetailView: View {
@@ -6,6 +7,7 @@ struct DetailView: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var reminding = false
+    @State private var picked: PhotosPickerItem?
 
     var body: some View {
         // Not from the list: a search may have filtered it out.
@@ -45,6 +47,9 @@ struct DetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Remind me", systemImage: "bell") { reminding = true }
+            if item.kind == .text {
+                PhotosPicker(selection: $picked, matching: .images) { Label("Add picture", systemImage: "photo.badge.plus") }
+            }
             ShareLink(item: item.markdown)
             Button("Delete", systemImage: "trash", role: .destructive) {
                 stack.delete(item)
@@ -52,6 +57,11 @@ struct DetailView: View {
             }
         }
         .sheet(isPresented: $reminding) { ReminderView(item: item) }
+        .onChange(of: picked) {
+            guard let picked else { return }
+            self.picked = nil
+            Task { if let data = try? await picked.loadTransferable(type: Data.self) { stack.addPicture(data, to: item) } }
+        }
     }
 
     @ViewBuilder private func original(_ item: Item) -> some View {

@@ -40,7 +40,8 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 - storage, search, reminders, prompts: the Rust crates `core`, `storage` and `prompts`, through `crates/mobile` (JSON in and out)
 - cards and reminders: Apple's model (Foundation Models). It knows no Russian: notes in Cyrillic are kept and found, without a card
 - text in screenshots: Vision. Voice: whisper.cpp, 0.6 GB to download in the app's settings
-- ways in: the share sheet, widgets, Control Center and Lock Screen controls, Shortcuts (also for the Action button)
+- ways in: the share sheet, widgets that open the app, and one shortcut, Save Note, for the Action button: it does not open the app,
+  the text is typed or dictated with the keyboard, and the latest pictures are offered to add
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim

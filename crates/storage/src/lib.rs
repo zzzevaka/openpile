@@ -299,6 +299,34 @@ impl Storage {
         Ok(())
     }
 
+    /// Adds a picture to a note without one; the text becomes what is said about it.
+    /// The card is made again, with the text in the picture.
+    pub fn attach_picture(&self, id: &str, path: &str) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        ensure_alive(&tx, id)?;
+        let now = now_ms();
+        let n = tx.execute(
+            "UPDATE items SET kind='screenshot', attachment_path=?1, updated_at=?2, revision=revision+1
+             WHERE id=?3 AND attachment_path IS NULL",
+            params![path, now, id],
+        )?;
+        if n == 0 {
+            return Err(StorageError::Code("has_attachment"));
+        }
+        // An answer that is under way is about the text alone.
+        tx.execute(
+            "UPDATE processing_jobs SET status='cancelled', finished_at=?1 WHERE item_id=?2 AND status IN ('pending', 'running')",
+            params![now, id],
+        )?;
+        tx.execute(
+            "INSERT INTO processing_jobs(id, item_id, status, created_at) VALUES (?1, ?2, 'pending', ?3)",
+            params![new_id(), id, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// If `profile` was deleted meanwhile, the capture goes to the active one.
     fn insert_item(
         &self,

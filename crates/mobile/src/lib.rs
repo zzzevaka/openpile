@@ -28,6 +28,8 @@ enum Request {
     List { query: Option<String> },
     Get { id: String },
     Create { kind: CaptureKind, text: Option<String>, file: Option<String>, at: Option<i64> },
+    /// `file`: a picture for a note that has none.
+    Attach { id: String, file: String },
     SetField { id: String, field: UserField, value: Option<String> },
     Delete { id: String },
     AddTag { id: String, name: String },
@@ -89,6 +91,7 @@ impl Core {
                 let profile = s.active_profile().map_err(text)?;
                 json!(s.create_item_at(&profile, kind, words, file.as_deref(), at.unwrap_or_else(now_ms)).map_err(text)?)
             }
+            Request::Attach { id, file } => json!(s.attach_picture(&id, &file).map_err(text)?),
             Request::SetField { id, field, value } => json!(s.set_user_field(&id, field, value.as_deref()).map_err(text)?),
             Request::Delete { id } => json!(s.delete_item(&id).map_err(text)?),
             Request::AddTag { id, name } => json!(s.assign_tag(&id, &name).map_err(text)?),
@@ -295,6 +298,19 @@ mod tests {
         complete("apple", "Call Tom");
         assert_eq!(ask(&c, json!({"do": "redo", "model": "none"})), 0);
         assert_eq!(ask(&c, json!({"do": "list"}))[0]["title"], "Call Tom");
+    }
+
+    #[test]
+    fn a_note_can_get_a_picture_later() {
+        let (_dir, c) = core();
+        let id = ask(&c, json!({"do": "create", "kind": "text", "text": "check in online"}));
+        let old = ask(&c, json!({"do": "claim"}))["job"].clone();
+        ask(&c, json!({"do": "attach", "id": id, "file": "a.png"}));
+        let card = json!({"title": "About the text alone", "description": "", "tags": []});
+        assert!(c.call(&json!({"do": "complete", "job": old, "card": card, "model": "apple"}).to_string()).is_err());
+        let job = ask(&c, json!({"do": "claim"}))["job"].clone();
+        assert_eq!((&job["kind"], &job["content_text"], &job["attachment_path"]), (&json!("screenshot"), &json!("check in online"), &json!("a.png")));
+        assert_eq!(c.call(&json!({"do": "attach", "id": id, "file": "b.png"}).to_string()).unwrap_err(), "has_attachment");
     }
 
     #[test]

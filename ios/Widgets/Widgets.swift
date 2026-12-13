@@ -1,4 +1,3 @@
-import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -8,8 +7,6 @@ struct Widgets: WidgetBundle {
         CaptureWidget()
         NoteWidget()
         VoiceWidget()
-        NoteControl()
-        VoiceControl()
     }
 }
 
@@ -69,24 +66,4 @@ struct VoiceWidget: Widget {
     }
     .configurationDisplayName(title)
     .supportedFamilies([.systemSmall, .accessoryCircular])
-}
-
-// In Control Center, on the Lock Screen and on the Action button.
-
-struct NoteControl: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "note-control") {
-            ControlWidgetButton(action: NewNoteIntent()) { Label("New Note", systemImage: "square.and.pencil") }
-        }
-        .displayName("New Note")
-    }
-}
-
-struct VoiceControl: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "voice-control") {
-            ControlWidgetButton(action: RecordVoiceIntent()) { Label("Record Voice", systemImage: "mic") }
-        }
-        .displayName("Record Voice")
-    }
 }
