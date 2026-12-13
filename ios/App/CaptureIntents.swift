@@ -12,8 +12,27 @@ struct NewNoteIntent: AppIntent {
     }
 }
 
+/// Without opening the app: Siri asks for the text. Phrases cannot contain it.
+struct SaveNoteIntent: AppIntent {
+    static let title: LocalizedStringResource = "Save Note"
+    static let supportedModes: IntentModes = .background
+
+    @Parameter(title: "Text", requestValueDialog: "What to remember?") var text: String
+
+    @MainActor func perform() async throws -> some ProvidesDialog {
+        try Stack.shared.add(text: text)
+        return .result(dialog: "Saved")
+    }
+}
+
 struct Shortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: SaveNoteIntent(),
+            phrases: ["\(.applicationName)", "Save to \(.applicationName)", "Add to \(.applicationName)", "Remember in \(.applicationName)"],
+            shortTitle: "Save Note",
+            systemImageName: "square.stack.3d.up"
+        )
         AppShortcut(intent: NewNoteIntent(), phrases: ["New note in \(.applicationName)"], shortTitle: "New Note", systemImageName: "square.and.pencil")
     }
 }

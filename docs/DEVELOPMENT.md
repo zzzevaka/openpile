@@ -48,6 +48,8 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 - text in pictures: Vision. Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app
 - ways in: the share sheet, and the window for a new note (text, dictation, pictures) from the app, its widget or the shortcut
   New Note, also for the Action button
+- Siri: "Remind me to call Mark tomorrow" through Apple's schema for reminders (`ios/App/SiriReminders.swift`, iOS 27). Siri
+  decides which app gets it; with the app's name ("… in Put On Stack") there is no doubt. "Save to Put On Stack" asks for a text
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim

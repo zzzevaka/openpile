@@ -45,6 +45,11 @@ final class Stack {
         }
     }
 
+    /// Any note, also one that a search has filtered out of `items`.
+    func item(_ id: String) -> Item? { (try? core.ask("get", ["id": id], as: Item.self)) ?? nil }
+
+    func find(_ query: String) -> [Item] { (try? core.ask("list", ["query": query], as: [Item].self)) ?? [] }
+
     /// Attachments are kept by name: the app's folder moves with every update.
     func url(of attachment: Attachment) -> URL? { attachment.path.map { files.appending(path: $0) } }
 
@@ -65,6 +70,18 @@ final class Stack {
         try keeping(new) { try core.run("create", ["text": text, "files": $0, "at": at]) }
         reload()
         process()
+    }
+
+    /// A note that Siri has taken apart already. Returns its id.
+    func add(text: String, files new: [NewFile], tags: [String], remindAt start: Date?, repeating: Repeat?) throws -> String {
+        var id = ""
+        try keeping(new) { id = try core.ask("create", ["text": text, "files": $0], as: String.self) ?? "" }
+        for tag in tags { try core.run("add_tag", ["id": id, "name": tag]) }
+        if let start { try core.run("set_reminder", ["id": id, "start": Self.local.string(from: start), "repeat": repeating]) }
+        reload()
+        process()
+        if start != nil { remindersChanged(new: true) }
+        return id
     }
 
     /// Moves the files to the attachments, each under a name of its own; back if `body` fails.
@@ -113,7 +130,7 @@ final class Stack {
     }
 
     /// A picture as a temporary file. Its type is read from the content, whatever the name says.
-    private static func file(of picture: Data) throws -> NewFile {
+    static func file(of picture: Data) throws -> NewFile {
         let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
         try picture.write(to: file)
         return NewFile(kind: .image, url: file)

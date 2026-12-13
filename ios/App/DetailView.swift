@@ -10,8 +10,7 @@ struct DetailView: View {
     @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
-        // Not from the list: a search may have filtered it out.
-        if let item = stack.items.first(where: { $0.id == id }) ?? (try? stack.core.ask("get", ["id": id], as: Item.self)) ?? nil {
+        if let item = stack.items.first(where: { $0.id == id }) ?? stack.item(id) {
             content(item)
         } else {
             ContentUnavailableView("Deleted", systemImage: "trash")
