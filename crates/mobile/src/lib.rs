@@ -9,7 +9,7 @@ mod ffi;
 
 use std::path::Path;
 
-use putonstack_core::reminder::{Repeat, Spoken};
+use putonstack_core::reminder::{interval, says_tomorrow, Repeat, Spoken, SpokenWhen};
 use putonstack_core::{now_ms, AiOutput, CaptureKind, Job};
 use putonstack_prompts as prompts;
 use putonstack_prompts::Checked;
@@ -48,9 +48,10 @@ enum Request {
     Claim,
     /// Seconds until the next retry, or null.
     NextRetry,
-    /// What to ask the model for the card. `cyrillic`: Apple's model knows no language
+    /// What to ask the model for the card. `language`: its English name, as the system
+    /// recognizes it. `cyrillic`: Apple's model knows no language
     /// written in it, so it need not be asked.
-    AskCard { job: Job, transcript: Option<String>, picture_text: Option<String>, fallback_lang: String },
+    AskCard { job: Job, transcript: Option<String>, picture_text: Option<String>, fallback_lang: String, language: Option<String> },
     /// Its answer: `{"card": …}` to keep, or `{"again": message}`.
     CheckCard { job: Job, transcript: Option<String>, picture_text: Option<String>, answer: String, retried: bool },
     /// What to ask about a reminder, or null if the words do not mention one.
@@ -103,22 +104,22 @@ impl Core {
             Request::Recover => json!(s.recover_jobs().map_err(text)?),
             Request::Claim => json!(s.claim_next_job().map_err(text)?),
             Request::NextRetry => json!(s.next_retry_in().map_err(text)?.map(|d| d.as_secs_f64())),
-            Request::AskCard { job, transcript, picture_text, fallback_lang } => {
+            Request::AskCard { job, transcript, picture_text, fallback_lang, language } => {
                 let tags = s.frequent_tag_names(&job.item_id, PROMPT_TAGS).unwrap_or_default();
-                ask_card(&job, transcript.as_deref(), picture_text.as_deref(), &tags, &fallback_lang)
+                ask_card(&job, transcript.as_deref(), picture_text.as_deref(), &tags, &fallback_lang, language.as_deref())
             }
             Request::CheckCard { job, transcript, picture_text, answer, retried } => {
                 check_card(&job, transcript.as_deref(), picture_text, &answer, retried)?
             }
             Request::AskReminder { text } if prompts::mentions_reminder(&text) => json!({
-                "system": without_cyrillic_examples(prompts::REMINDER),
+                "system": prompts::REMINDER_APPLE,
                 "user": shortened(&text),
                 "cyrillic": prompts::language::is_cyrillic(&text),
             }),
             Request::AskReminder { .. } => Value::Null,
             Request::CheckReminder { id, text: words, answer } => {
-                let spoken: Spoken = parse(&answer)?;
-                json!(s.set_spoken_reminder(&id, &spoken.checked(&words)).map_err(text)?)
+                let spoken = parse::<AppleReminder>(&answer)?.spoken(&words);
+                json!(s.set_spoken_reminder(&id, &spoken).map_err(text)?)
             }
             Request::Complete { job, card, transcript, model } => {
                 json!(s.complete_job(&job, &card, transcript.as_deref(), &model, "card.v3").map_err(text)?)
@@ -147,27 +148,111 @@ fn parse<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, String> {
         (Some(a), Some(b)) if a < b => &answer[a..=b],
         _ => return Err(format!("bad answer: {answer}")),
     };
-    // What was left out may also come as null.
-    let mut value: Value = serde_json::from_str(json).map_err(|e| format!("bad answer: {e}: {answer}"))?;
-    if let Some(fields) = value.as_object_mut() {
-        fields.retain(|_, v| !v.is_null());
+    serde_json::from_str(json).map_err(|e| format!("bad answer: {e}: {answer}"))
+}
+
+/// The answer to `REMINDER_APPLE`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppleReminder {
+    when: String,
+    again: String,
+    kind: SpokenWhen,
+    amount: i64,
+    unit: String,
+    day: String,
+    month: i64,
+    day_of_month: i64,
+    hour: i64,
+    minute: i64,
+    every: i64,
+    every_unit: String,
+}
+
+impl AppleReminder {
+    /// With repairs: the words are copied well, what they mean is often not.
+    fn spoken(mut self, text: &str) -> Spoken {
+        let when = self.when.to_lowercase();
+        // It likes to repeat what was asked for once. A reminder too few is the smaller harm.
+        if !says_again(text) {
+            self.again.clear();
+        } else if self.kind == SpokenWhen::None && !self.again.is_empty() {
+            self.kind = SpokenWhen::Clock;
+        }
+        if self.kind == SpokenWhen::Delay && ["before", "antes"].iter().any(|w| when.contains(w)) {
+            self.kind = SpokenWhen::Before;
+        }
+        if matches!(self.kind, SpokenWhen::Delay | SpokenWhen::Before) {
+            let length = when.trim_start_matches("in ").trim_start_matches("en ").trim_start_matches("dentro de ");
+            if let Some((amount, unit)) = interval(&format!("every {length}")) {
+                (self.amount, self.unit) = (amount, unit.as_str().into());
+            }
+        }
+        if self.kind == SpokenWhen::Clock && says_tomorrow(&when) {
+            self.day = "tomorrow".into();
+        }
+        if !(0..24).contains(&self.hour) && self.kind != SpokenWhen::Delay {
+            const PARTS: [(&str, i64); 9] = [
+                ("evening", 19), ("tonight", 19), ("noche", 19), ("afternoon", 14), ("tarde", 14), ("noon", 12), ("mediodía", 12), ("morning", 9), ("la mañana", 9),
+            ];
+            let part = || PARTS.iter().find(|(w, _)| when.contains(w)).map(|(_, hour)| (*hour, 0));
+            (self.hour, self.minute) = said_hour(text).or_else(part).unwrap_or((-1, 0));
+        }
+        let day = match self.day.as_str() {
+            "none" => String::new(),
+            "date" => format!("{:02}-{:02}", self.month, self.day_of_month),
+            "today" | "tomorrow" | "aftertomorrow" => self.day,
+            weekday => weekday.chars().take(3).collect(),
+        };
+        let time = if (0..24).contains(&self.hour) { format!("{:02}:{:02}", self.hour, self.minute.clamp(0, 59)) } else { String::new() };
+        let repeat = if self.again.is_empty() { String::new() } else { self.every_unit };
+        Spoken {
+            time_words: self.when,
+            repeat_words: self.again,
+            when: self.kind,
+            amount: self.amount,
+            unit: self.unit,
+            day,
+            time,
+            every: self.every,
+            repeat,
+        }
+        .checked(text)
     }
-    serde_json::from_value(value).map_err(|e| format!("bad answer: {e}: {answer}"))
 }
 
-/// Apple's model may refuse a prompt with a language it does not know.
-fn without_cyrillic_examples(prompt: &str) -> String {
-    let example = |line: &str| line.starts_with('"') && line.chars().any(|c| matches!(c, '\u{0400}'..='\u{052F}'));
-    prompt.lines().filter(|line| !example(line)).collect::<Vec<_>>().join("\n")
+/// "At 4 pm", "at 16:30", "a las 9" in a note that names one hour only.
+fn said_hour(text: &str) -> Option<(i64, i64)> {
+    let text = text.to_lowercase().replace("a las ", "at ").replace("a la ", "at ");
+    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect();
+    let hours = words.iter().zip(words.iter().skip(1)).enumerate().filter(|(_, (at, _))| **at == "at").filter_map(|(i, (_, said))| {
+        let said = said.trim_end_matches(['.', '!', '?']);
+        let digits = said.trim_end_matches("am").trim_end_matches("pm");
+        let (hour, minute) = digits.split_once(':').unwrap_or((digits, "0"));
+        let (hour, minute): (i64, i64) = (hour.parse().ok()?, minute.parse().ok()?);
+        let pm = said.ends_with("pm") || words.get(i + 2).is_some_and(|w| w.starts_with("pm") || w.starts_with("p.m"));
+        ((0..24).contains(&hour) && (0..60).contains(&minute)).then_some((if pm && hour < 12 { hour + 12 } else { hour }, minute))
+    });
+    let hours: Vec<_> = hours.collect();
+    if let [one] = hours[..] { Some(one) } else { None }
 }
 
-fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tags: &[String], fallback_lang: &str) -> Value {
+fn says_again(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let words = ["every", "each ", "hourly", "daily", "weekly", "monthly", "cada ", "todos los", "todas las", "diariamente", "semanalmente", "mensualmente"];
+    words.iter().any(|w| text.contains(w))
+}
+
+fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tags: &[String], fallback_lang: &str, language: Option<&str>) -> Value {
     let words = transcript.or(job.content_text.as_deref()).map(shortened);
     let (rule, message, seen_or_said) = match job.kind {
         CaptureKind::Screenshot => {
             // The text is read by the system here, the model does not see the picture.
             let seen = shortened(picture_text.unwrap_or_default());
-            let rule = prompts::image_rule(words.as_deref(), fallback_lang);
+            let rule = match (&words, language) {
+                (None, Some(name)) => prompts::language::rule_for(name),
+                _ => prompts::image_rule(words.as_deref(), fallback_lang),
+            };
             let message = format!("{}\n\nText in the screenshot, line by line:\n{seen}\n\n({rule})", prompts::image_intro(words.as_deref()));
             // What was said about a picture decides, if anything was.
             (rule, message, words.unwrap_or(seen))
@@ -175,7 +260,10 @@ fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tag
         kind => {
             let what = if kind == CaptureKind::Audio { "a voice memo transcript" } else { "a text note" };
             let words = words.unwrap_or_default();
-            let rule = prompts::card_rules(&words);
+            let mut rule = prompts::card_rules(&words);
+            if let Some(name) = language {
+                rule = rule.replace(&prompts::language::rule(&words), &prompts::language::rule_for(name));
+            }
             let message = prompts::text_message(what, &words, &rule);
             (rule, message, words)
         }
@@ -226,7 +314,6 @@ mod tests {
         assert_eq!(q["cyrillic"], true);
         let q = ask(&c, json!({"do": "ask_reminder", "text": "Remind me tomorrow to call Мария"}));
         assert_eq!(q["cyrillic"], false);
-        assert!(q["system"].as_str().unwrap().contains("every Thursday at 7 pm") && !q["system"].as_str().unwrap().contains("стоматолог"));
 
         let check = |answer: &str, retried: bool| ask(&c, json!({"do": "check_card", "job": job, "answer": answer, "retried": retried}));
         let translated = r#"{"title":"Pay the bill","description":"","tags":[]}"#;
@@ -237,15 +324,50 @@ mod tests {
 
         assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко"})).is_null());
         assert!(!ask(&c, json!({"do": "ask_reminder", "text": words})).is_null());
-        let answer = r#"{"a":"завтра утром","b":"","c":"clock","d":null,"e":null,"f":"tomorrow","g":"09:00"}"#;
+        let answer = apple(json!({"when": "завтра утром", "again": "завтра", "kind": "clock", "day": "tomorrow", "hour": 9, "every": 1, "everyUnit": "day"}));
         assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer})), json!(true));
 
         ask(&c, json!({"do": "complete", "job": job, "card": good["card"], "model": "test"}));
         let item = &ask(&c, json!({"do": "list"}))[0];
         assert_eq!(item["title"], "Оплатить счёт");
         assert_eq!(item["suggested_tags"], json!(["финансы"]));
+        assert!(item["reminder"]["repeat"].is_null(), "said once");
         assert!(item["reminder"]["start"].as_str().unwrap().ends_with("T09:00:00"));
         assert_eq!(ask(&c, json!({"do": "notifications"})).as_object().unwrap().len(), 1);
+    }
+
+    /// An answer with these fields, the others say nothing.
+    fn apple(said: Value) -> String {
+        let mut answer = json!({"when": "", "again": "", "kind": "none", "amount": 0, "unit": "none", "day": "none", "month": 0,
+            "dayOfMonth": 0, "hour": -1, "minute": 0, "every": 0, "everyUnit": "none"});
+        for (field, value) in said.as_object().unwrap() {
+            answer[field] = value.clone();
+        }
+        answer.to_string()
+    }
+
+    #[test]
+    fn days_and_hours_of_apples_model() {
+        let spoken = |said: Value, text: &str| parse::<AppleReminder>(&apple(said)).unwrap().spoken(text);
+        let s = spoken(json!({"day": "date", "month": 12, "dayOfMonth": 25, "hour": 10, "kind": "clock"}), "");
+        assert_eq!((s.day.as_str(), s.time.as_str()), ("12-25", "10:00"));
+        let s = spoken(json!({"day": "thursday", "again": "every Thursday", "every": 1, "everyUnit": "week", "kind": "clock"}), "every Thursday");
+        assert_eq!((s.day.as_str(), s.time.as_str(), s.repeat.as_str()), ("thu", "", "week"));
+        // As it has answered.
+        let s = spoken(json!({"when": "every other day", "again": "every other day"}), "Remind me every other day");
+        assert_eq!((s.when, s.every, s.repeat.as_str()), (SpokenWhen::Clock, 2, "day"));
+        let s = spoken(json!({"when": "two hours before", "kind": "delay", "amount": 2, "unit": "minute", "day": "wednesday", "hour": 16}), "");
+        assert_eq!((s.when, s.amount, s.unit.as_str(), s.time.as_str()), (SpokenWhen::Before, 2, "hour", "16:00"));
+        let dentist = "Dentist on Wednesday at 4 pm, remind me two hours before";
+        let s = spoken(json!({"when": "two hours before", "kind": "delay", "day": "wednesday"}), dentist);
+        assert_eq!((s.when, s.time.as_str()), (SpokenWhen::Before, "16:00"));
+        assert_eq!(said_hour("dentista a las 9:30, recuérdamelo una hora antes"), Some((9, 30)));
+        assert_eq!(said_hour("at 5 or at 6"), None);
+        assert_eq!(said_hour("look at Tom"), None);
+        let s = spoken(json!({"when": "on Friday evening", "kind": "clock", "day": "friday"}), "");
+        assert_eq!((s.day.as_str(), s.time.as_str()), ("fri", "19:00"));
+        let s = spoken(json!({"when": "tomorrow", "again": "tomorrow", "kind": "clock", "day": "tomorrow", "every": 1, "everyUnit": "week"}), "tomorrow");
+        assert_eq!((s.repeat_words.as_str(), s.repeat.as_str()), ("", ""));
     }
 
     #[test]
@@ -266,7 +388,7 @@ mod tests {
         let (_dir, c) = core();
         let at = now_ms() - 600_000;
         let id = ask(&c, json!({"do": "create", "kind": "text", "text": "Remind me in an hour to call Tom", "at": at}));
-        let answer = r#"{"a":"in an hour","b":"","c":"delay","d":1,"e":"hour"}"#;
+        let answer = apple(json!({"when": "in an hour", "kind": "delay", "amount": 1, "unit": "hour"}));
         ask(&c, json!({"do": "check_reminder", "id": id, "text": "Remind me in an hour to call Tom", "answer": answer}));
         let next = ask(&c, json!({"do": "get", "id": id}))["reminder"]["next_at"].as_i64().unwrap();
         assert!((next - at - 3_600_000).abs() < 2_000, "{next} {at}");

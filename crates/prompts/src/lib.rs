@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 
 pub const CARD: &str = include_str!("../prompts/card.v3.md").trim_ascii();
 pub const REMINDER: &str = include_str!("../prompts/reminder.v2.md").trim_ascii();
+/// For Apple's model on the iPhone: it needs names instead of letters, and takes no Russian.
+pub const REMINDER_APPLE: &str = include_str!("../prompts/reminder.apple.v1.md").trim_ascii();
 
 pub const MAX_INPUT_CHARS: usize = 12_000;
 /// Less text in a screenshot does not decide the language of its card.

@@ -7,6 +7,9 @@ final class Processor {
     nonisolated static let modelMissing = "model unavailable"
     nonisolated static let speechMissing = "speech model missing"
 
+    /// As in crates/mobile.
+    private static let maxAttempts = 3
+
     private unowned let stack: Stack
     private var core: Core { stack.core }
     private var running: Task<Void, Never>?
@@ -59,13 +62,12 @@ final class Processor {
     private func card(for job: Job, transcript: String?, pictureText: String?) async throws -> Card {
         let none = Card(imageText: pictureText ?? "")
         let about: [String: (any Encodable)?] = ["job": job, "transcript": transcript, "picture_text": pictureText]
-        let nothingSaid = [transcript, job.contentText, pictureText].allSatisfy { ($0 ?? "").isEmpty }
-        guard !nothingSaid,
-              let question = try core.ask("ask_card", about.merging(["fallback_lang": "English"]) { $1 }, as: Question.self),
+        let words = [transcript, job.contentText, pictureText].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        guard !words.isEmpty,
+              let question = try core.ask("ask_card", about.merging(["fallback_lang": "English", "language": AppleModel.language(of: words)]) { $1 }, as: Question.self),
               !question.cyrillic
         else { return none }
         guard AppleModel.isReady else {
-            // What has been read or heard is worth keeping without a card.
             if job.kind != .text { return none }
             throw MissingModel(Self.modelMissing)
         }
@@ -83,9 +85,11 @@ final class Processor {
                 answer = try await model.card(checked?.again ?? "")
             }
             return none
-        } catch where !AppleModel.isTemporary(error) {
-            print("no card: \(error)") // refused, or a language it does not know
-            return none
+        } catch {
+            print("no card: \(error)")
+            // What has been read or heard is worth keeping without a card.
+            if AppleModel.isFinal(error) || (job.kind != .text && job.attempts + 1 >= Self.maxAttempts) { return none }
+            throw CoreError(message: Self.modelMissing)
         }
     }
 

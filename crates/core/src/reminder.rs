@@ -314,7 +314,7 @@ fn tokens(words: &str) -> Vec<String> {
     words.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }
 
-fn says_tomorrow(words: &str) -> bool {
+pub fn says_tomorrow(words: &str) -> bool {
     let said = tokens(words);
     said.iter().enumerate().any(|(i, w)| match w.as_str() {
         "завтра" | "tomorrow" => true,
@@ -370,7 +370,7 @@ fn unit(word: &str) -> Option<RepeatUnit> {
 /// The interval in words such as "примерно каждые два часа" or "every other day".
 /// None as soon as a word is not understood: then the model's own reading counts.
 /// A guess here could remind every minute instead of every forty.
-fn interval(words: &str) -> Option<(i64, RepeatUnit)> {
+pub fn interval(words: &str) -> Option<(i64, RepeatUnit)> {
     let said = tokens(words);
     for w in &said {
         match w.as_str() {

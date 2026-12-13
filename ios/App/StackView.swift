@@ -108,7 +108,7 @@ struct Row: View {
                     ForEach(item.tags) { tag in
                         Text(tag.name).padding(.horizontal, 7).padding(.vertical, 2).background(.quaternary, in: .capsule)
                     }
-                    Text(item.date, format: .relative(presentation: .named))
+                    Text(item.date, format: .dateTime.month(.abbreviated).day().hour().minute())
                     if let reminder = item.reminder, reminder.nextAt != nil {
                         Label(reminder.label, systemImage: "bell").labelStyle(.titleAndIcon)
                     }

@@ -6,9 +6,14 @@ use whatlang::Lang;
 /// but the script; then no language is named.
 pub fn rule(text: &str) -> String {
     match detect(text) {
-        Some(name) => format!("The note is in {name}: write title, description and tags in {name}."),
+        Some(name) => rule_for(name),
         None => "Write title, description and tags in the language of the note, do not translate it.".into(),
     }
+}
+
+/// The same for a language that is known.
+pub fn rule_for(name: &str) -> String {
+    format!("The note is in {name}: write title, description and tags in {name}.")
 }
 
 /// English name of the language, if it is clear.

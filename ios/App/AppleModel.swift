@@ -1,4 +1,5 @@
 import FoundationModels
+import NaturalLanguage
 
 /// The system's own language model, with the prompts of crates/prompts.
 struct AppleModel {
@@ -16,23 +17,38 @@ struct AppleModel {
     }
 
     @Generable
-    enum When: String { case none, delay, clock, before }
+    enum Kind: String { case none, delay, clock, before }
     @Generable
-    enum Unit: String { case minute, hour, day, week, month }
+    enum Unit: String { case none, minute, hour, day, week, month }
+    @Generable
+    enum Day: String { case none, today, tomorrow, aftertomorrow, monday, tuesday, wednesday, thursday, friday, saturday, sunday, date }
 
-    /// `Spoken` in crates/core. The letters are explained in the prompt. The quotes come
-    /// first: without them the model invents repeats.
+    /// Explained in crates/prompts/prompts/reminder.apple.v1.md. The quotes come first:
+    /// without them the model invents the rest.
     @Generable
     struct ReminderAnswer {
-        var a: String
-        var b: String
-        var c: When
-        var d: Int?
-        var e: Unit?
-        var f: String?
-        var g: String?
-        var h: Int?
-        var i: Unit?
+        var when: String
+        var again: String
+        var kind: Kind
+        var day: Day
+        @Guide(.range(0...12)) var month: Int
+        @Guide(.range(0...31)) var dayOfMonth: Int
+        @Guide(.range(-1...23)) var hour: Int
+        @Guide(.range(0...59)) var minute: Int
+        var amount: Int
+        var unit: Unit
+        var every: Int
+        var everyUnit: Unit
+    }
+
+    /// English name of the language of a text, also a short one: it is one of those that the
+    /// model knows. Told its name, the model translates less.
+    static func language(of text: String) -> String? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.languageConstraints = [.english, .spanish, .french, .german, .italian, .portuguese]
+        recognizer.languageHints = [.english: 0.5, .spanish: 0.3]
+        recognizer.processString(text)
+        return recognizer.dominantLanguage.flatMap { Locale(identifier: "en").localizedString(forLanguageCode: $0.rawValue) }
     }
 
     /// The answers are JSON, the core checks them.
@@ -41,19 +57,19 @@ struct AppleModel {
     }
 
     func reminder(_ message: String) async throws -> String {
-        try await session.respond(to: message, generating: ReminderAnswer.self, options: GenerationOptions(sampling: .greedy)).rawContent.jsonString
+        try await session.respond(to: message, generating: ReminderAnswer.self, options: GenerationOptions(samplingMode: .greedy)).rawContent.jsonString
     }
 
-    /// Worth another try later.
-    static func isTemporary(_ error: any Error) -> Bool {
-        if #available(iOS 27, *), let error = error as? LanguageModelError {
+    /// It will not answer this, however often it is asked: refused, too long, or a language it does not know.
+    static func isFinal(_ error: any Error) -> Bool {
+        if #available(iOS 27, macOS 27, *), let error = error as? LanguageModelError {
             switch error {
-            case .rateLimited, .timeout: return true
+            case .guardrailViolation, .refusal, .unsupportedLanguageOrLocale, .contextSizeExceeded: return true
             default: return false
             }
         }
         switch error as? LanguageModelSession.GenerationError {
-        case .rateLimited, .concurrentRequests, .assetsUnavailable: return true
+        case .guardrailViolation, .refusal, .unsupportedLanguageOrLocale, .exceededContextWindowSize: return true
         default: return false
         }
     }

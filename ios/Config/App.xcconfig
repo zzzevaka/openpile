@@ -10,3 +10,4 @@ LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 SWIFT_OBJC_BRIDGING_HEADER = ../crates/mobile/include/putonstack.h
 LIBRARY_SEARCH_PATHS = $(DERIVED_FILE_DIR)
 OTHER_LDFLAGS = -lputonstack_mobile
+ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
