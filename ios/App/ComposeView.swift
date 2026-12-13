@@ -74,13 +74,16 @@ struct ComposeView: View {
             ProgressView("Transcribing…").frame(maxWidth: .infinity)
         } else {
             HStack(spacing: 12) {
-                Button("Dictate", systemImage: "mic") { record() }
-                Button("Picture", systemImage: "photo") { picking = true }
+                Button { record() } label: { icon("mic.fill") }.accessibilityLabel("Dictate")
+                Button { picking = true } label: { icon("photo.on.rectangle") }.accessibilityLabel("Add picture")
                 Spacer()
             }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .buttonStyle(.bordered).buttonBorderShape(.circle)
         }
     }
+
+    /// The same size for both, whatever the symbol.
+    private func icon(_ symbol: String) -> some View { Image(systemName: symbol).font(.title3).frame(width: 30, height: 34) }
 
     private func record() {
         focused = false
