@@ -16,5 +16,5 @@ schemars = "1"
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
 rmcp = { version = "3.13", default-features = false, features = ["client"] }

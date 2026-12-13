@@ -1,4 +1,4 @@
-//! Domain types and pure rules of putonstack. No Tauri, no SQLite, no HTTP.
+//! Domain types and pure rules of putonstack. No SQL, no JSON from outside.
 
 pub mod notifications;
 pub mod reminder;
@@ -72,6 +72,32 @@ impl AttachmentKind {
     }
 }
 
+/// Where a note is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    /// What is to be dealt with.
+    #[default]
+    Stack,
+    /// Kept for good, out of the way of the stack.
+    Permanent,
+    /// Done with. It does not remind.
+    Archive,
+}
+
+impl Place {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Place::Stack => "stack",
+            Place::Permanent => "permanent",
+            Place::Archive => "archive",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Stack, Self::Permanent, Self::Archive].into_iter().find(|p| p.as_str() == s)
+    }
+}
+
 /// Something that belongs to a note beside its text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
@@ -106,7 +132,6 @@ pub enum JobStatus {
     Running,
     Completed,
     Failed,
-    Cancelled,
 }
 
 impl JobStatus {
@@ -116,7 +141,6 @@ impl JobStatus {
             JobStatus::Running => "running",
             JobStatus::Completed => "completed",
             JobStatus::Failed => "failed",
-            JobStatus::Cancelled => "cancelled",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -125,7 +149,6 @@ impl JobStatus {
             "running" => Some(Self::Running),
             "completed" => Some(Self::Completed),
             "failed" => Some(Self::Failed),
-            "cancelled" => Some(Self::Cancelled),
             _ => None,
         }
     }
@@ -251,7 +274,6 @@ pub struct Tag {
 pub struct ItemView {
     pub id: Id,
     pub created_at: i64,
-    pub updated_at: i64,
     pub title: String,
     pub title_source: FieldSource,
     /// The main text: the user's edit, the AI's version, or the user's own words as they came
@@ -261,11 +283,11 @@ pub struct ItemView {
     /// The text for a list: empty if it only says what the title says.
     pub preview: String,
     pub attachments: Vec<Attachment>,
-    pub archived: bool,
+    pub place: Place,
     pub tags: Vec<Tag>,
     /// AI-suggested tags not yet assigned (display names).
     pub suggested_tags: Vec<String>,
-    pub job_status: Option<JobStatus>,
+    pub job_status: JobStatus,
     pub job_error: Option<String>,
     pub reminder: Option<reminder::Reminder>,
 }
@@ -343,7 +365,6 @@ mod tests {
             JobStatus::Running,
             JobStatus::Completed,
             JobStatus::Failed,
-            JobStatus::Cancelled,
         ] {
             assert_eq!(JobStatus::parse(s.as_str()), Some(s));
         }

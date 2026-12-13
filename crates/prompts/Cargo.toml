@@ -6,6 +6,4 @@ license.workspace = true
 
 [dependencies]
 putonstack-core.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 whatlang = "0.18"

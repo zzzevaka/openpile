@@ -1,17 +1,12 @@
-//! What the model is asked and how its answers are checked. No model, no HTTP: the Mac
-//! app and the iPhone app run different models with the same rules.
+//! What the model is asked and how its answers are checked. No model here: the
+//! app asks Apple's.
 
 pub mod language;
 
-use putonstack_core::{same_words, AiOutput, MAX_SUGGESTED_TAGS};
-use serde_json::{json, Value};
+use putonstack_core::{same_words, AiOutput};
 
-/// Kept with every card.
-pub const CARD_VERSION: &str = "card.v3";
-pub const CARD: &str = include_str!("../prompts/card.v3.md").trim_ascii();
-pub const REMINDER: &str = include_str!("../prompts/reminder.v2.md").trim_ascii();
-/// For Apple's model on the iPhone: it needs names instead of letters, and takes no Russian.
-pub const REMINDER_APPLE: &str = include_str!("../prompts/reminder.apple.v1.md").trim_ascii();
+const CARD: &str = include_str!("../prompts/card.md").trim_ascii();
+pub const REMINDER: &str = include_str!("../prompts/reminder.md").trim_ascii();
 
 /// How many frequent tags go into the prompt for a card.
 pub const MAX_TAGS: usize = 50;
@@ -104,28 +99,9 @@ pub fn image_intro(comment: Option<&str>) -> String {
     }
 }
 
-pub fn system_prompt(prompt: &str, known_tags: &[String], image: bool, language_rule: &str) -> String {
+pub fn system_prompt(known_tags: &[String], language_rule: &str) -> String {
     let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
-    let rule = if image {
-        "- \"image_text\": the important readable text in the screenshot (headings, key lines), up to ~500 characters, for search."
-    } else {
-        ""
-    };
-    prompt.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule).replace("{{LANGUAGE_RULE}}", language_rule)
-}
-
-pub fn card_schema(image: bool) -> Value {
-    let mut props = json!({
-        "title": {"type": "string"},
-        "description": {"type": "string"},
-        "tags": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SUGGESTED_TAGS}
-    });
-    let mut required = vec!["title", "description", "tags"];
-    if image {
-        props["image_text"] = json!({"type": "string"});
-        required.push("image_text");
-    }
-    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
+    CARD.replace("{{TAGS}}", &tags).replace("{{LANGUAGE_RULE}}", language_rule)
 }
 
 /// Cheap check before asking the model: stems of "remind", "напомни", "напоминание", "recuérdame", "recordatorio".
@@ -137,27 +113,6 @@ pub fn mentions_reminder(text: &str) -> bool {
         text = text.replace(form, "");
     }
     ["remind", "напомн", "напомин", "recuerd", "recuérd", "recordar", "recordator"].iter().any(|s| text.contains(s))
-}
-
-/// The model fills the fields in alphabetical order: it quotes the words first,
-/// without that it invents repeats. One letter each, since every token takes time.
-pub fn reminder_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "a": {"type": "string"},
-            "b": {"type": "string"},
-            "c": {"type": "string", "enum": ["none", "delay", "clock", "before"]},
-            "d": {"type": "integer"},
-            "e": {"type": "string", "enum": ["minute", "hour", "day", "week", "month"]},
-            "f": {"type": "string"},
-            "g": {"type": "string"},
-            "h": {"type": "integer"},
-            "i": {"type": "string", "enum": ["minute", "hour", "day", "week", "month"]}
-        },
-        "required": ["a", "b", "c"],
-        "additionalProperties": false
-    })
 }
 
 #[cfg(test)]
@@ -175,30 +130,16 @@ mod tests {
     }
 
     #[test]
-    fn prompt_lists_tags_and_image_rule() {
-        let p = system_prompt(CARD, &["work".into(), "дом".into()], true, "Write in Spanish.");
-        assert!(p.contains("Existing tags: work, дом"));
-        assert!(p.contains("\"image_text\""));
-        assert!(!p.contains("{{"));
-        assert!(p.contains("Write in Spanish."));
-        let p = system_prompt(CARD, &[], false, "Write in English.");
-        assert!(p.contains("(none yet)"));
-        assert!(!p.contains("image_text"));
+    fn prompt_lists_tags() {
+        let p = system_prompt(&["work".into(), "дом".into()], "Write in Spanish.");
+        assert!(p.contains("Existing tags: work, дом") && p.contains("Write in Spanish.") && !p.contains("{{"));
+        assert!(system_prompt(&[], "Write in English.").contains("(none yet)"));
     }
 
     #[test]
     fn screenshot_comment_reaches_the_prompt() {
         assert!(image_intro(Some("оплатить до пятницы")).contains("оплатить до пятницы"));
         assert!(!image_intro(None).contains("comment"));
-    }
-
-    #[test]
-    fn schema_requires_image_text_only_for_images() {
-        let s = card_schema(true);
-        assert!(s["required"].as_array().unwrap().iter().any(|v| v == "image_text"));
-        assert_eq!(s["properties"]["tags"]["maxItems"], MAX_SUGGESTED_TAGS);
-        let s = card_schema(false);
-        assert!(s["properties"].get("image_text").is_none());
     }
 
     #[test]
