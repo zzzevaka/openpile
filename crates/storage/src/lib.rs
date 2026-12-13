@@ -346,9 +346,12 @@ impl Storage {
         let item_id = attachment_item(&tx, id)?;
         let now = now_ms();
         // What was said is the user's text and stays without the recording.
-        let words = own_words_of(&tx, &item_id)?;
-        if !words.is_empty() {
-            own_text(&tx, &item_id, &words)?;
+        let kind: String = tx.query_row("SELECT kind FROM attachments WHERE id=?1", [id], |r| r.get(0))?;
+        if kind == AttachmentKind::Audio.as_str() {
+            let words = own_words_of(&tx, &item_id)?;
+            if !words.is_empty() {
+                own_text(&tx, &item_id, &words)?;
+            }
         }
         tx.execute("UPDATE attachments SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE id=?2", params![now, id])?;
         touch(&tx, &item_id, now)?;
@@ -1727,12 +1730,15 @@ mod tests {
     fn what_was_said_stays_without_the_recording() {
         let (_d, s) = store();
         let p = s.active_profile().unwrap();
-        let id = s.create_item(&p, None, &[NewAttachment::audio("/a.wav")]).unwrap();
-        let audio = s.claim_next_job().unwrap().unwrap().attachments[0].id.clone();
+        let id = s.create_item(&p, Some("срочно"), &[NewAttachment::audio("/a.wav"), NewAttachment::image("/a.png")]).unwrap();
+        let files = s.claim_next_job().unwrap().unwrap().attachments;
+        let audio = files[0].id.clone();
         s.set_attachment_text(&audio, "позвонить Ане").unwrap();
+        s.remove_attachment(&files[1].id).unwrap();
+        assert!(!s.get_item(&id).unwrap().attachments[0].in_text, "a picture has none of the user's words");
         s.remove_attachment(&audio).unwrap();
         let item = s.get_item(&id).unwrap();
-        assert_eq!((item.text.as_str(), item.attachments.len()), ("позвонить Ане", 0));
+        assert_eq!((item.text.as_str(), item.attachments.len()), ("срочно\n\nпозвонить Ане", 0));
     }
 
     #[test]

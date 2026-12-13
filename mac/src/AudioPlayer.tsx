@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { fmtSecs } from "./format";
 import { errorText, useT } from "./i18n";
 import { PauseIcon, PlayIcon } from "./icons";
+import { waveform } from "./waveform";
+
+const BARS = 56;
 
 /** Our recordings are 16 kHz mono; decoding at that rate keeps memory low. */
 const RATE = 16000;
@@ -26,6 +29,8 @@ interface Playback {
  */
 export function AudioPlayer({ src }: { src: string }) {
   const t = useT();
+  /** Where to start: the place may be chosen before the file is decoded. */
+  const start = useRef(0);
   const pb = useRef<Playback | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
   const [pos, setPos] = useState(0);
@@ -39,6 +44,24 @@ export function AudioPlayer({ src }: { src: string }) {
     },
     [],
   );
+
+  // The shape and the length are there before it is played.
+  const [bars, setBars] = useState<number[]>(() => Array(BARS).fill(0));
+  useEffect(() => {
+    let current = true;
+    fetch(src)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((file) => {
+        const wave = current && file && waveform(file, BARS);
+        if (!wave) return;
+        setBars(wave.bars);
+        setDuration(wave.duration);
+      })
+      .catch(() => {}); // playing it tells the error
+    return () => {
+      current = false;
+    };
+  }, [src]);
 
   const position = (p: Playback) => Math.min(Math.max(p.ctx.currentTime - p.origin, 0), p.buffer?.duration ?? 0);
 
@@ -91,7 +114,7 @@ export function AudioPlayer({ src }: { src: string }) {
       p.buffer = await p.ctx.decodeAudioData(await resp.arrayBuffer());
       if (pb.current !== p) return; // closed meanwhile
       setDuration(p.buffer.duration);
-      playFrom(p, 0);
+      playFrom(p, start.current);
     } catch (e) {
       if (pb.current !== p) return;
       pb.current = null;
@@ -104,6 +127,7 @@ export function AudioPlayer({ src }: { src: string }) {
   const seek = (to: number) => {
     const p = pb.current;
     setPos(to);
+    start.current = to;
     if (p?.node) playFrom(p, to);
   };
 
@@ -118,19 +142,24 @@ export function AudioPlayer({ src }: { src: string }) {
   const label = state === "playing" ? t("pause") : t("play");
   return (
     <div className="player">
-      <button className="icon-btn" onClick={toggle} disabled={state === "loading"} title={label} aria-label={label}>
+      <button className="play" onClick={toggle} disabled={state === "loading"} title={label} aria-label={label}>
         {state === "playing" ? <PauseIcon /> : <PlayIcon />}
       </button>
-      <input
-        type="range"
-        min={0}
-        max={duration || 1}
-        step={0.1}
-        value={pos}
-        disabled={!duration}
-        onChange={(e) => seek(Number(e.target.value))}
-        aria-label={t("playPosition")}
-      />
+      <div className="wave">
+        {bars.map((b, i) => (
+          <i key={i} className={duration && i < (pos / duration) * BARS ? "played" : ""} style={{ height: 3 + b * 25 }} />
+        ))}
+        <input
+          type="range"
+          min={0}
+          max={duration || 1}
+          step={0.1}
+          value={pos}
+          disabled={!duration}
+          onChange={(e) => seek(Number(e.target.value))}
+          aria-label={t("playPosition")}
+        />
+      </div>
       {error ? (
         <span className="err small">{error}</span>
       ) : (

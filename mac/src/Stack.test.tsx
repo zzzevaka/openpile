@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { Item, Profiles, Status } from "./api";
 import { calls, emit, handlers, resetMock } from "./tauriMock";
 import { setLang } from "./i18n";
+import { rows } from "./Attachments";
 import { Stack } from "./Stack";
 
 const status: Status = {
@@ -163,6 +164,15 @@ describe("Stack", () => {
     expect(cmds("select_profile")).toEqual([]);
   });
 
+  it("gives every picture a place in the album", () => {
+    expect(rows([1, 2, 3, 4, 5])).toEqual([[1, 2], [3, 4, 5]]);
+    for (let n = 1; n <= 20; n++) {
+      const all = Array.from({ length: n }, (_, i) => i);
+      expect(rows(all).flat()).toEqual(all);
+      expect(Math.max(...rows(all).map((r) => r.length))).toBeLessThanOrEqual(3);
+    }
+  });
+
   it("shows the attachments with their words and removes one", async () => {
     items = [
       mk("s", {
@@ -177,11 +187,19 @@ describe("Stack", () => {
     ];
     render(<Stack />);
     expect(await screen.findByText("показать Ане")).toBeTruthy();
-    expect(screen.getByText("рейс 4471")).toBeTruthy();
     expect(screen.getAllByAltText("Картинка")).toHaveLength(2);
-    expect(screen.queryByText("Расшифровка")).toBeNull(); // it is the text above
-    fireEvent.click(screen.getAllByLabelText("Удалить картинку")[1]);
+    expect(screen.queryByLabelText("Расшифровка")).toBeNull(); // it is the text above
+
+    fireEvent.click(screen.getAllByLabelText("Открыть картинку")[0]);
+    expect(screen.getByText("1 / 2")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Текст с картинки"));
+    expect(screen.getByText("рейс 4471")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.getByText("2 / 2")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Удалить картинку"));
     expect(cmds("remove_attachment")).toEqual([{ id: "s", attachment: "p2" }]);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("switches language: picker saves it, the tree re-renders", async () => {

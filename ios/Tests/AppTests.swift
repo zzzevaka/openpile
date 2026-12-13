@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import PutOnStack
@@ -103,6 +104,14 @@ struct AppTests {
 
         intent.dueDate = Calendar.current.dateComponents([.year, .month, .day, .hour], from: .now.addingTimeInterval(-7200))
         await #expect(throws: (any Error).self) { try await intent.perform() }
+    }
+
+    @Test func everyPictureHasAPlaceInTheAlbum() {
+        #expect(Album<EmptyView>.rows(5) == [0..<2, 2..<5])
+        for n in 1...20 {
+            let rows = Album<EmptyView>.rows(n)
+            #expect(rows.flatMap(Array.init) == Array(0..<n) && rows.allSatisfy { 1...3 ~= $0.count }, "\(n)")
+        }
     }
 
     @Test func shortNotesHaveALanguage() {

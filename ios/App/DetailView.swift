@@ -1,4 +1,3 @@
-import AVFoundation
 import PhotosUI
 import SwiftUI
 
@@ -34,7 +33,7 @@ struct DetailView: View {
                 }
                 EditableField(placeholder: item.isProcessing ? "…" : "Text", saved: item.text) { stack.set("text", of: item, to: $0) }
                 Tags(item: item)
-                ForEach(item.attachments) { AttachmentView(attachment: $0, item: item) }
+                Attachments(item: item)
             }
             .padding()
         }
@@ -65,54 +64,6 @@ extension [PhotosPickerItem] {
         var all: [Data] = []
         for item in self { if let data = try? await item.loadTransferable(type: Data.self) { all.append(data) } }
         return all
-    }
-}
-
-/// A picture, a recording or the original text, with the words in it folded away.
-private struct AttachmentView: View {
-    @Environment(Stack.self) private var stack
-    let attachment: Attachment
-    let item: Item
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let url = stack.url(of: attachment) {
-                switch attachment.kind {
-                case .image:
-                    if let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) {
-                        Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
-                            .overlay(alignment: .topTrailing) { more.foregroundStyle(.white, .black.opacity(0.5)).padding(8) }
-                    }
-                case .audio:
-                    HStack(spacing: 12) {
-                        Player(file: url)
-                        more.foregroundStyle(.secondary)
-                    }
-                case .original: EmptyView()
-                }
-            }
-            if let text = attachment.text, !text.isEmpty, text != item.text {
-                DisclosureGroup(label) {
-                    Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
-                }
-                .font(.subheadline)
-            }
-        }
-    }
-
-    private var label: LocalizedStringKey {
-        switch attachment.kind {
-        case .image: "Text from the picture"
-        case .audio: "What was said"
-        case .original: "Original text"
-        }
-    }
-
-    private var more: some View {
-        Menu("More", systemImage: "ellipsis.circle.fill") {
-            Button(attachment.kind == .audio ? "Delete recording" : "Delete picture", systemImage: "trash", role: .destructive) { stack.remove(attachment) }
-        }
-        .labelStyle(.iconOnly).font(.title2)
     }
 }
 
@@ -176,30 +127,5 @@ struct Tags: View {
             .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
         }
         .scrollClipDisabled()
-    }
-}
-
-struct Player: View {
-    let file: URL
-    @State private var player: AVAudioPlayer?
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-            HStack(spacing: 12) {
-                Button(player?.isPlaying == true ? "Pause" : "Play", systemImage: player?.isPlaying == true ? "pause.fill" : "play.fill") { toggle() }
-                    .labelStyle(.iconOnly).font(.title2)
-                ProgressView(value: player.map { min($0.currentTime / max($0.duration, 0.1), 1) } ?? 0)
-                Text(Duration.seconds(player?.duration ?? 0), format: .time(pattern: .minuteSecond)).monospacedDigit().foregroundStyle(.secondary)
-            }
-        }
-        .onAppear { player = try? AVAudioPlayer(contentsOf: file) }
-        .onDisappear { player?.stop() }
-    }
-
-    private func toggle() {
-        guard let player else { return }
-        if player.isPlaying { return player.pause() }
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        player.play()
     }
 }

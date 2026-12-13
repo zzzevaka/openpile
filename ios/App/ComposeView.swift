@@ -32,12 +32,12 @@ struct ComposeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     TextField("What to remember?", text: $text, axis: .vertical).font(.title3).focused($focused)
-                    ForEach(pictures) { picture in
-                        Image(uiImage: picture.image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
-                            .overlay(alignment: .topTrailing) {
-                                Button("Remove picture", systemImage: "xmark.circle.fill") { pictures.removeAll { $0.id == picture.id } }
-                                    .labelStyle(.iconOnly).font(.title2).padding(8)
-                            }
+                    if !pictures.isEmpty { strip }
+                    ForEach(recordings, id: \.url) { recording in
+                        VoiceBubble(file: recording.url) {
+                            recordings.removeAll { $0.url == recording.url }
+                            try? FileManager.default.removeItem(at: recording.url)
+                        }
                     }
                 }
                 .padding()
@@ -68,6 +68,21 @@ struct ComposeView: View {
             recorder.stop(keep: false)
             for recording in recordings { try? FileManager.default.removeItem(at: recording.url) } // those of a saved note have moved
         }
+    }
+
+    private var strip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(pictures) { picture in
+                    Image(uiImage: picture.image).resizable().scaledToFill().frame(width: 104, height: 104).clipShape(.rect(cornerRadius: 14))
+                        .overlay(alignment: .topTrailing) {
+                            Button("Remove picture", systemImage: "xmark.circle.fill") { withAnimation(.snappy) { pictures.removeAll { $0.id == picture.id } } }
+                                .labelStyle(.iconOnly).font(.title3).foregroundStyle(.white, .black.opacity(0.55)).padding(5)
+                        }
+                }
+            }
+        }
+        .scrollClipDisabled()
     }
 
     @ViewBuilder private var sources: some View {

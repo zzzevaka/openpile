@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { api, Attachment, fileUrl, Item, TagStat } from "./api";
-import { AudioPlayer } from "./AudioPlayer";
+import { api, Item, TagStat } from "./api";
+import { Attachments } from "./Attachments";
 import { useDraft } from "./draft";
 import { useAutosize } from "./autosize";
 import { displayTitle, has } from "./format";
@@ -167,34 +167,7 @@ export function Detail({
         )}
       </div>
 
-      {item.attachments.map((a) => (
-        <AttachmentView key={a.id} attachment={a} item={item} />
-      ))}
-    </div>
-  );
-}
-
-const WORDS = { image: "imageText", audio: "transcript", original: "originalText" } as const;
-
-/** A picture, a recording or the original text. */
-function AttachmentView({ attachment: a, item }: { attachment: Attachment; item: Item }) {
-  const label = t(a.kind === "image" ? "removePicture" : "removeRecording");
-  return (
-    <div className="attachment">
-      {a.path && (
-        <figure className={"orig" + (a.kind === "audio" ? " audio" : "")}>
-          {a.kind === "audio" ? <AudioPlayer src={fileUrl(a.path)} /> : <img src={fileUrl(a.path)} alt={t("image")} />}
-          <button className="icon-btn danger-icon" onClick={() => api.removeAttachment(item.id, a.id)} title={label} aria-label={label}>
-            <TrashIcon />
-          </button>
-        </figure>
-      )}
-      {a.text && a.text !== item.text && (
-        <details className="d-more">
-          <summary>{t(WORDS[a.kind])}</summary>
-          <p className="pre">{a.text}</p>
-        </details>
-      )}
+      <Attachments item={item} />
     </div>
   );
 }
