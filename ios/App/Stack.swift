@@ -6,11 +6,17 @@ final class Stack {
     static let shared = Stack(data: .applicationSupportDirectory.appending(path: "Put On Stack", directoryHint: .isDirectory))
 
     private(set) var items: [Item] = []
+    private(set) var archive: [Item] = []
     private(set) var allTags: [String] = []
     var query = "" { didSet { reload() } }
+    var archiveQuery = "" { didSet { reload() } }
     var error: String?
-    /// Opened from a notification.
-    var path: [String] = []
+    var path: [Screen] = []
+
+    enum Screen: Hashable {
+        case note(String)
+        case archive
+    }
 
     let core: Core
     let files: URL
@@ -39,6 +45,7 @@ final class Stack {
     func reload() {
         do {
             items = try core.ask("list", ["query": query.isEmpty ? nil : query]) ?? []
+            archive = try core.ask("list", ["query": archiveQuery.isEmpty ? nil : archiveQuery, "archived": true]) ?? []
             allTags = (try core.ask("tags", as: [Tag].self) ?? []).map(\.name)
         } catch {
             self.error = error.localizedDescription
@@ -145,6 +152,12 @@ final class Stack {
     func delete(_ item: Item) {
         change { try core.run("delete", ["id": item.id]) }
         removeLeftovers()
+        remindersChanged()
+    }
+
+    /// To the archive, where it does not remind, or back to the stack.
+    func setArchived(_ item: Item, _ archived: Bool) {
+        change { try core.run("archive", ["id": item.id, "archived": archived]) }
         remindersChanged()
     }
 

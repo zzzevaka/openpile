@@ -114,6 +114,18 @@ struct AppTests {
         }
     }
 
+    @Test func aNoteGoesToTheArchiveAndBack() throws {
+        let stack = Stack(data: try folder(), services: Services(modelReady: { false }, remindersChanged: { _, _ in }))
+        stack.addNote("buy milk")
+        stack.setArchived(try #require(stack.items.first), true)
+        #expect(stack.items.isEmpty && stack.archive.first?.archived == true)
+        stack.archiveQuery = "bread"
+        #expect(stack.archive.isEmpty)
+        stack.archiveQuery = ""
+        stack.setArchived(try #require(stack.archive.first), false)
+        #expect(stack.archive.isEmpty && stack.items.count == 1 && stack.error == nil)
+    }
+
     @Test func shortNotesHaveALanguage() {
         #expect(AppleModel.language(of: "buy milk") == "English")
         #expect(AppleModel.language(of: "Comprar pan y leche") == "Spanish")

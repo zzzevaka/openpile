@@ -15,6 +15,7 @@ const item = (over: Partial<Item> = {}): Item => ({
   text_source: "ai",
   preview: "Уточнить лимит",
   attachments: [],
+  archived: false,
   tags: [{ id: "t", name: "личное дело" }],
   suggested_tags: [],
   job_status: "completed",

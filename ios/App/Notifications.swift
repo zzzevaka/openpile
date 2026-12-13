@@ -32,6 +32,6 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         // "<note>:<time>"
         let item = response.notification.request.identifier.split(separator: ":").first.map(String.init)
-        await MainActor.run { if let item { Stack.shared.path = [item] } }
+        await MainActor.run { if let item { Stack.shared.path = [.note(item)] } }
     }
 }

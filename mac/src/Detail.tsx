@@ -5,18 +5,20 @@ import { useDraft } from "./draft";
 import { useAutosize } from "./autosize";
 import { displayTitle, has } from "./format";
 import { t } from "./i18n";
-import { CheckIcon, CopyIcon, ImageIcon, TrashIcon } from "./icons";
+import { ArchiveIcon, CheckIcon, CopyIcon, ImageIcon, TrashIcon, UnarchiveIcon } from "./icons";
 import { ReminderLine, ReminderMenu } from "./Reminder";
 
 /** The open card: editable title, text and tags, then the attachments. */
 export function Detail({
   item,
   allTags,
+  onArchive,
   onDelete,
   onCopy,
 }: {
   item: Item;
   allTags: TagStat[];
+  onArchive: () => void;
   onDelete: () => void;
   onCopy: () => void;
 }) {
@@ -66,7 +68,8 @@ export function Detail({
             placeholder={displayTitle(item)}
             aria-label={t("title")}
           />
-          <ReminderMenu item={item} open={editReminder} onToggle={setEditReminder} />
+          {/* The archive does not remind. */}
+          {!item.archived && <ReminderMenu item={item} open={editReminder} onToggle={setEditReminder} />}
           <button className="icon-btn" onClick={() => picker.current?.click()} title={t("addPictures")} aria-label={t("addPictures")}>
             <ImageIcon />
           </button>
@@ -94,11 +97,19 @@ export function Detail({
           >
             {copied ? <CheckIcon /> : <CopyIcon />}
           </button>
+          <button
+            className="icon-btn"
+            onClick={onArchive}
+            title={t(item.archived ? "unarchiveItem" : "archiveItem")}
+            aria-label={t(item.archived ? "unarchiveItem" : "archiveItem")}
+          >
+            {item.archived ? <UnarchiveIcon /> : <ArchiveIcon />}
+          </button>
           <button className="icon-btn danger-icon" onClick={onDelete} title={t("delete")} aria-label={t("delete")}>
             <TrashIcon />
           </button>
         </div>
-        {item.reminder && <ReminderLine reminder={item.reminder} onClick={() => setEditReminder(true)} />}
+        {item.reminder && !item.archived && <ReminderLine reminder={item.reminder} onClick={() => setEditReminder(true)} />}
         {item.title_source === "user" && (
           <button className="link small" onClick={() => api.setField(item.id, "title", null)}>
             {t("resetAi")}

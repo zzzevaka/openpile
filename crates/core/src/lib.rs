@@ -261,6 +261,7 @@ pub struct ItemView {
     /// The text for a list: empty if it only says what the title says.
     pub preview: String,
     pub attachments: Vec<Attachment>,
+    pub archived: bool,
     pub tags: Vec<Tag>,
     /// AI-suggested tags not yet assigned (display names).
     pub suggested_tags: Vec<String>,

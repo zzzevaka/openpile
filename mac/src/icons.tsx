@@ -121,3 +121,19 @@ export function CloseIcon() {
     </svg>
   );
 }
+
+export function ArchiveIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 3h12v3H2zM3 6v7h10V6M6.5 8.5h3" />
+    </svg>
+  );
+}
+
+export function UnarchiveIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2.5 8.5V13h11V8.5M8 10.5V3M5 5.5L8 2.5l3 3" />
+    </svg>
+  );
+}

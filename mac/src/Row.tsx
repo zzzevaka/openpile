@@ -1,7 +1,7 @@
 import { fileUrl, Item, thumbUrl, waitsForModel } from "./api";
 import { displayTitle, has, timeLabel } from "./format";
 import { errorText, t } from "./i18n";
-import { BellIcon, MicIcon, TrashIcon } from "./icons";
+import { ArchiveIcon, BellIcon, MicIcon, TrashIcon, UnarchiveIcon } from "./icons";
 import { reminderLabel } from "./Reminder";
 
 /** One item in the list. */
@@ -9,11 +9,13 @@ export function Row({
   item,
   active,
   onClick,
+  onArchive,
   onDelete,
 }: {
   item: Item;
   active: boolean;
   onClick: () => void;
+  onArchive: () => void;
   onDelete: () => void;
 }) {
   const processing = item.job_status === "pending" || item.job_status === "running";
@@ -43,13 +45,24 @@ export function Row({
             <span key={tag.id} className="chip">{tag.name}</span>
           ))}
           <span>{timeLabel(item.created_at)}</span>
-          {item.reminder?.next_at && (
+          {item.reminder?.next_at && !item.archived && (
             <span className="row-reminder">
               <BellIcon size={11} /> {reminderLabel(item.reminder)}
             </span>
           )}
         </div>
       </div>
+      <button
+        className="row-del archive"
+        title={t(item.archived ? "unarchiveItem" : "archiveItem")}
+        aria-label={t(item.archived ? "unarchiveItem" : "archiveItem")}
+        onClick={(e) => {
+          e.stopPropagation();
+          onArchive();
+        }}
+      >
+        {item.archived ? <UnarchiveIcon /> : <ArchiveIcon />}
+      </button>
       <button
         className="row-del"
         title={t("delete")}

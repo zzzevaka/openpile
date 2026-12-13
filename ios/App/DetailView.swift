@@ -9,7 +9,7 @@ struct DetailView: View {
     @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
-        if let item = stack.items.first(where: { $0.id == id }) ?? stack.item(id) {
+        if let item = (stack.items + stack.archive).first(where: { $0.id == id }) ?? stack.item(id) {
             content(item)
         } else {
             ContentUnavailableView("Deleted", systemImage: "trash")
@@ -28,7 +28,7 @@ struct DetailView: View {
                     Text(item.failure).font(.subheadline).foregroundStyle(.red)
                     Button("Try again") { stack.processAgain(item) }.buttonStyle(.bordered)
                 }
-                if let reminder = item.reminder {
+                if let reminder = item.reminder, !item.archived {
                     Button(reminder.label, systemImage: "bell") { reminding = true }
                 }
                 EditableField(placeholder: item.isProcessing ? "…" : "Text", saved: item.text) { stack.set("text", of: item, to: $0) }
@@ -40,9 +40,11 @@ struct DetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button("Remind me", systemImage: "bell") { reminding = true }
+            // The archive does not remind.
+            if !item.archived { Button("Remind me", systemImage: "bell") { reminding = true } }
             PhotosPicker(selection: $picked, matching: .images) { Label("Add pictures", systemImage: "photo.badge.plus") }
             ShareLink(item: item.markdown)
+            ArchiveButton(item: item) { dismiss() }
             Button("Delete", systemImage: "trash", role: .destructive) {
                 stack.delete(item)
                 dismiss()

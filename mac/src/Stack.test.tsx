@@ -29,6 +29,7 @@ const mk = (id: string, over: Partial<Item> = {}): Item => ({
   text_source: "ai",
   preview: `Описание ${id}`,
   attachments: [],
+  archived: false,
   tags: [],
   suggested_tags: [],
   job_status: "completed",
@@ -107,9 +108,9 @@ describe("Stack", () => {
     expect(screen.getByRole("heading", { name: "Stack" })).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByText("Архив")).toBeNull();
-    expect(cmds("list_items")[0]).toEqual({ query: null });
+    expect(cmds("list_items")[0]).toEqual({ query: null, archived: false });
     fireEvent.change(screen.getByPlaceholderText(/Поиск/), { target: { value: "банк" } });
-    await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: "банк" }));
+    await waitFor(() => expect(cmds("list_items")).toContainEqual({ query: "банк", archived: false }));
   });
 
   it("clears the stack only after confirmation", async () => {
@@ -162,6 +163,26 @@ describe("Stack", () => {
     fireEvent.click(screen.getByText("Удалить со всеми записями (0)"));
     expect(cmds("delete_profile")).toEqual([{ id: "p2" }]);
     expect(cmds("select_profile")).toEqual([]);
+  });
+
+  it("archives a note, opens the archive and brings it back", async () => {
+    const old = mk("old", { archived: true });
+    handlers.list_items = ({ archived }) => (archived ? [old] : items);
+    render(<Stack />);
+    await screen.findAllByText("Заметка a");
+    fireEvent.click(screen.getAllByLabelText("В архив")[1]);
+    expect(cmds("archive_item")).toEqual([{ id: "b", archived: true }]);
+    expect(screen.queryByText("Заметка b")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Открыть архив"));
+    await screen.findAllByText("Заметка old");
+    expect(screen.queryByText("Заметка a")).toBeNull();
+    expect((screen.getByText("Очистить Stack").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getAllByLabelText("Вернуть в Stack")[0]);
+    expect(cmds("archive_item")[1]).toEqual({ id: "old", archived: false });
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect((await screen.findAllByText("Заметка a")).length).toBeGreaterThan(0);
   });
 
   it("gives every picture a place in the album", () => {

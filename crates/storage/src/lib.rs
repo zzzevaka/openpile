@@ -95,7 +95,7 @@ pub struct TagStat {
 pub struct Profile {
     pub id: Id,
     pub name: String,
-    /// Items in its stack.
+    /// Its items, with the archived ones.
     pub count: i64,
 }
 
@@ -275,7 +275,7 @@ impl Storage {
         if alive < 2 {
             return Err(StorageError::Code("last_profile"));
         }
-        clear_items(&tx, id)?;
+        clear_items(&tx, id, true)?;
         tx.execute(
             "UPDATE profiles SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE id=?2",
             params![now_ms(), id],
@@ -421,13 +421,37 @@ impl Storage {
 
     /// The stack as the app shows it.
     pub fn list_items(&self, profile: &str, query: Option<&str>) -> Result<Vec<ItemView>> {
-        self.find_items(profile, query, None, 500)
+        self.find_items(profile, false, query, None, 500)
     }
 
-    /// Newest first; `query` searches titles, texts and tags, `tag` is a tag name.
-    pub fn find_items(&self, profile: &str, query: Option<&str>, tag: Option<&str>, limit: usize) -> Result<Vec<ItemView>> {
+    /// What has been archived, the latest first.
+    pub fn list_archive(&self, profile: &str, query: Option<&str>) -> Result<Vec<ItemView>> {
+        self.find_items(profile, true, query, None, 500)
+    }
+
+    /// Moves an item to the archive or back. There it keeps everything but does not remind.
+    pub fn set_archived(&self, id: &str, archived: bool) -> Result<()> {
+        let now = now_ms();
+        let n = self.conn().execute(
+            "UPDATE items SET archived_at=?1, updated_at=?2, revision=revision+1 WHERE id=?3 AND deleted_at IS NULL",
+            params![archived.then_some(now), now, id],
+        )?;
+        if n == 0 { Err(StorageError::NotFound) } else { Ok(()) }
+    }
+
+    /// Newest first, on the stack or in the archive; `query` searches titles, texts and tags,
+    /// `tag` is a tag name.
+    pub fn find_items(
+        &self,
+        profile: &str,
+        archived: bool,
+        query: Option<&str>,
+        tag: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<ItemView>> {
         let conn = self.read();
-        let mut sql = format!("{ITEM_SELECT} WHERE i.profile_id=?1 AND i.deleted_at IS NULL");
+        let place = if archived { "IS NOT NULL" } else { "IS NULL" };
+        let mut sql = format!("{ITEM_SELECT} WHERE i.profile_id=?1 AND i.deleted_at IS NULL AND i.archived_at {place}");
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(profile.to_string())];
         if let Some(tag) = tag {
             args.push(Box::new(normalize_tag(tag)?));
@@ -454,7 +478,7 @@ impl Storage {
                 ));
             }
         }
-        sql.push_str(&format!(" ORDER BY i.created_at DESC LIMIT {limit}"));
+        sql.push_str(&format!(" ORDER BY {} DESC LIMIT {limit}", if archived { "i.archived_at" } else { "i.created_at" }));
         let mut stmt = conn.prepare(&sql)?;
         let raws: Vec<RawItem> = stmt
             .query_map(rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())), raw_from_row)?
@@ -556,7 +580,7 @@ impl Storage {
     /// Items of all profiles that have a reminder still to come.
     pub fn items_to_remind(&self) -> Result<Vec<ItemView>> {
         let conn = self.read();
-        let mut stmt = conn.prepare_cached(&format!("{ITEM_SELECT} WHERE i.deleted_at IS NULL AND m.item_id IS NOT NULL"))?;
+        let mut stmt = conn.prepare_cached(&format!("{ITEM_SELECT} WHERE i.deleted_at IS NULL AND i.archived_at IS NULL AND m.item_id IS NOT NULL"))?;
         let rows = stmt.query_map([], raw_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
         let mut attachments = attachments_of(&conn, &ids)?;
@@ -623,7 +647,7 @@ impl Storage {
     pub fn clear_items(&self, profile: &str) -> Result<usize> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let n = clear_items(&tx, profile)?;
+        let n = clear_items(&tx, profile, false)?;
         tx.commit()?;
         Ok(n)
     }
@@ -926,17 +950,20 @@ fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-fn clear_items(conn: &Connection, profile: &str) -> Result<usize> {
+fn clear_items(conn: &Connection, profile: &str, with_archive: bool) -> Result<usize> {
     let now = now_ms();
+    let which = if with_archive { "profile_id=?1" } else { "profile_id=?1 AND archived_at IS NULL" };
     conn.execute(
-        "UPDATE processing_jobs SET status='cancelled', finished_at=?1
-         WHERE status IN ('pending','running') AND item_id IN (SELECT id FROM items WHERE profile_id=?2)",
-        params![now, profile],
+        &format!(
+            "UPDATE processing_jobs SET status='cancelled', finished_at=?2
+             WHERE status IN ('pending','running') AND item_id IN (SELECT id FROM items WHERE {which})"
+        ),
+        params![profile, now],
     )?;
-    conn.execute("DELETE FROM items_fts WHERE item_id IN (SELECT id FROM items WHERE profile_id=?1)", [profile])?;
+    conn.execute(&format!("DELETE FROM items_fts WHERE item_id IN (SELECT id FROM items WHERE {which})"), [profile])?;
     Ok(conn.execute(
-        "UPDATE items SET deleted_at=?1, updated_at=?1, revision=revision+1 WHERE profile_id=?2 AND deleted_at IS NULL",
-        params![now, profile],
+        &format!("UPDATE items SET deleted_at=?2, updated_at=?2, revision=revision+1 WHERE {which} AND deleted_at IS NULL"),
+        params![profile, now],
     )?)
 }
 
@@ -1015,12 +1042,13 @@ struct RawItem {
     suggested_tags: Option<String>,
     job: Option<LatestJob>,
     reminder: Option<Reminder>,
+    archived: bool,
 }
 
 /// Item + current AI result + latest job in one row. Callers append WHERE/ORDER.
 const ITEM_SELECT: &str = "SELECT i.id, i.created_at, i.updated_at, i.content_text,
         i.title_user, i.description_user, r.title, r.description, r.suggested_tags,
-        j.status, j.error, m.start_local, m.repeat_every, m.repeat_unit
+        j.status, j.error, m.start_local, m.repeat_every, m.repeat_unit, i.archived_at IS NOT NULL
  FROM items i
  LEFT JOIN processing_results r ON r.id=i.current_result_id
  LEFT JOIN reminders m ON m.item_id=i.id AND m.deleted_at IS NULL
@@ -1049,6 +1077,7 @@ fn raw_from_row(r: &Row) -> rusqlite::Result<RawItem> {
         suggested_tags: r.get(8)?,
         job: job.transpose()?,
         reminder: reminder_from_row(r)?,
+        archived: r.get(14)?,
     })
 }
 
@@ -1150,6 +1179,7 @@ fn assemble(raw: RawItem, tags: Vec<Tag>, mut attachments: Vec<Attachment>) -> I
         job_status,
         job_error,
         reminder: raw.reminder,
+        archived: raw.archived,
     }
 }
 
@@ -1371,7 +1401,7 @@ mod tests {
         assert_eq!(s.version().unwrap(), before);
         other.assign_tag(&id, "Агент").unwrap();
         assert_ne!(s.version().unwrap(), before);
-        assert_eq!(s.find_items(&s.active_profile().unwrap(), None, Some("#агент"), 10).unwrap().len(), 1);
+        assert_eq!(s.find_items(&s.active_profile().unwrap(), false, None, Some("#агент"), 10).unwrap().len(), 1);
         // Both at once: each waits for the other instead of failing.
         std::thread::scope(|t| {
             for (n, store) in [&s, &other].into_iter().enumerate() {
@@ -1753,5 +1783,29 @@ mod tests {
         let job = s.claim_next_job().unwrap().unwrap();
         assert_eq!((job.attachments.len(), job.own_words().as_str()), (2, "для Ани"));
         assert!(s.claim_next_job().unwrap().is_none());
+    }
+
+    #[test]
+    fn the_archive_keeps_notes_out_of_the_way() {
+        let (_d, s) = store();
+        let p = s.active_profile().unwrap();
+        let id = s.create_item(&p, Some("купить молоко"), &[]).unwrap();
+        let other = s.create_item(&p, Some("купить хлеб"), &[]).unwrap();
+        let start = putonstack_core::local_time(now_ms() + 86_400_000).replace(' ', "T");
+        s.set_reminder(&id, &start, None).unwrap();
+        s.set_archived(&id, true).unwrap();
+        assert!(s.get_item(&id).unwrap().archived);
+        let ids = |items: Vec<ItemView>| items.into_iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ids(s.list_items(&p, Some("купить")).unwrap()), [other.as_str()]);
+        assert_eq!(ids(s.list_archive(&p, Some("купить")).unwrap()), [id.as_str()]);
+        assert!(s.items_to_remind().unwrap().is_empty(), "silent in the archive");
+
+        assert_eq!(s.clear_items(&p).unwrap(), 1, "only the stack is cleared");
+        assert_eq!(s.list_archive(&p, Some("молоко")).unwrap().len(), 1, "still found");
+        s.set_archived(&id, false).unwrap();
+        assert_eq!(ids(s.list_items(&p, None).unwrap()), [id.as_str()]);
+        assert_eq!(s.items_to_remind().unwrap().len(), 1);
+        s.delete_item(&id).unwrap();
+        assert!(matches!(s.set_archived(&id, true), Err(StorageError::NotFound)));
     }
 }

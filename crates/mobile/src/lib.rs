@@ -40,7 +40,11 @@ impl File {
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Request {
-    List { query: Option<String> },
+    List {
+        query: Option<String>,
+        #[serde(default)]
+        archived: bool,
+    },
     Get { id: String },
     Create { text: Option<String>, files: Option<Vec<File>>, at: Option<i64> },
     /// The card is made again.
@@ -51,6 +55,8 @@ enum Request {
     Leftovers,
     Forget { id: String },
     SetField { id: String, field: UserField, value: Option<String> },
+    /// To the archive, or back to the stack.
+    Archive { id: String, archived: bool },
     Delete { id: String },
     AddTag { id: String, name: String },
     RemoveTag { id: String, tag: String },
@@ -104,9 +110,10 @@ impl Core {
         let s = &self.storage;
         let request = serde_json::from_str(request).map_err(text)?;
         Ok(match request {
-            Request::List { query } => {
+            Request::List { query, archived } => {
                 let profile = s.active_profile().map_err(text)?;
-                json!(s.list_items(&profile, query.as_deref()).map_err(text)?)
+                let find = if archived { Storage::list_archive } else { Storage::list_items };
+                json!(find(s, &profile, query.as_deref()).map_err(text)?)
             }
             Request::Get { id } => json!(s.get_item(&id).map_err(text)?),
             Request::Create { text: words, files, at } => {
@@ -124,6 +131,7 @@ impl Core {
             Request::Leftovers => json!(s.files_of_deleted().map_err(text)?),
             Request::Forget { id } => json!(s.forget_file(&id).map_err(text)?),
             Request::SetField { id, field, value } => json!(s.set_user_field(&id, field, value.as_deref()).map_err(text)?),
+            Request::Archive { id, archived } => json!(s.set_archived(&id, archived).map_err(text)?),
             Request::Delete { id } => json!(s.delete_item(&id).map_err(text)?),
             Request::AddTag { id, name } => json!(s.assign_tag(&id, &name).map_err(text)?),
             Request::RemoveTag { id, tag } => json!(s.unassign_tag(&id, &tag).map_err(text)?),

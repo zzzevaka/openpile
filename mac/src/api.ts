@@ -30,6 +30,7 @@ export interface Item {
   /** The text for the list, empty if the title says it all. */
   preview: string;
   attachments: Attachment[];
+  archived: boolean;
   tags: Tag[];
   suggested_tags: string[];
   job_status: JobStatus | null;
@@ -88,7 +89,7 @@ export interface Status {
 export interface Profile {
   id: string;
   name: string;
-  /** Items in its stack. */
+  /** Its items, with the archived ones. */
   count: number;
 }
 
@@ -176,7 +177,7 @@ export interface Language {
 }
 
 export const api = {
-  listItems: (query: string | null) => invoke<Item[]>("list_items", { query }),
+  listItems: (query: string | null, archived: boolean) => invoke<Item[]>("list_items", { query, archived }),
   quickAdd: (text: string) => invoke<string>("quick_add", { text }),
   setField: (id: string, field: "title" | "text", value: string | null) =>
     invoke<void>("set_field", { id, field, value }),
@@ -192,6 +193,7 @@ export const api = {
   saveComment: (text: string | null) => invoke<void>("save_comment", { text }),
   startDictation: () => invoke<void>("start_dictation"),
   stopDictation: () => invoke<string>("stop_dictation"),
+  archiveItem: (id: string, archived: boolean) => invoke<void>("archive_item", { id, archived }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
   attachImage: async (item: string, file: File) =>
     invoke<void>("attach_image", new Uint8Array(await file.arrayBuffer()), {

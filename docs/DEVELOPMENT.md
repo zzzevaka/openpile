@@ -20,7 +20,7 @@ Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text, screenshots
 A note has a title, a text, tags, perhaps a reminder, and attachments: pictures and recordings (table `attachments`, with the
 text read or heard in each). Its text is the user's own, typed or said, until the model writes another one; then the user's
 words are shown as an attachment of the kind `original`, which is worked out from `items.content_text` and the recordings, and not stored.
-An edit by the user always wins. Databases from before are converted at the first start, after a copy (`putonstack.bak-…`).
+An edit by the user always wins. An archived note (`items.archived_at`) is out of the stack, its search and its clearing, and does not remind. Databases from before are converted at the first start, after a copy (`putonstack.bak-…`).
 
 ## Prerequisites
 Xcode, cmake (`brew install cmake`), rustup, Node. The first build also compiles the model servers (a minute or two). Models: download and switch them

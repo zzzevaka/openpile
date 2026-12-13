@@ -11,12 +11,7 @@ struct StackView: View {
         NavigationStack(path: $stack.path) {
             List {
                 Missing()
-                ForEach(stack.items) { item in
-                    NavigationLink(value: item.id) { Row(item: item) }
-                        .swipeActions {
-                            Button("Delete", systemImage: "trash", role: .destructive) { stack.delete(item) }
-                        }
-                }
+                Notes(items: stack.items)
             }
             .listStyle(.plain)
             .overlay {
@@ -26,9 +21,17 @@ struct StackView: View {
             }
             .navigationTitle("Put On Stack")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: String.self) { DetailView(id: $0) }
+            .navigationDestination(for: Stack.Screen.self) { screen in
+                switch screen {
+                case .note(let id): DetailView(id: id)
+                case .archive: ArchiveView()
+                }
+            }
             .searchable(text: $stack.query)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: Stack.Screen.archive) { Label("Archive", systemImage: "archivebox") }
+                }
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 ToolbarSpacer(.flexible, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) {
@@ -44,6 +47,57 @@ struct StackView: View {
         .alert("Error", isPresented: .init(get: { stack.error != nil }, set: { if !$0 { stack.error = nil } })) {} message: {
             Text(stack.error ?? "")
         }
+    }
+}
+
+/// Swipe to the left to delete, to the right to archive or to bring back.
+private struct Notes: View {
+    @Environment(Stack.self) private var stack
+    let items: [Item]
+
+    var body: some View {
+        ForEach(items) { item in
+            NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }
+                .swipeActions(edge: .trailing) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { stack.delete(item) }
+                }
+                .swipeActions(edge: .leading) { ArchiveButton(item: item).tint(.indigo) }
+        }
+    }
+}
+
+struct ArchiveButton: View {
+    @Environment(Stack.self) private var stack
+    let item: Item
+    var done: () -> Void = {}
+
+    var body: some View {
+        Button(item.archived ? "Move to Stack" : "Archive", systemImage: item.archived ? "arrow.uturn.backward" : "archivebox") {
+            withAnimation { stack.setArchived(item, !item.archived) }
+            done()
+        }
+    }
+}
+
+private struct ArchiveView: View {
+    @Environment(Stack.self) private var stack
+
+    var body: some View {
+        @Bindable var stack = stack
+        List { Notes(items: stack.archive) }
+            .listStyle(.plain)
+            .overlay {
+                if stack.archive.isEmpty {
+                    if stack.archiveQuery.isEmpty {
+                        ContentUnavailableView("Empty", systemImage: "archivebox", description: Text("Swipe a note to the right to put it here."))
+                    } else {
+                        ContentUnavailableView.search
+                    }
+                }
+            }
+            .navigationTitle("Archive")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $stack.archiveQuery)
     }
 }
 
@@ -71,7 +125,7 @@ struct Row: View {
                         Text(tag.name).padding(.horizontal, 7).padding(.vertical, 2).background(.quaternary, in: .capsule)
                     }
                     Text(item.date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                    if let reminder = item.reminder, reminder.nextAt != nil {
+                    if let reminder = item.reminder, reminder.nextAt != nil, !item.archived {
                         Text("\(Image(systemName: "bell")) \(reminder.label)")
                     }
                 }

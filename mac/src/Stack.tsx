@@ -5,7 +5,7 @@ import { useEvent } from "./events";
 import { toMarkdown } from "./format";
 import { hotkeyList, useHotkeys, withHotkey } from "./Hotkeys";
 import { Key, t, useT } from "./i18n";
-import { CameraIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
+import { ArchiveIcon, CameraIcon, MicIcon, SearchIcon, TextIcon, TrashIcon } from "./icons";
 import { ModelSetup } from "./ModelSetup";
 import { ProfileSwitch } from "./Profiles";
 import { Row } from "./Row";
@@ -24,6 +24,7 @@ export function Stack() {
   // Re-renders the whole tree on a language change; children just call t().
   useT();
   const [query, setQuery] = useState("");
+  const [archive, setArchive] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [tags, setTags] = useState<TagStat[]>([]);
   const [profiles, setProfiles] = useState<Profiles | null>(null);
@@ -40,7 +41,7 @@ export function Stack() {
     const seq = ++loadSeq.current;
     try {
       const [list, tagList, profileList] = await Promise.all([
-        api.listItems(query || null),
+        api.listItems(query || null, archive),
         api.listTags(),
         api.listProfiles(),
       ]);
@@ -51,7 +52,7 @@ export function Stack() {
     } catch (e) {
       console.error("load failed", e);
     }
-  }, [query]);
+  }, [query, archive]);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -95,6 +96,7 @@ export function Stack() {
     openItem.current = id;
     setSelectedId(id);
     setQuery("");
+    setArchive(false); // only what is on the stack reminds
     setShowSettings(false);
   };
   useEvent("open-item", takeOpenItem);
@@ -108,13 +110,22 @@ export function Stack() {
     setSelectedId(openItem.current);
     openItem.current = null;
     setQuery("");
+    setArchive(false);
     setConfirmClear(false);
   }, [activeProfile]);
 
   const selected = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
 
-  /** Deletes any item; if it was the open one, the selection moves to a neighbour. */
-  const removeItem = async (id: string) => {
+  const showArchive = (on: boolean) => {
+    setItems([]); // not those of the other place for a moment
+    setSelectedId(null);
+    setQuery("");
+    setShowSettings(false);
+    setArchive(on);
+  };
+
+  /** Deletes or moves any item; if it was the open one, the selection goes to a neighbour. */
+  const takeOut = async (id: string, change: () => Promise<void>) => {
     if (selected?.id === id) {
       const idx = items.findIndex((i) => i.id === id);
       const next = items[idx + 1] ?? items[idx - 1];
@@ -122,15 +133,14 @@ export function Stack() {
     }
     setItems((list) => list.filter((i) => i.id !== id));
     try {
-      await api.deleteItem(id);
+      await change();
     } catch {
       load(); // show it again
     }
   };
 
-  const remove = async () => {
-    if (selected) await removeItem(selected.id);
-  };
+  const removeItem = (id: string) => takeOut(id, () => api.deleteItem(id));
+  const archiveItem = (it: Item) => takeOut(it.id, () => api.archiveItem(it.id, !it.archived));
 
   const clearStack = async () => {
     setConfirmClear(false);
@@ -149,16 +159,17 @@ export function Stack() {
       const target = e.target as HTMLElement;
       if (confirmClear) setConfirmClear(false);
       else if (["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) target.blur();
-      else setShowSettings(false);
+      else if (showSettings) setShowSettings(false);
+      else if (archive) showArchive(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirmClear]);
+  }, [confirmClear, showSettings, archive]);
 
   return (
     <div className="app">
       <header className="top">
-        <h1>Stack</h1>
+        <h1>{archive ? t("archive") : "Stack"}</h1>
         {profiles && <ProfileSwitch data={profiles} onManage={() => setShowSettings(true)} />}
         <div className="capture">
           <button className="icon-btn" onClick={() => api.showQuickAdd()} title={withHotkey(t("text"), hotkeys, "note")} aria-label={t("text")}>
@@ -191,8 +202,17 @@ export function Stack() {
           />
         </label>
         <button
+          className={"icon-btn" + (archive ? " on" : "")}
+          onClick={() => showArchive(!archive)}
+          aria-pressed={archive}
+          title={t("openArchive")}
+          aria-label={t("openArchive")}
+        >
+          <ArchiveIcon />
+        </button>
+        <button
           className="clear-btn"
-          disabled={!items.length}
+          disabled={archive || !items.length}
           onClick={() => setConfirmClear(true)}
         >
           <TrashIcon />
@@ -221,7 +241,7 @@ export function Stack() {
         <div className="list" role="listbox" aria-label={t("items")}>
           {items.length === 0 && (
             <div className="empty">
-              {query ? t("nothingFound") : `${t("emptyStack")} ${hotkeyList(hotkeys)}`}
+              {query ? t("nothingFound") : archive ? t("emptyArchive") : `${t("emptyStack")} ${hotkeyList(hotkeys)}`}
             </div>
           )}
           {items.map((it) => (
@@ -233,6 +253,7 @@ export function Stack() {
                 setSelectedId(it.id);
                 setShowSettings(false);
               }}
+              onArchive={() => archiveItem(it)}
               onDelete={() => removeItem(it.id)}
             />
           ))}
@@ -251,7 +272,8 @@ export function Stack() {
               key={selected.id}
               item={selected}
               allTags={tags}
-              onDelete={remove}
+              onArchive={() => archiveItem(selected)}
+              onDelete={() => removeItem(selected.id)}
               onCopy={copyMd}
             />
           ) : (

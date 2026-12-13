@@ -5,7 +5,7 @@ use putonstack_ai::prompts::PromptKind;
 use putonstack_ai::{RuntimeStatus, ServerKind};
 use putonstack_core::reminder::Repeat;
 use putonstack_core::{AttachmentKind, Id, ItemView};
-use putonstack_storage::{Profile, TagStat, UserField};
+use putonstack_storage::{Profile, Storage, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -23,9 +23,10 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 
 // `async`: plain commands run on the main thread, where reading a long list would stall the windows.
 #[tauri::command(async)]
-pub fn list_items(state: tauri::State<AppState>, query: Option<String>) -> CmdResult<Vec<ItemView>> {
+pub fn list_items(state: tauri::State<AppState>, query: Option<String>, archived: bool) -> CmdResult<Vec<ItemView>> {
     let profile = state.storage.active_profile().map_err(err)?;
-    state.storage.list_items(&profile, query.as_deref()).map_err(err)
+    let find = if archived { Storage::list_archive } else { Storage::list_items };
+    find(&state.storage, &profile, query.as_deref()).map_err(err)
 }
 
 #[tauri::command]
@@ -69,6 +70,14 @@ pub fn attach_image(app: AppHandle, state: tauri::State<AppState>, request: taur
 pub fn remove_attachment(app: AppHandle, state: tauri::State<AppState>, id: String, attachment: String) -> CmdResult<()> {
     state.storage.remove_attachment(&attachment).map_err(err)?;
     cleanup::spawn(&app);
+    notify_changed(&app, Some(&id));
+    Ok(())
+}
+
+/// To the archive, or back to the stack.
+#[tauri::command]
+pub fn archive_item(app: AppHandle, state: tauri::State<AppState>, id: String, archived: bool) -> CmdResult<()> {
+    state.storage.set_archived(&id, archived).map_err(err)?;
     notify_changed(&app, Some(&id));
     Ok(())
 }

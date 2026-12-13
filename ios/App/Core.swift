@@ -39,6 +39,7 @@ struct Item: Codable, Hashable, Identifiable {
     /// The text for the list, empty if the title says it all.
     var preview: String
     var attachments: [Attachment]
+    var archived: Bool
     var tags: [Tag]
     var suggestedTags: [String]
     var jobStatus: String?

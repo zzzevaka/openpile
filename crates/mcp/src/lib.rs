@@ -57,6 +57,9 @@ struct ListNotes {
     query: Option<String>,
     /// Profile name. Default: the profile selected in the app.
     profile: Option<String>,
+    /// True: the notes in the archive instead of those on the stack. They are usually done with.
+    #[serde(default)]
+    archived: bool,
     /// At most this many, newest first. Default 50, at most 500.
     limit: Option<usize>,
 }
@@ -129,6 +132,7 @@ struct Note {
     title: String,
     text: String,
     tags: Vec<String>,
+    archived: bool,
     attachments: Vec<File>,
     created: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -142,8 +146,9 @@ impl From<ItemView> for Note {
             // What was said is the text of the note or its original text.
             .map(|a| File { kind: a.kind, text: a.text.filter(|_| a.kind != AttachmentKind::Audio), file: a.path })
             .collect();
+        let archived = i.archived;
         let s = Summary::from(i);
-        Self { id: s.id, title: s.title, text, tags: s.tags, attachments, created: s.created, next_reminder: s.next_reminder }
+        Self { archived, id: s.id, title: s.title, text, tags: s.tags, attachments, created: s.created, next_reminder: s.next_reminder }
     }
 }
 
@@ -198,7 +203,7 @@ impl Server {
         let (id, name) = self.profile(p.profile.as_deref())?;
         let limit = p.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
         // One more than asked, to tell whether there are others.
-        let mut items = self.storage.find_items(&id, p.query.as_deref(), p.tag.as_deref(), limit + 1).map_err(explain)?;
+        let mut items = self.storage.find_items(&id, p.archived, p.query.as_deref(), p.tag.as_deref(), limit + 1).map_err(explain)?;
         let more = items.len() > limit;
         items.truncate(limit);
         let notes: Vec<Summary> = items.into_iter().map(Summary::from).collect();
@@ -255,7 +260,7 @@ impl Server {
     }
 
     #[tool(
-        description = "List the tags in use and how many notes have each.",
+        description = "List the tags in use and how many notes have each, with those in the archive.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_tags(&self, Parameters(p): Parameters<InProfile>) -> CallToolResult {
