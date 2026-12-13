@@ -19,6 +19,9 @@ final class Processor {
     nonisolated static let modelMissing = "model unavailable"
     nonisolated static let speechMissing = "speech model missing"
 
+    /// Kept with what was read or heard while the model was missing; `Stack.activate` runs it again.
+    nonisolated static let noModel = "none"
+
     private unowned let stack: Stack
     private let services: Services
     private var core: Core { stack.core }
@@ -68,7 +71,8 @@ final class Processor {
             // The text in a picture is not the user's, it asks for no reminder.
             if let words = transcript ?? job.contentText { await remind(job, words) }
             let card = try await card(for: claimed, transcript: transcript, pictureText: pictureText)
-            try core.run("complete", ["job": job, "card": card, "transcript": transcript, "model": "apple"])
+            let noCard = Card(imageText: pictureText ?? "")
+            try core.run("complete", ["job": job, "card": card ?? noCard, "transcript": transcript, "model": card == nil ? Self.noModel : "apple"])
         } catch {
             let retry = !(error is MissingModel)
             print("job \(job.id): \(error)")
@@ -77,8 +81,8 @@ final class Processor {
         await services.remindersChanged(core, false)
     }
 
-    /// Without a card the note shows its own words.
-    private func card(for claimed: Claimed, transcript: String?, pictureText: String?) async throws -> Card {
+    /// Without a card the note shows its own words. nil: there will be one when the model is there.
+    private func card(for claimed: Claimed, transcript: String?, pictureText: String?) async throws -> Card? {
         let job = claimed.job
         let none = Card(imageText: pictureText ?? "")
         let about: [String: (any Encodable)?] = ["job": job, "transcript": transcript, "picture_text": pictureText]
@@ -88,7 +92,7 @@ final class Processor {
               !question.cyrillic
         else { return none }
         guard services.modelReady() else {
-            if job.kind != .text { return none }
+            if job.kind != .text { return nil }
             throw MissingModel(Self.modelMissing)
         }
 

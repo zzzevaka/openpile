@@ -13,6 +13,8 @@ struct PutOnStackApp: App {
             StackView()
                 .environment(Stack.shared)
                 .environment(SpeechModel.shared)
+                // Downloaded while the app was open.
+                .onChange(of: AppleModel.isReady) { if AppleModel.isReady { Stack.shared.activate() } }
                 .onOpenURL { Launcher.shared.pending = Launch(url: $0) }
         }
         .onChange(of: phase, initial: true) {

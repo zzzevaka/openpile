@@ -11,6 +11,26 @@ protocol CardModel {
 struct AppleModel: CardModel {
     static var isReady: Bool { SystemLanguageModel.default.isAvailable }
 
+    /// Why there are no cards.
+    enum Problem: Equatable {
+        case off, downloading, unsupportedDevice
+        /// Apple Intelligence cannot be turned on in this language of the iPhone.
+        case language(String)
+    }
+
+    static var problem: Problem? {
+        switch SystemLanguageModel.default.availability {
+        case .available: return nil
+        case .unavailable(.modelNotReady): return .downloading
+        case .unavailable(.deviceNotEligible): return .unsupportedDevice
+        default:
+            let system = Locale(identifier: Locale.preferredLanguages.first ?? "en-US")
+            if SystemLanguageModel.default.supportsLocale(system) { return .off }
+            let code = system.language.languageCode?.identifier ?? ""
+            return .language(Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code)
+        }
+    }
+
     private let session: LanguageModelSession
 
     init(instructions: String) { session = LanguageModelSession(instructions: instructions) }

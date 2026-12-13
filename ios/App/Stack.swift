@@ -122,7 +122,10 @@ final class Stack {
     /// The app has come to the front.
     func activate() {
         takeInbox()
-        if services.modelReady() { try? core.run("requeue", ["error": Processor.modelMissing]) }
+        if services.modelReady() {
+            try? core.run("requeue", ["error": Processor.modelMissing])
+            try? core.run("redo", ["model": Processor.noModel])
+        }
         if SpeechModel.shared.isReady { try? core.run("requeue", ["error": Processor.speechMissing]) }
         reload()
         process()

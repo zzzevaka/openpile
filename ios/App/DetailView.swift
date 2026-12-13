@@ -21,6 +21,9 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 EditableField(placeholder: item.shownTitle, saved: item.title) { if !$0.isEmpty { stack.set("title", of: item, to: $0) } }
                     .font(.title2.bold())
+                if let missing = item.missing {
+                    Text("\(Image(systemName: "exclamationmark.circle")) \(missing)").font(.subheadline).foregroundStyle(.orange)
+                }
                 if let reminder = item.reminder {
                     Button(reminder.label, systemImage: "bell") { reminding = true }
                 }

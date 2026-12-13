@@ -139,15 +139,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                LabeledContent("Cards", value: AppleModel.isReady ? "Apple Intelligence" : "Apple Intelligence is off")
-                if speech.isReady {
-                    LabeledContent("Speech recognition", value: "Whisper")
-                } else if let progress = speech.progress {
-                    ProgressView("Speech recognition", value: progress)
-                } else {
-                    Button("Download speech recognition (\(SpeechModel.size.formatted(.byteCount(style: .file))))") { speech.download() }
-                }
-                if let error = speech.error { Text(error).foregroundStyle(.red) }
+                Missing()
+                if AppleModel.isReady { LabeledContent("Cards and reminders", value: "Apple Intelligence") }
+                if speech.isReady { LabeledContent("Speech recognition", value: "Whisper") }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

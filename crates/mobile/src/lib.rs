@@ -59,6 +59,8 @@ enum Request {
     Fail { job: Job, error: String, retry: bool },
     /// Failed jobs whose error starts with this run again.
     Requeue { error: String },
+    /// Notes completed with this model (`Complete`) run again.
+    Redo { model: String },
 }
 
 pub struct Core {
@@ -128,6 +130,7 @@ impl Core {
                 let again = (retry && job.can_retry()).then_some(RETRY_AFTER);
                 json!(s.fail_job(&job.id, &error, again).map_err(text)?)
             }
+            Request::Redo { model } => json!(s.redo_completed(&model).map_err(text)?),
             Request::Requeue { error } => json!(s.requeue_failed(&error).map_err(text)?),
         })
     }
@@ -275,6 +278,23 @@ mod tests {
         ask(&c, json!({"do": "check_reminder", "id": id, "text": "Remind me in an hour to call Tom", "answer": answer}));
         let next = ask(&c, json!({"do": "get", "id": id}))["reminder"]["next_at"].as_i64().unwrap();
         assert!((next - at - 3_600_000).abs() < 2_000, "{next} {at}");
+    }
+
+    #[test]
+    fn a_note_without_a_card_can_run_again() {
+        let (_dir, c) = core();
+        ask(&c, json!({"do": "create", "kind": "audio", "file": "a.wav"}));
+        let complete = |model: &str, title: &str| {
+            let job = ask(&c, json!({"do": "claim"}))["job"].clone();
+            let card = json!({"title": title, "description": "", "tags": []});
+            ask(&c, json!({"do": "complete", "job": job, "card": card, "transcript": "call Tom", "model": model}));
+        };
+        complete("none", "");
+        assert_eq!(ask(&c, json!({"do": "redo", "model": "none"})), 1);
+        assert_eq!(ask(&c, json!({"do": "list"}))[0]["transcript"], "call Tom", "kept meanwhile");
+        complete("apple", "Call Tom");
+        assert_eq!(ask(&c, json!({"do": "redo", "model": "none"})), 0);
+        assert_eq!(ask(&c, json!({"do": "list"}))[0]["title"], "Call Tom");
     }
 
     #[test]

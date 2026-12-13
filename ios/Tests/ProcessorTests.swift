@@ -66,7 +66,7 @@ struct ProcessorTests {
 
     @Test func aNoteWaitsForTheModel() async throws {
         let item = try await put(.text, "buy milk", in: stack(ready: false))
-        #expect(item.jobStatus == "failed" && item.waitsForModel)
+        #expect(item.jobStatus == "failed" && item.missing != nil)
         model.cards = [.success(#"{"title":"Buy milk","description":"","tags":[]}"#)]
         let later = stack()
         try later.core.run("requeue", ["error": Processor.modelMissing])
@@ -75,10 +75,17 @@ struct ProcessorTests {
     }
 
     @Test func whatWasHeardIsKeptWithoutTheModel() async throws {
-        let item = try await put(.audio, in: stack(ready: false, transcript: "call Tom about the contract"))
+        let transcript = "call Tom about the contract"
+        let item = try await put(.audio, in: stack(ready: false, transcript: transcript))
         #expect(item.transcript == "call Tom about the contract")
         #expect(item.jobStatus == "completed")
         #expect(item.shownTitle == "call Tom about the contract")
+        // The card follows when the model is there.
+        model.cards = [.success(#"{"title":"Call Tom","description":"","tags":[]}"#)]
+        let later = stack(transcript: transcript)
+        try later.core.run("redo", ["model": Processor.noModel])
+        await later.processor.runAll()
+        #expect(later.items.first?.title == "Call Tom")
     }
 
     @Test func aFailureThatMayPassIsTriedAgainLater() async throws {

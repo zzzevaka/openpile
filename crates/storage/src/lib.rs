@@ -709,6 +709,18 @@ impl Storage {
         )?)
     }
 
+    /// Runs the latest jobs again that were completed with `model`, which the iPhone app
+    /// notes as "none" while its model was missing. The old result stays until the new one is there.
+    pub fn redo_completed(&self, model: &str) -> Result<usize> {
+        Ok(self.conn().execute(
+            "UPDATE processing_jobs AS j
+             SET status='pending', attempts=0, model=NULL, finished_at=NULL, next_attempt_at=NULL
+             WHERE status='completed' AND model=?1
+               AND NOT EXISTS (SELECT 1 FROM processing_jobs n WHERE n.item_id=j.item_id AND n.created_at>j.created_at)",
+            [model],
+        )?)
+    }
+
     /// Time until the earliest delayed retry, if one is waiting.
     pub fn next_retry_in(&self) -> Result<Option<std::time::Duration>> {
         let at: Option<i64> = self.read().query_row(

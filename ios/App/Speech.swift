@@ -1,6 +1,8 @@
 import AVFoundation
 import CryptoKit
+import Network
 import PosWhisper
+import UIKit
 
 /// Speech recognition with whisper.cpp. The model is in memory only while there is work.
 actor Speech {
@@ -55,6 +57,9 @@ final class SpeechModel: NSObject, URLSessionDownloadDelegate {
     /// 0 to 1 while downloading.
     private(set) var progress: Double?
     private(set) var error: String?
+    /// The download goes on only there.
+    private(set) var hasWiFi = true
+    @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private lazy var session: URLSession = {
         // Goes on while the app is in the background.
         let configuration = URLSessionConfiguration.background(withIdentifier: "speech-model")
@@ -65,6 +70,13 @@ final class SpeechModel: NSObject, URLSessionDownloadDelegate {
     /// Finds a download that was running when the app was closed.
     func resume() {
         guard !isReady else { return }
+        if network.queue == nil {
+            network.pathUpdateHandler = { path in
+                let free = path.status == .satisfied && !path.isExpensive
+                Task { @MainActor in self.hasWiFi = free }
+            }
+            network.start(queue: .global())
+        }
         session.getAllTasks { tasks in
             let isRunning = !tasks.isEmpty
             Task { @MainActor in if isRunning, self.progress == nil { self.progress = 0 } }
@@ -99,7 +111,8 @@ final class SpeechModel: NSObject, URLSessionDownloadDelegate {
             switch result {
             case .success:
                 isReady = true
-                Stack.shared.activate()
+                // Recognition needs the GPU, which an app in the background does not get.
+                if UIApplication.shared.applicationState != .background { Stack.shared.activate() }
             case .failure(let e): error = e.localizedDescription
             }
         }

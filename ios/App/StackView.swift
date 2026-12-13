@@ -26,6 +26,7 @@ struct StackView: View {
         @Bindable var stack = stack
         NavigationStack(path: $stack.path) {
             List {
+                Missing()
                 ForEach(stack.items) { item in
                     NavigationLink(value: item.id) { Row(item: item) }
                         .swipeActions {
@@ -99,7 +100,9 @@ struct Row: View {
                 if item.isProcessing {
                     Text(item.jobStatus == "pending" ? "Queued…" : item.kind == .audio ? "Transcribing…" : "Processing…")
                         .font(.subheadline).foregroundStyle(.secondary)
-                } else if item.jobStatus == "failed", !item.waitsForModel {
+                } else if let missing = item.missing {
+                    Text("\(Image(systemName: "exclamationmark.circle")) \(missing)").font(.subheadline).foregroundStyle(.orange)
+                } else if item.jobStatus == "failed" {
                     Text("Processing failed: \(item.jobError ?? "")").font(.subheadline).foregroundStyle(.red).lineLimit(2)
                 } else if !item.description.isEmpty {
                     Text(item.description).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -153,8 +156,15 @@ extension Item {
         return kind == .audio ? "Audio" : kind == .screenshot ? "Screenshot" : "Text"
     }
 
-    /// Nothing to say in the list: Settings tells what is missing.
-    var waitsForModel: Bool { jobError == Processor.modelMissing || jobError == Processor.speechMissing }
+    /// What the note is waiting for. `Missing` says what to do about it.
+    var missing: String? {
+        guard jobStatus == "failed" else { return nil }
+        switch jobError {
+        case Processor.speechMissing: return "Not transcribed yet: speech recognition is not downloaded"
+        case Processor.modelMissing: return "No card yet: Apple Intelligence is not available"
+        default: return nil
+        }
+    }
 }
 
 extension Reminder {
