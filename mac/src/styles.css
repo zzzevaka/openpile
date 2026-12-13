@@ -131,7 +131,6 @@ input, textarea { font: inherit; color: inherit; }
 .album.single .album-row { height: auto; }
 .album.single img { width: auto; max-width: 100%; height: auto; max-height: 460px; }
 .voice { max-width: 560px; padding: 10px 12px; border-radius: 16px; background: var(--panel); }
-.voice p { margin: 10px 2px 2px; line-height: 1.5; color: var(--ink-2); }
 .voice-line { display: flex; align-items: center; gap: 4px; }
 .voice .on-hover { opacity: 0; }
 .voice:hover .on-hover, .voice .on-hover:focus-visible { opacity: 1; }

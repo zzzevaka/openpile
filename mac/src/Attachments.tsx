@@ -54,18 +54,10 @@ export function rows<T>(all: T[]): T[][] {
 
 function Voice({ item, recording }: { item: Item; recording: Attachment }) {
   const t = useT();
-  const [reading, setReading] = useState(false);
-  // Not repeated if it is all that the note says.
-  const words = recording.text !== item.text ? recording.text : null;
   return (
     <div className="voice">
       <div className="voice-line">
         <AudioPlayer src={fileUrl(recording.path!)} />
-        {words && (
-          <button className="icon-btn" onClick={() => setReading(!reading)} aria-expanded={reading} title={t("transcript")} aria-label={t("transcript")}>
-            <TextIcon />
-          </button>
-        )}
         <button
           className="icon-btn danger-icon on-hover"
           onClick={() => api.removeAttachment(item.id, recording.id)}
@@ -75,7 +67,6 @@ function Voice({ item, recording }: { item: Item; recording: Attachment }) {
           <TrashIcon />
         </button>
       </div>
-      {reading && words && <p className="pre">{words}</p>}
     </div>
   );
 }

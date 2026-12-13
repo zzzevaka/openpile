@@ -1120,13 +1120,13 @@ fn assemble(raw: RawItem, tags: Vec<Tag>, mut attachments: Vec<Attachment>) -> I
     let words = own_words(raw.content_text.as_deref(), &attachments);
     let (title, title_source) = resolve_field(raw.title_user.as_deref(), raw.ai_title.as_deref(), || placeholder_title(&words));
     let (text, text_source) = resolve_field(raw.description_user.as_deref(), raw.ai_description.as_deref(), || words.clone());
-    // What the user wrote is not lost when the text has become another one.
-    if let Some(written) = raw.content_text.filter(|t| !t.trim().is_empty() && text_source != FieldSource::Placeholder && !same_words(t, &text)) {
+    // What the user wrote or said is not lost when the text has become another one.
+    if text_source != FieldSource::Placeholder && !words.trim().is_empty() && !same_words(&words, &text) {
         attachments.push(Attachment {
             id: format!("{}:original", raw.id),
             kind: AttachmentKind::Original,
             path: None,
-            text: Some(written),
+            text: Some(words),
             in_text: false,
         });
     }
@@ -1345,7 +1345,8 @@ mod tests {
         let item = s.get_item(&id).unwrap();
         assert_eq!(item.job_status, Some(JobStatus::Completed));
         assert_eq!(item.text, "desc");
-        assert_eq!(item.attachments.len(), 1, "what was said stays with the recording");
+        let original = &item.attachments[1];
+        assert_eq!((original.kind, original.text.as_deref()), (AttachmentKind::Original, Some("расшифровка встречи")));
         assert_eq!(s.list_items(&s.active_profile().unwrap(), Some("встреч")).unwrap().len(), 1, "transcript is searchable");
     }
 

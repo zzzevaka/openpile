@@ -49,14 +49,14 @@ describe("toMarkdown", () => {
       "## Позвонить в банк\n\nУточнить лимит\n\n#личное-дело\n",
     );
   });
-  it("quotes transcripts and links attachments", () => {
+  it("quotes the original text and links attachments", () => {
     const md = toMarkdown(
       item({
         tags: [],
-        attachments: [{ id: "a", kind: "audio", path: "/Users/me/Library/Application Support/a.wav", text: "строка 1\nстрока 2" }],
+        attachments: [{ id: "a", kind: "audio", path: "/Users/me/Library/Application Support/a.wav", text: "строка 1\nстрока 2" }, { id: "o", kind: "original", path: null, text: "строка 1\nстрока 2" }],
       }),
     );
-    expect(md).toContain("> строка 1\n> строка 2");
+    expect(md.match(/> строка 1\n> строка 2/g)).toHaveLength(1);
     expect(md).toContain("![](file:///Users/me/Library/Application%20Support/a.wav)");
   });
 });

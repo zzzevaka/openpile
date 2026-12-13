@@ -33,7 +33,7 @@ export function toMarkdown(it: Item): string {
   if (it.preview) lines.push(it.preview, "");
   if (it.tags.length) lines.push(it.tags.map((t) => `#${t.name.replace(/\s+/g, "-")}`).join(" "), "");
   for (const a of it.attachments) {
-    if (a.text && a.kind !== "image" && a.text !== it.text) lines.push("> " + a.text.replace(/\n/g, "\n> "), "");
+    if (a.text && a.kind === "original") lines.push("> " + a.text.replace(/\n/g, "\n> "), "");
     if (a.path) lines.push(`![](file://${encodeURI(a.path)})`, "");
   }
   return lines.join("\n").trim() + "\n";

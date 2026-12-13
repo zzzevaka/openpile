@@ -115,7 +115,7 @@ impl From<ItemView> for Summary {
 #[derive(Serialize)]
 struct File {
     kind: AttachmentKind,
-    /// Read in the image, heard in the recording, or what the user wrote before the AI changed it.
+    /// Read in the image, or what the user wrote or said before the AI changed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     /// Where the image or recording is on this Mac.
@@ -138,7 +138,10 @@ struct Note {
 impl From<ItemView> for Note {
     fn from(mut i: ItemView) -> Self {
         let text = std::mem::take(&mut i.text);
-        let attachments = std::mem::take(&mut i.attachments).into_iter().map(|a| File { kind: a.kind, text: a.text, file: a.path }).collect();
+        let attachments = std::mem::take(&mut i.attachments).into_iter()
+            // What was said is the text of the note or its original text.
+            .map(|a| File { kind: a.kind, text: a.text.filter(|_| a.kind != AttachmentKind::Audio), file: a.path })
+            .collect();
         let s = Summary::from(i);
         Self { id: s.id, title: s.title, text, tags: s.tags, attachments, created: s.created, next_reminder: s.next_reminder }
     }

@@ -29,8 +29,7 @@ struct Attachments: View {
             }
             ForEach(item.attachments.filter { $0.kind == .audio }) { recording in
                 if let file = stack.url(of: recording) {
-                    // Not repeated if it is all that the note says.
-                    VoiceBubble(file: file, text: recording.text == item.text ? nil : recording.text) { stack.remove(recording) }
+                    VoiceBubble(file: file) { stack.remove(recording) }
                 }
             }
             ForEach(item.attachments.filter { $0.kind == .original }) { Quote(text: $0.text ?? "") }
@@ -228,14 +227,12 @@ private struct ZoomablePicture: UIViewRepresentable {
     }
 }
 
-/// A voice message: play, the waveform to seek in, and what was said.
+/// A voice message: play and the waveform to seek in. What was said is the note's text or its original text.
 struct VoiceBubble: View {
     let file: URL
-    var text: String?
     var delete: (() -> Void)?
     @State private var player: AVAudioPlayer?
     @State private var wave = [Float](repeating: 0, count: Self.bars)
-    @State private var reading = false
 
     private nonisolated static let bars = 44
 
@@ -253,23 +250,14 @@ struct VoiceBubble: View {
                     // The time that has passed, or the length.
                     Text(Duration.seconds(position > 0 ? player?.currentTime ?? 0 : player?.duration ?? 0), format: .time(pattern: .minuteSecond))
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                    if text?.isEmpty == false {
-                        Button { withAnimation(.snappy) { reading.toggle() } } label: {
-                            Image(systemName: reading ? "chevron.up" : "text.quote").font(.footnote.weight(.semibold))
-                                .frame(width: 30, height: 30).background(Color.accentColor.opacity(0.15), in: .circle)
-                        }
-                        .accessibilityLabel(reading ? "Hide what was said" : "What was said")
-                    }
                 }
                 .buttonStyle(.borderless)
             }
-            if reading, let text { Text(text).font(.subheadline).textSelection(.enabled) }
         }
         .padding(10)
         .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 18))
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 18))
         .contextMenu {
-            if let text, !text.isEmpty { Button("Copy text", systemImage: "doc.on.doc") { UIPasteboard.general.string = text } }
             ShareLink(item: file)
             if let delete { Button("Delete recording", systemImage: "trash", role: .destructive, action: delete) }
         }
@@ -333,7 +321,7 @@ struct VoiceBubble: View {
     }
 }
 
-/// What the user wrote before the model changed it.
+/// What the user wrote or said before the model changed it.
 private struct Quote: View {
     let text: String
     @State private var whole = false

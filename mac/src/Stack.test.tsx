@@ -188,7 +188,6 @@ describe("Stack", () => {
     render(<Stack />);
     expect(await screen.findByText("показать Ане")).toBeTruthy();
     expect(screen.getAllByAltText("Картинка")).toHaveLength(2);
-    expect(screen.queryByLabelText("Расшифровка")).toBeNull(); // it is the text above
 
     fireEvent.click(screen.getAllByLabelText("Открыть картинку")[0]);
     expect(screen.getByText("1 / 2")).toBeTruthy();
