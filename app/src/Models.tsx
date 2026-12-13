@@ -9,8 +9,8 @@ import { TrashIcon } from "./icons";
 /** Suggested repositories; any other one with fitting files works too. */
 const REPOS: Record<ModelKind, string[]> = {
   llama: [
-    "Qwen/Qwen3-VL-8B-Instruct-GGUF",
     "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+    "Qwen/Qwen3-VL-8B-Instruct-GGUF",
     "ggml-org/gemma-3-12b-it-GGUF",
     "ggml-org/gemma-3-4b-it-GGUF",
   ],

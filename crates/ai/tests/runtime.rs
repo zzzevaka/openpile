@@ -195,3 +195,21 @@ async fn a_translated_card_is_asked_for_again_and_then_dropped() {
     assert_eq!((out.title.as_str(), out.tags), ("", vec!["дом".to_string()]), "the note itself is shown instead");
     ai.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_model_on_disk_is_used_before_the_default_is_asked_for() {
+    let (d, ai) = setup(false);
+    ai.use_installed_model(ServerKind::Llama);
+    assert_eq!(ai.active_model(ServerKind::Llama).file, Catalog::VLM_FILE, "nothing there: the default, to be downloaded");
+    let models = d.path().join("models");
+    std::fs::write(models.join("other-Q4.gguf"), b"fake").unwrap();
+    std::fs::write(models.join("mmproj-other-F16.gguf"), b"fake").unwrap();
+    ai.use_installed_model(ServerKind::Llama);
+    assert_eq!(ai.active_model(ServerKind::Llama).file, "other-Q4.gguf");
+    for f in [Catalog::VLM_FILE, Catalog::VLM_MMPROJ] {
+        std::fs::write(models.join(f), b"fake").unwrap();
+    }
+    ai.set_model(ServerKind::Llama, Catalog::VLM_FILE).unwrap();
+    ai.use_installed_model(ServerKind::Llama);
+    assert_eq!(ai.active_model(ServerKind::Llama).file, Catalog::VLM_FILE);
+}

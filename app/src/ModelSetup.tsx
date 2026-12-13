@@ -4,7 +4,7 @@ import { fmtSize } from "./format";
 import { useT } from "./i18n";
 
 /** Default models, with the projector; the exact size shows up once the download starts. */
-const SIZES: Record<string, number> = { "llama-server": 6.19e9, "whisper-server": 0.57e9 };
+const SIZES: Record<string, number> = { "llama-server": 3.33e9, "whisper-server": 0.57e9 };
 
 /**
  * While the models are missing: notes are kept as they are, and here is how to

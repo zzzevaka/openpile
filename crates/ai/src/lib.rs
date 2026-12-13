@@ -77,11 +77,11 @@ pub type Result<T> = std::result::Result<T, AiError>;
 /// Models used until another one is selected.
 pub struct Catalog;
 impl Catalog {
-    pub const VLM_FILE: &'static str = "Qwen3VL-8B-Instruct-Q4_K_M.gguf";
-    pub const VLM_MMPROJ: &'static str = "mmproj-Qwen3VL-8B-Instruct-F16.gguf";
+    pub const VLM_FILE: &'static str = "Qwen3VL-4B-Instruct-Q4_K_M.gguf";
+    pub const VLM_MMPROJ: &'static str = "mmproj-Qwen3VL-4B-Instruct-F16.gguf";
     pub const WHISPER_FILE: &'static str = "ggml-large-v3-turbo-q5_0.bin";
     /// Hugging Face repositories with these files.
-    pub const VLM_REPO: &'static str = "Qwen/Qwen3-VL-8B-Instruct-GGUF";
+    pub const VLM_REPO: &'static str = "Qwen/Qwen3-VL-4B-Instruct-GGUF";
     pub const WHISPER_REPO: &'static str = "ggerganov/whisper.cpp";
 }
 
@@ -515,6 +515,16 @@ impl Ai {
     /// Whether every file of the active model is on disk.
     pub fn model_present(&self, kind: ServerKind) -> bool {
         self.active_model(kind).paths.iter().all(|f| f.is_file())
+    }
+
+    /// Without a choice by the user: the default model, or one that is already on
+    /// disk rather than a download (an earlier version had another default).
+    pub fn use_installed_model(&self, kind: ServerKind) {
+        if !self.model_present(kind) {
+            if let Some(model) = self.installed_models(kind).into_iter().next() {
+                self.server(kind).set_model(model);
+            }
+        }
     }
 
     pub fn installed_models(&self, kind: ServerKind) -> Vec<InstalledModel> {

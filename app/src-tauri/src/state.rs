@@ -75,11 +75,12 @@ impl AppState {
     pub fn new(storage: Arc<Storage>, ai: Arc<Ai>, data_dir: PathBuf) -> Self {
         for kind in [ServerKind::Llama, ServerKind::Whisper] {
             if let Some(file) = storage.get_setting(model_key(kind)).ok().flatten() {
-                // The file may be gone: the default model stays active then.
+                // The file may be gone: then as if nothing had been selected.
                 if let Err(e) = ai.set_model(kind, &file) {
                     tracing::warn!("selected model: {e}");
                 }
             }
+            ai.use_installed_model(kind);
         }
         for kind in PromptKind::ALL {
             let text = storage.get_setting(prompt_key(kind)).ok().flatten();

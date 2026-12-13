@@ -29,7 +29,7 @@ describe("ModelSetup", () => {
     let opened = 0;
     const { container, rerender } = render(<ModelSetup status={status(false, false)} onDone={() => {}} onSettings={() => opened++} />);
     expect(container.textContent).toBe(
-      "Обработка заметок с помощью AI отключена. Нажмите, чтобы скачать модели (6.8 GB), или отключите её насовсем в Настройках.",
+      "Обработка заметок с помощью AI отключена. Нажмите, чтобы скачать модели (3.9 GB), или отключите её насовсем в Настройках.",
     );
     fireEvent.click(screen.getByText("Настройках"));
     expect(opened).toBe(1);
