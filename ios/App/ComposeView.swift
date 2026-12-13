@@ -4,7 +4,6 @@ import SwiftUI
 /// A new note: text, typed or dictated, and a picture if there is one.
 struct ComposeView: View {
     @Environment(Stack.self) private var stack
-    private let speech = ModelFile.speech
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     /// What to begin with.
@@ -106,11 +105,6 @@ struct ComposeView: View {
     /// Ends the dictation and adds its words to the text.
     private func insertRecording() async {
         guard let file = recorder.stop(keep: true) else { return }
-        guard speech.isReady else {
-            // Kept as it is, until there is something to recognize it with.
-            stack.addRecording(file)
-            return dismissIfEmpty()
-        }
         transcribing = true
         defer { transcribing = false }
         do {
@@ -118,13 +112,9 @@ struct ComposeView: View {
             text = words.isEmpty ? said : words + " " + said
             try? FileManager.default.removeItem(at: file)
         } catch {
-            stack.addRecording(file)
-            dismissIfEmpty()
+            stack.addRecording(file) // not lost, and tried again
+            if words.isEmpty, picture == nil { dismiss() }
         }
-    }
-
-    private func dismissIfEmpty() {
-        if words.isEmpty, picture == nil { dismiss() }
     }
 
     private func save() {

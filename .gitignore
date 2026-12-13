@@ -7,3 +7,4 @@ mac/src-tauri/gen/schemas/
 ios/Frameworks/
 ios/Config/Local.xcconfig
 xcuserdata/
+ios/Models/

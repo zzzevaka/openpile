@@ -147,7 +147,6 @@ final class Stack {
             try? core.run("requeue", ["error": Processor.modelMissing])
             try? core.run("redo", ["model": Processor.noModel])
         }
-        if ModelFile.speech.isReady { try? core.run("requeue", ["error": Processor.speechMissing]) }
         reload()
         process()
         remindersChanged()

@@ -18,8 +18,8 @@ struct PutOnStackApp: App {
         }
         .onChange(of: phase, initial: true) {
             guard phase == .active else { return }
-            ModelFile.speech.resume()
-            ModelFile.deleteOldModels()
+            // Downloaded by earlier versions, gigabytes in all.
+            try? FileManager.default.removeItem(at: .applicationSupportDirectory.appending(path: "models"))
             Stack.shared.activate()
         }
     }

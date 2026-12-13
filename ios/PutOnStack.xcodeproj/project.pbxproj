@@ -158,6 +158,7 @@
 				A7FF201874A9933111C45D9F /* Sources */,
 				CBECB506B43895A1CBB4F40C /* Frameworks */,
 				1F1A6285D416D2002257E229 /* Resources */,
+				72812E30873455DCEE2CE2D2 /* Speech model */,
 				19FD7BD48A5A78045A2CB8DF /* Embed Frameworks */,
 				83F151D6A7A20217AC50B8B7 /* Embed Extensions */,
 			);
@@ -307,6 +308,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/zsh;
 			shellScript = "/bin/zsh \"$SRCROOT/../scripts/ios-core.sh\"\n";
+		};
+		72812E30873455DCEE2CE2D2 /* Speech model */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Speech model";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/zsh;
+			shellScript = "/bin/zsh \"$SRCROOT/../scripts/ios-speech-model.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

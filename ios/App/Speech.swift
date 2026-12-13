@@ -7,7 +7,10 @@ actor Speech {
     private var whisper: OpaquePointer?
 
     func transcribe(_ recording: URL) throws -> String {
-        guard let model = ModelFile.speechFile else { throw MissingModel(Processor.speechMissing) }
+        // Put there by scripts/ios-speech-model.sh.
+        guard let model = Bundle.main.url(forResource: "ggml-large-v3-turbo-q5_0", withExtension: "bin") else {
+            throw CoreError(message: "The speech model is not part of this build")
+        }
         let samples = try Self.samples(of: recording)
         if whisper == nil { whisper = pos_whisper_open(model.path(percentEncoded: false)) }
         guard let whisper, let text = pos_whisper_transcribe(whisper, samples, Int32(samples.count)) else {

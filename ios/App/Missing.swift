@@ -2,15 +2,9 @@ import SwiftUI
 
 /// What the app still needs and how to get it. Nothing when everything is there.
 struct Missing: View {
-    private let speech = ModelFile.speech
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if !speech.isReady {
-            Banner(title: "Voice notes are not transcribed yet", symbol: "waveform") {
-                Download(model: speech, reason: "Speech recognition runs on the iPhone and has to be downloaded once, on Wi-Fi.")
-            }
-        }
         if let problem = AppleModel.problem {
             Banner(title: "No titles, tags and reminders yet", symbol: "sparkles") {
                 switch problem {
@@ -32,25 +26,6 @@ struct Missing: View {
     /// Apps can only open their own page there.
     private var settings: some View {
         Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(.bordered)
-    }
-}
-
-struct Download: View {
-    let model: ModelFile
-    let reason: LocalizedStringKey
-
-    var body: some View {
-        if let progress = model.progress {
-            if progress > 0 {
-                ProgressView(value: progress) { Text("Downloading: \(progress, format: .percent.precision(.fractionLength(0)))") }
-            } else {
-                Text(model.hasWiFi ? "Starting the download…" : "The download starts when the iPhone is on Wi-Fi.")
-            }
-        } else {
-            if let error = model.error { Text(error).foregroundStyle(.red) }
-            Text(reason)
-            Button("Download (\(model.size.formatted(.byteCount(style: .file))))") { model.download() }.buttonStyle(.borderedProminent)
-        }
     }
 }
 

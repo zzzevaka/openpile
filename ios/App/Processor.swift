@@ -15,9 +15,8 @@ struct Services {
 /// Makes the cards, one note at a time.
 @MainActor
 final class Processor {
-    /// Failures that end when the model is there; `Stack.activate` queues the notes again.
+    /// A failure that ends when Apple Intelligence is there; `Stack.activate` queues the notes again.
     nonisolated static let modelMissing = "model unavailable"
-    nonisolated static let speechMissing = "speech model missing"
 
     /// Kept as the name of the model while it was missing; `Stack.activate` runs the note again.
     nonisolated static let noModel = "none"

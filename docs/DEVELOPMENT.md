@@ -39,13 +39,14 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 `ios/` is a SwiftUI app for iOS 26 and later on iPhones with Apple Intelligence. Everything runs on the phone:
 - storage, search, reminders, prompts: the Rust crates `core`, `storage` and `prompts`, through `crates/mobile` (JSON in and out)
 - cards and reminders: Apple's model (Foundation Models). Notes in a language that it does not know are kept as they are
-- text in screenshots: Vision. Voice: whisper.cpp, 0.6 GB to download in the app's settings
+- text in screenshots: Vision. Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app
 - ways in: the share sheet, widgets that open the app, and two shortcuts for the Action button: New Note opens the window for a new
   note in the app, Save Note does without the app, in the system's own windows
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-zsh scripts/ios-engines.sh    # whisper.cpp, once
+zsh scripts/ios-engines.sh        # whisper.cpp, once
+zsh scripts/ios-speech-model.sh   # its model, once
 open ios/PutOnStack.xcodeproj
 ```
 For a phone, put `DEVELOPMENT_TEAM = <team id>` into `ios/Config/Local.xcconfig` (not in the repository). With a free

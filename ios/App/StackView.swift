@@ -2,13 +2,9 @@ import SwiftUI
 
 struct StackView: View {
     @Environment(Stack.self) private var stack
-    @State private var sheet: Sheet?
+    @State private var composing: Launch?
     private let launcher = Launcher.shared
 
-    enum Sheet: Hashable, Identifiable {
-        case compose(Launch), settings
-        var id: Self { self }
-    }
 
     var body: some View {
         @Bindable var stack = stack
@@ -33,29 +29,21 @@ struct StackView: View {
             .navigationDestination(for: String.self) { DetailView(id: $0) }
             .searchable(text: $stack.query)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Settings", systemImage: "gearshape") { sheet = .settings }
-                }
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 ToolbarSpacer(.flexible, placement: .bottomBar)
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Picture", systemImage: "photo") { sheet = .compose(.picture) }
-                    Button("Dictate", systemImage: "mic") { sheet = .compose(.voice) }
-                    Button("New note", systemImage: "square.and.pencil") { sheet = .compose(.note) }
+                    Button("Picture", systemImage: "photo") { composing = .picture }
+                    Button("Dictate", systemImage: "mic") { composing = .voice }
+                    Button("New note", systemImage: "square.and.pencil") { composing = .note }
                 }
             }
         }
         .onChange(of: launcher.pending, initial: true) {
             guard let pending = launcher.pending else { return }
-            sheet = .compose(pending)
+            composing = pending
             launcher.pending = nil
         }
-        .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .compose(let start): ComposeView(start: start)
-            case .settings: SettingsView()
-            }
-        }
+        .sheet(item: $composing) { ComposeView(start: $0) }
         .alert("Error", isPresented: .init(get: { stack.error != nil }, set: { if !$0 { stack.error = nil } })) {} message: {
             Text(stack.error ?? "")
         }
@@ -138,12 +126,7 @@ extension Item {
 
     /// What the note is waiting for. `Missing` says what to do about it.
     var missing: String? {
-        guard jobStatus == "failed" else { return nil }
-        switch jobError {
-        case Processor.speechMissing: return "Not transcribed yet: speech recognition is not downloaded"
-        case Processor.modelMissing: return "No card yet: Apple Intelligence is not available"
-        default: return nil
-        }
+        jobStatus == "failed" && jobError == Processor.modelMissing ? "No card yet: Apple Intelligence is not available" : nil
     }
 }
 
