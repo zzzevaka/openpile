@@ -24,7 +24,6 @@ final class Stack {
             try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
             core = try Core(database: data.appending(path: "putonstack.sqlite"))
             try core.run("recover")
-            model = try core.ask("get_setting", ["key": Self.modelKey], as: String.self).flatMap(CardModelChoice.init) ?? .apple
         } catch {
             fatalError("storage: \(error)")
         }
@@ -141,29 +140,10 @@ final class Stack {
 
     func process() { processor.wake() }
 
-    /// For cards and reminders. Notes that the last one gave no card get another chance.
-    var model: CardModelChoice {
-        didSet {
-            guard model != oldValue else { return }
-            change {
-                try core.run("set_setting", ["key": Self.modelKey, "value": model.rawValue])
-                languageRefused = false
-                for item in items where item.lacksCard { try core.run("redo_note", ["id": item.id]) }
-            }
-            activate()
-        }
-    }
-    private static let modelKey = "card_model"
-
-    /// The model has refused a note for its language: time to offer another one.
-    var languageRefused = UserDefaults.standard.bool(forKey: "languageRefused") {
-        didSet { UserDefaults.standard.set(languageRefused, forKey: "languageRefused") }
-    }
-
     /// The app has come to the front.
     func activate() {
         takeInbox()
-        if services.modelReady(model) {
+        if services.modelReady() {
             try? core.run("requeue", ["error": Processor.modelMissing])
             try? core.run("redo", ["model": Processor.noModel])
         }

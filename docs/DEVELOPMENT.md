@@ -38,23 +38,22 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 ## iPhone app (prototype)
 `ios/` is a SwiftUI app for iOS 26 and later on iPhones with Apple Intelligence. Everything runs on the phone:
 - storage, search, reminders, prompts: the Rust crates `core`, `storage` and `prompts`, through `crates/mobile` (JSON in and out)
-- cards and reminders: the model chosen in Settings. Apple's (Foundation Models) is the default; it does not know every language, and
-  notes in the others are kept without a card. The others run with llama.cpp and are downloaded, so far Qwen3-VL-4B
+- cards and reminders: Apple's model (Foundation Models). Notes in a language that it does not know are kept as they are
 - text in screenshots: Vision. Voice: whisper.cpp, 0.6 GB to download in the app's settings
 - ways in: the share sheet, widgets that open the app, and two shortcuts for the Action button: New Note opens the window for a new
   note in the app, Save Note does without the app, in the system's own windows
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-zsh scripts/ios-engines.sh    # llama.cpp and whisper.cpp, once
+zsh scripts/ios-engines.sh    # whisper.cpp, once
 open ios/PutOnStack.xcodeproj
 ```
 For a phone, put `DEVELOPMENT_TEAM = <team id>` into `ios/Config/Local.xcconfig` (not in the repository). With a free
 account the app stops opening after 7 days and has to be installed again.
 
 `zsh scripts/ios-evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac (macOS 26 with
-Apple Intelligence); `zsh scripts/ios-evals.sh reminders` counts how many of `crates/prompts/evals/reminders.tsv` it gets right. With `QWEN=<file.gguf>` both
-try that model instead: do so before adding one to `CardModelChoice`. The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
+Apple Intelligence); `zsh scripts/ios-evals.sh reminders` counts how many of `crates/prompts/evals/reminders.tsv` it gets right.
+The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
 
 Not there yet: sync with the Mac, profiles, other interface languages.
 

@@ -1,5 +1,4 @@
 import Foundation
-import FoundationModels
 import Testing
 @testable import PutOnStack
 
@@ -26,8 +25,8 @@ struct ProcessorTests {
     func stack(ready: Bool = true, transcript: String = "", picture: String = "") -> Stack {
         let model = model
         return Stack(data: data, services: Services(
-            modelReady: { _ in ready },
-            model: { _, _ in model },
+            modelReady: { ready },
+            model: { _ in model },
             transcribe: { _ in transcript },
             readPicture: { _ in picture },
             remindersChanged: { _, _ in }
@@ -58,23 +57,11 @@ struct ProcessorTests {
         #expect(model.asked.count == 2)
     }
 
-    @Test func aNoteRefusedForItsLanguageGetsACardFromAnotherModel() async throws {
-        let refusal = LanguageModelSession.GenerationError.unsupportedLanguageOrLocale(.init(debugDescription: "test"))
-        model.cards = [.failure(refusal)]
-        let stack = stack()
-        let item = try await put(.text, "Напомни завтра купить молоко", in: stack)
-        #expect(model.asked.count == 1, "every note goes to the chosen model")
-        #expect(item.title == "Напомни завтра купить молоко" && item.lacksCard && stack.languageRefused)
-        model.cards = [.success(#"{"title":"Купить молоко","description":"","tags":["покупки"]}"#)]
-        model.reminder = #"{"a":"завтра","b":"","c":"clock","f":"tomorrow"}"#
-        stack.model = .qwen3VL4B
-        #expect(!stack.languageRefused)
-        await stack.processor.runAll()
-        for _ in 0..<50 where stack.items.first?.isProcessing == true { try await Task.sleep(for: .milliseconds(20)) }
-        let done = try #require(stack.items.first)
-        #expect(done.title == "Купить молоко" && !done.lacksCard)
-        #expect(done.reminder?.start.hasSuffix("T09:00:00") == true)
-        #expect(self.stack().model == .qwen3VL4B, "kept")
+    @Test func aLanguageTheModelDoesNotKnowIsKeptAsItIs() async throws {
+        let item = try await put(.text, "Напомни завтра купить молоко", in: stack())
+        #expect(item.title == "Напомни завтра купить молоко" && item.reminder == nil)
+        #expect(item.jobStatus == "completed" && item.missing == nil)
+        #expect(model.asked.isEmpty)
     }
 
     @Test func aNoteWaitsForTheModel() async throws {

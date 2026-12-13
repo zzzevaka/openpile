@@ -18,7 +18,8 @@ struct PutOnStackApp: App {
         }
         .onChange(of: phase, initial: true) {
             guard phase == .active else { return }
-            ModelFile.all.forEach { $0.resume() }
+            ModelFile.speech.resume()
+            ModelFile.deleteOldModels()
             Stack.shared.activate()
         }
     }

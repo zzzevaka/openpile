@@ -6,9 +6,7 @@ actor Speech {
     static let shared = Speech()
     private var whisper: OpaquePointer?
 
-    func transcribe(_ recording: URL) async throws -> String {
-        // Both models at once do not fit into the memory of a phone.
-        await Qwen.shared.unload()
+    func transcribe(_ recording: URL) throws -> String {
         guard let model = ModelFile.speechFile else { throw MissingModel(Processor.speechMissing) }
         let samples = try Self.samples(of: recording)
         if whisper == nil { whisper = pos_whisper_open(model.path(percentEncoded: false)) }

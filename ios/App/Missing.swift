@@ -2,9 +2,6 @@ import SwiftUI
 
 /// What the app still needs and how to get it. Nothing when everything is there.
 struct Missing: View {
-    /// nil in Settings itself.
-    var openSettings: (() -> Void)?
-    @Environment(Stack.self) private var stack
     private let speech = ModelFile.speech
     @Environment(\.openURL) private var openURL
 
@@ -14,22 +11,7 @@ struct Missing: View {
                 Download(model: speech, reason: "Speech recognition runs on the iPhone and has to be downloaded once, on Wi-Fi.")
             }
         }
-        if let file = stack.model.file, !file.isReady {
-            Banner(title: "No titles, tags and reminders yet", symbol: "sparkles") {
-                if stack.model.isTooBig {
-                    Text("\(stack.model.name) is probably too big for the memory of this iPhone: the app may close while it works.").foregroundStyle(.red)
-                }
-                Download(model: file, reason: "\(stack.model.name) runs on the iPhone and has to be downloaded once, on Wi-Fi.")
-            }
-        }
-        if let openSettings, stack.languageRefused {
-            Banner(title: "Some notes got no title and tags", symbol: "character.bubble") {
-                Text("\(stack.model.name) does not know their language. You can choose another model.")
-                Button("Choose a model", action: openSettings).buttonStyle(.borderedProminent)
-                Button("Not now") { stack.languageRefused = false }.buttonStyle(.borderless)
-            }
-        }
-        if stack.model == .apple, let problem = AppleModel.problem {
+        if let problem = AppleModel.problem {
             Banner(title: "No titles, tags and reminders yet", symbol: "sparkles") {
                 switch problem {
                 case .downloading:

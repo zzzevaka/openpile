@@ -14,7 +14,7 @@ struct StackView: View {
         @Bindable var stack = stack
         NavigationStack(path: $stack.path) {
             List {
-                Missing { sheet = .settings }
+                Missing()
                 ForEach(stack.items) { item in
                     NavigationLink(value: item.id) { Row(item: item) }
                         .swipeActions {
@@ -136,18 +136,12 @@ extension Item {
             : "Processing failed: \(jobError ?? "")"
     }
 
-    /// The note's own words: written, said or in the picture.
-    var words: String { transcript ?? contentText ?? imageText ?? "" }
-
-    /// It has been processed, and still shows only its own words.
-    var lacksCard: Bool { jobStatus == "completed" && titleSource == "placeholder" && !words.isEmpty }
-
     /// What the note is waiting for. `Missing` says what to do about it.
     var missing: String? {
         guard jobStatus == "failed" else { return nil }
         switch jobError {
         case Processor.speechMissing: return "Not transcribed yet: speech recognition is not downloaded"
-        case Processor.modelMissing: return "No card yet: the model is not available"
+        case Processor.modelMissing: return "No card yet: Apple Intelligence is not available"
         default: return nil
         }
     }

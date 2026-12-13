@@ -8,9 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		41FCFE3037D2F3B771C95F62 /* Frameworks/PosWhisper.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 43F278D3F23EB9B695AB4D67 /* Frameworks/PosWhisper.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		41FCFE3037D2F3B771C95F63 /* Frameworks/PosLlama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 43F278D3F23EB9B695AB4D68 /* Frameworks/PosLlama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		7F5ECBB21CEF4B8E30276C65 /* Frameworks/PosWhisper.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 43F278D3F23EB9B695AB4D67 /* Frameworks/PosWhisper.xcframework */; };
-		7F5ECBB21CEF4B8E30276C66 /* Frameworks/PosLlama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 43F278D3F23EB9B695AB4D68 /* Frameworks/PosLlama.xcframework */; };
 		A3E219C4A5019856BB74247D /* WidgetsExtension.appex in Embed Extensions */ = {isa = PBXBuildFile; fileRef = 22682DC4F0CB388D6858B006 /* WidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F53FF7B2E0F0229BDE70FDB7 /* ShareExtension.appex in Embed Extensions */ = {isa = PBXBuildFile; fileRef = 58325EA22F7BC96A028A2C2F /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -47,7 +45,6 @@
 			dstSubfolderSpec = 10;
 			files = (
 				41FCFE3037D2F3B771C95F62 /* Frameworks/PosWhisper.xcframework in Embed Frameworks */,
-				41FCFE3037D2F3B771C95F63 /* Frameworks/PosLlama.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -69,7 +66,6 @@
 /* Begin PBXFileReference section */
 		22682DC4F0CB388D6858B006 /* WidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		43F278D3F23EB9B695AB4D67 /* Frameworks/PosWhisper.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Frameworks/PosWhisper.xcframework; sourceTree = "<group>"; };
-		43F278D3F23EB9B695AB4D68 /* Frameworks/PosLlama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Frameworks/PosLlama.xcframework; sourceTree = "<group>"; };
 		48A585719CF74F2697A7F1E9 /* Config/App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/App.xcconfig; sourceTree = "<group>"; };
 		50B76165283C40A0215E0D28 /* Config/Widgets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Widgets.xcconfig; sourceTree = "<group>"; };
 		58325EA22F7BC96A028A2C2F /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -108,7 +104,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				7F5ECBB21CEF4B8E30276C65 /* Frameworks/PosWhisper.xcframework in Frameworks */,
-				7F5ECBB21CEF4B8E30276C66 /* Frameworks/PosLlama.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -147,7 +142,6 @@
 				3051283306A44E7855605F06 /* Tests */,
 				2245023265AE4CF87D02C8B6 /* Config */,
 				43F278D3F23EB9B695AB4D67 /* Frameworks/PosWhisper.xcframework */,
-				43F278D3F23EB9B695AB4D68 /* Frameworks/PosLlama.xcframework */,
 				86024CAD1E83101D97359D73 /* Products */,
 				8FD43AC430CF29D8005DD6B9 /* Recovered References */,
 			);

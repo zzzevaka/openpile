@@ -28,7 +28,7 @@ struct AppTests {
     }
 
     @Test func notesAreEditedTaggedAndDeleted() throws {
-        let stack = Stack(data: try folder(), services: Services(modelReady: { _ in false }, remindersChanged: { _, _ in }))
+        let stack = Stack(data: try folder(), services: Services(modelReady: { false }, remindersChanged: { _, _ in }))
         try stack.core.run("create", ["kind": CaptureKind.text, "text": "buy milk"])
         stack.reload()
         let item = try #require(stack.items.first)
@@ -55,6 +55,12 @@ struct AppTests {
     @Test func shortNotesHaveALanguage() {
         #expect(AppleModel.language(of: "buy milk") == "English")
         #expect(AppleModel.language(of: "Comprar pan y leche") == "Spanish")
+        for known in ["buy milk", "Email Tom", "ok", "4471", "Llamar a Carlos", "Call Мария about the contract", "买牛奶"] {
+            #expect(AppleModel.knowsLanguage(of: known), "\(known)")
+        }
+        for unknown in ["купить молоко", "проверить логи в Grafana", "Zadzwonić do mamy jutro rano"] {
+            #expect(!AppleModel.knowsLanguage(of: unknown), "\(unknown)")
+        }
     }
 
     @Test func textInAPictureIsRead() async throws {

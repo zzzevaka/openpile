@@ -6,12 +6,11 @@
 //! needs no new binding.
 
 mod ffi;
-mod grammar;
 
 use std::path::Path;
 
 use putonstack_core::reminder::Repeat;
-use putonstack_core::spoken::{NamedSpoken, Spoken};
+use putonstack_core::spoken::NamedSpoken;
 use putonstack_core::{now_ms, AiOutput, CaptureKind, Job};
 use putonstack_prompts as prompts;
 use putonstack_prompts::Checked;
@@ -22,14 +21,6 @@ use serde_json::{json, Value};
 /// A phone's context is smaller than the Mac's.
 const MAX_INPUT_CHARS: usize = 4_000;
 const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// The family of the model chosen in the app: each has its own form of a reminder.
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-enum Model {
-    Apple,
-    Qwen,
-}
 
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
@@ -62,9 +53,9 @@ enum Request {
     /// Its answer: `{"card": …}` to keep, or `{"again": message}`.
     CheckCard { job: Job, transcript: Option<String>, picture_text: Option<String>, answer: String, retried: bool },
     /// What to ask about a reminder, or null if the words do not mention one.
-    AskReminder { text: String, model: Model },
+    AskReminder { text: String },
     /// Its answer; true if a reminder has been set.
-    CheckReminder { id: String, text: String, answer: String, model: Model },
+    CheckReminder { id: String, text: String, answer: String },
     Complete { job: Job, card: AiOutput, transcript: Option<String>, model: String },
     Fail { job: Job, error: String, retry: bool },
     /// Failed jobs whose error starts with this run again.
@@ -130,20 +121,13 @@ impl Core {
             Request::CheckCard { job, transcript, picture_text, answer, retried } => {
                 check_card(&job, transcript.as_deref(), picture_text, &answer, retried)?
             }
-            Request::AskReminder { text, model } if prompts::mentions_reminder(&text) => json!({
-                "system": match model {
-                    Model::Apple => prompts::REMINDER_APPLE,
-                    Model::Qwen => prompts::REMINDER,
-                },
+            Request::AskReminder { text } if prompts::mentions_reminder(&text) => json!({
+                "system": prompts::REMINDER_APPLE,
                 "user": shortened(&text),
-                "grammar": grammar::REMINDER,
             }),
             Request::AskReminder { .. } => Value::Null,
-            Request::CheckReminder { id, text: words, answer, model } => {
-                let spoken = match model {
-                    Model::Apple => parse::<NamedSpoken>(&answer)?.checked(&words),
-                    Model::Qwen => parse::<Spoken>(&answer)?.checked(&words),
-                };
+            Request::CheckReminder { id, text: words, answer } => {
+                let spoken = parse::<NamedSpoken>(&answer)?.checked(&words);
                 json!(s.set_spoken_reminder(&id, &spoken).map_err(text)?)
             }
             Request::Complete { job, card, transcript, model } => {
@@ -204,7 +188,6 @@ fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tag
     json!({
         "system": prompts::system_prompt(prompts::CARD, tags, false, &rule),
         "user": message,
-        "grammar": grammar::CARD,
     })
 }
 
@@ -252,10 +235,10 @@ mod tests {
         let good = check("```json\n{\"title\":\"оплатить счёт\",\"description\":\"\",\"tags\":[\"финансы\"]}\n```", false);
         assert_eq!(good["card"]["title"], "Оплатить счёт");
 
-        assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко", "model": "qwen"})).is_null());
-        assert!(!ask(&c, json!({"do": "ask_reminder", "text": words, "model": "qwen"})).is_null());
-        let answer = r#"{"a":"завтра утром","b":"","c":"clock","f":"tomorrow","g":"09:00"}"#;
-        assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer, "model": "qwen"})), json!(true));
+        assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко"})).is_null());
+        assert!(!ask(&c, json!({"do": "ask_reminder", "text": words})).is_null());
+        let answer = apple(json!({"when": "завтра утром", "again": "завтра", "kind": "clock", "day": "tomorrow", "hour": 9, "every": 1, "everyUnit": "day"}));
+        assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer})), json!(true));
 
         ask(&c, json!({"do": "complete", "job": job, "card": good["card"], "model": "test"}));
         let item = &ask(&c, json!({"do": "list"}))[0];
@@ -295,7 +278,7 @@ mod tests {
         let at = now_ms() - 600_000;
         let id = ask(&c, json!({"do": "create", "kind": "text", "text": "Remind me in an hour to call Tom", "at": at}));
         let answer = apple(json!({"when": "in an hour", "kind": "delay", "amount": 1, "unit": "hour"}));
-        ask(&c, json!({"do": "check_reminder", "id": id, "text": "Remind me in an hour to call Tom", "answer": answer, "model": "apple"}));
+        ask(&c, json!({"do": "check_reminder", "id": id, "text": "Remind me in an hour to call Tom", "answer": answer}));
         let next = ask(&c, json!({"do": "get", "id": id}))["reminder"]["next_at"].as_i64().unwrap();
         assert!((next - at - 3_600_000).abs() < 2_000, "{next} {at}");
     }

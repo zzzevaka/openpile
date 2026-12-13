@@ -10,19 +10,6 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
         "ggml-large-v3-turbo-q5_0.bin", size: 574_041_195, sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         from: "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1"
     )
-    static let qwen3VL4B = ModelFile(
-        "Qwen3VL-4B-Instruct-Q4_K_M.gguf", size: 2_497_281_664, sha256: "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a",
-        from: "Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/1cd86afb9a95c410a6038ab3b40d8b578c892266"
-    )
-    static let qwen3VL2B = ModelFile(
-        "Qwen3VL-2B-Instruct-Q4_K_M.gguf", size: 1_107_409_952, sha256: "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae",
-        from: "Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503"
-    )
-    static let qwen3VL8B = ModelFile(
-        "Qwen3VL-8B-Instruct-Q4_K_M.gguf", size: 5_027_784_800, sha256: "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2",
-        from: "Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96"
-    )
-    static let all = [speech, qwen3VL2B, qwen3VL4B, qwen3VL8B]
 
     nonisolated let size: Int64
     nonisolated private let name: String
@@ -33,21 +20,19 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
     private init(_ name: String, size: Int64, sha256: String, from repository: String) {
         (self.name, self.size, self.sha256) = (name, size, sha256)
         source = URL(string: "https://huggingface.co/\(repository)/\(name)")!
-        let file = Self.folder.appending(path: name)
-        isReady = FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) || (name.hasSuffix(".bin") && Self.speechFile != nil)
+        isReady = Self.speechFile != nil
     }
 
-    nonisolated var url: URL { Self.folder.appending(path: name) }
+    /// Qwen, which the prototype offered for a day, takes gigabytes.
+    nonisolated static func deleteOldModels() {
+        let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        for file in files ?? [] where file.pathExtension == "gguf" { try? FileManager.default.removeItem(at: file) }
+    }
 
     /// Any whisper.cpp model in the folder will do, so that a smaller one can be tried.
     nonisolated static var speechFile: URL? {
         let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         return files?.first { $0.pathExtension == "bin" }
-    }
-
-    func delete() {
-        try? FileManager.default.removeItem(at: url)
-        isReady = false
     }
 
     private(set) var isReady: Bool

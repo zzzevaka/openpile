@@ -67,11 +67,17 @@ struct AppleModel: CardModel {
         var everyUnit: Unit
     }
 
-    /// The model itself says that it does not know the language of a note.
-    static func isUnknownLanguage(_ error: any Error) -> Bool {
-        if #available(iOS 27, macOS 27, *), case .unsupportedLanguageOrLocale? = error as? LanguageModelError { return true }
-        if case .unsupportedLanguageOrLocale? = error as? LanguageModelSession.GenerationError { return true }
-        return false
+    /// False if the text is clearly in a language that the model does not know: such a note is kept
+    /// as it is. Asked anyway, the model answers some of them, with wrong reminders.
+    static func knowsLanguage(of text: String) -> Bool {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        let known = Set(SystemLanguageModel.default.supportedLanguages.compactMap(\.languageCode))
+        // Together, since of two or three words it cannot tell Russian from Kazakh, or Polish from Croatian.
+        let unknown = recognizer.languageHypotheses(withMaximum: 3).filter { language, _ in
+            !known.contains { $0 == Locale.Language(identifier: language.rawValue).languageCode }
+        }
+        return unknown.values.reduce(0, +) <= 0.8
     }
 
     /// English name of the language of a text, also a short one: it is one of those that the

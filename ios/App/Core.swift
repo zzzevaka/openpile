@@ -65,8 +65,6 @@ struct Card: Codable {
 struct Question: Codable {
     var system: String
     var user: String
-    /// For Qwen; Apple's model has its own way to fix the form of an answer.
-    var grammar: String
 }
 
 struct Planned: Codable {
