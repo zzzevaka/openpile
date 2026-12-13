@@ -47,12 +47,31 @@ function run(argv) {
 
 /// Bluetooth headphones need about this long to leave the call profile.
 const BLUETOOTH_SWITCH: Duration = Duration::from_millis(1500);
+/// Pausing takes up to 1.3 s.
+const SCRIPT_TIMEOUT: Duration = Duration::from_secs(3);
 const BLUETOOTH_SWITCH_MAX: Duration = Duration::from_secs(5);
 
 fn script(args: &[&str]) -> Command {
     let mut cmd = Command::new("/usr/bin/osascript");
     cmd.args(["-l", "JavaScript", "-e", SCRIPT]).args(args).stdin(Stdio::null()).stderr(Stdio::null());
     cmd
+}
+
+/// What the script prints; None if it fails or hangs. Recording must not wait for it.
+fn run(args: &[&str]) -> Option<String> {
+    let mut child = script(args).stdout(Stdio::piped()).spawn().ok()?;
+    let started = Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if started.elapsed() > SCRIPT_TIMEOUT {
+            tracing::warn!("the player does not answer");
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let out = child.wait_with_output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// A player this app has paused.
@@ -87,11 +106,7 @@ impl Playback {
         state.recording += 1;
         // Right after another recording the headphones may still be in the call profile.
         let rate = state.paused.as_ref().map_or_else(output_rate, |p| p.rate);
-        let app = match script(&["pause"]).output() {
-            Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
-            Err(e) => return tracing::warn!("pause playback: {e}"),
-        };
-        if !app.is_empty() {
+        if let Some(app) = run(&["pause"]).filter(|app| !app.is_empty()) {
             tracing::info!("paused {app}");
             state.paused = Some(Paused { app, bluetooth: bluetooth_input(), rate });
         }
@@ -116,7 +131,7 @@ impl Playback {
             let mut state = me.lock();
             if state.recording == recording {
                 state.paused = None;
-                let _ = script(&["play", &paused.app, "0"]).stdout(Stdio::null()).status();
+                run(&["play", &paused.app, "0"]);
             }
         });
     }

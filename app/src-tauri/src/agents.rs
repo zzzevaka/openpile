@@ -37,6 +37,9 @@ const NAME: &str = "put-on-stack";
 #[derive(Serialize)]
 pub struct Access {
     on: bool,
+    /// Started from the DMG or the Downloads folder: macOS then runs it from a path that
+    /// changes, so nothing can be connected to it.
+    misplaced: bool,
     clients: Vec<Client>,
 }
 
@@ -53,7 +56,12 @@ pub struct Client {
 }
 
 pub fn access(state: &AppState) -> Access {
-    Access { on: putonstack_mcp::enabled(&state.storage), clients: clients(&exe()) }
+    let exe = exe();
+    Access { on: putonstack_mcp::enabled(&state.storage), misplaced: is_temporary(&exe), clients: clients(&exe) }
+}
+
+fn is_temporary(exe: &str) -> bool {
+    exe.contains("/AppTranslocation/") || exe.starts_with("/Volumes/")
 }
 
 fn exe() -> String {
@@ -189,6 +197,9 @@ mod tests {
                 _ => {}
             }
         }
+        assert!(!is_temporary(exe));
+        assert!(is_temporary("/Volumes/Put On Stack/Put On Stack.app/Contents/MacOS/putonstack"));
+        assert!(is_temporary("/private/var/folders/x/T/AppTranslocation/1/d/Put On Stack.app/Contents/MacOS/putonstack"));
         assert_eq!(manifest()["server"]["mcp_config"]["command"], "${__dirname}/server/put-on-stack");
     }
 

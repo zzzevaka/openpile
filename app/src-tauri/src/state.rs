@@ -55,6 +55,8 @@ pub struct AppState {
     pub open_item: Mutex<Option<Id>>,
     pub tray: Mutex<Option<TrayItems>>,
     pub hotkeys: Mutex<Hotkeys>,
+    /// Released while a new one is being chosen in Settings.
+    pub hotkeys_off: AtomicBool,
     /// One screenshot selection at a time.
     pub capturing: AtomicBool,
     /// Screenshot whose comment dialog is open.
@@ -101,6 +103,7 @@ impl AppState {
             open_item: Default::default(),
             tray: Default::default(),
             hotkeys,
+            hotkeys_off: AtomicBool::new(false),
             capturing: AtomicBool::new(false),
             commenting: Default::default(),
             starting: AtomicBool::new(false),

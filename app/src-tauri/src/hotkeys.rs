@@ -1,5 +1,7 @@
 //! System-wide hotkeys: one per action, chosen in Settings.
 
+use std::sync::atomic::Ordering;
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
@@ -72,6 +74,7 @@ pub fn pressed(app: &AppHandle, shortcut: &Shortcut) {
 /// Turns all hotkeys on, or off while a new one is being chosen: pressing an
 /// existing combination must then reach the Settings page.
 pub fn listen(app: &AppHandle, on: bool) {
+    app.state::<AppState>().hotkeys_off.store(!on, Ordering::SeqCst);
     let shortcuts = app.global_shortcut();
     if let Err(e) = shortcuts.unregister_all() {
         tracing::warn!("hotkeys not released: {e}");
@@ -83,6 +86,14 @@ pub fn listen(app: &AppHandle, on: bool) {
                 tracing::warn!("hotkey {key} not registered: {e}");
             }
         }
+    }
+}
+
+/// The Stack window has lost the focus or is closed: nobody is choosing a hotkey any
+/// more, even if its page did not say so.
+pub fn window_left(app: &AppHandle) {
+    if app.try_state::<AppState>().is_some_and(|s| s.hotkeys_off.load(Ordering::SeqCst)) {
+        listen(app, true);
     }
 }
 

@@ -147,6 +147,8 @@ export interface Hotkey {
 /** MCP server for agents such as Claude Code. */
 export interface AgentAccess {
   on: boolean;
+  /** The app runs from a path that will change: it has to be in Applications first. */
+  misplaced: boolean;
   clients: AgentClient[];
 }
 

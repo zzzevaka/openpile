@@ -15,7 +15,8 @@ pub fn rule(text: &str) -> String {
 fn detect(text: &str) -> Option<&'static str> {
     let found = whatlang::detect(text).filter(|i| i.is_reliable()).map(|i| i.lang());
     match (found, script(text)?) {
-        // Of two or three words it cannot tell the Slavic languages apart.
+        // Of two or three words it cannot tell the Slavic languages apart, the letters can.
+        (_, Script::Cyrillic) if text.chars().any(|c| "іїєґўјљњћђџѓќѕ".contains(c.to_lowercase().next().unwrap_or(c))) => None,
         (None, Script::Cyrillic) => Some("Russian"),
         (lang, _) => lang.map(|l| if l == Lang::Cmn { "Chinese" } else { l.eng_name() }),
     }
@@ -66,6 +67,7 @@ mod tests {
         assert_eq!(detect("Check why the deploy failed on staging yesterday, the logs are in Grafana"), Some("English"));
         let spanish = "La reunión con el equipo fue muy bien y hemos acordado que el contrato llegará el martes que viene";
         assert_eq!(detect(spanish), Some("Spanish"));
+        assert_eq!(detect("Що робити з документами для банку, її треба підписати"), None, "not Russian");
         assert_eq!(detect("4471"), None);
         assert!(rule("buy milk").contains("do not translate") || rule("buy milk").contains("English"), "{}", rule("buy milk"));
     }

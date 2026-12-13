@@ -82,11 +82,14 @@ fn main() -> std::process::ExitCode {
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                if window.label() == "comment" {
-                    capture::finish_comment(window.app_handle(), None);
+                match window.label() {
+                    "comment" => capture::finish_comment(window.app_handle(), None),
+                    "stack" => hotkeys::window_left(window.app_handle()),
+                    _ => {}
                 }
                 let _ = window.hide();
             }
+            WindowEvent::Focused(false) if window.label() == "stack" => hotkeys::window_left(window.app_handle()),
             WindowEvent::Focused(false) if window.label() == "quickadd" => {
                 let _ = window.hide();
             }

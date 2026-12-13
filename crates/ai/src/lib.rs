@@ -36,6 +36,7 @@ const VLM_IMAGE_PX: u32 = 1600;
 const MAX_INPUT_CHARS: usize = 12_000;
 /// Less text in a screenshot does not decide the language of its card.
 const MIN_PICTURE_LETTERS: usize = 30;
+const MIN_COMMENT_LETTERS: usize = 8;
 /// A server log is started over when it has grown past this.
 const MAX_LOG_BYTES: u64 = 5 << 20;
 
@@ -666,16 +667,22 @@ impl Ai {
 
     /// Small models translate now and then. Such a card is asked for once more. If a
     /// note is translated again, the card is dropped: the note itself is a better title.
-    /// `words`: what the user wrote; empty for a screenshot without a comment, where
-    /// the text that the model has read in it tells the language.
+    /// `words`: what the user wrote. For a screenshot without a real comment the text
+    /// that the model has read in it tells the language.
     async fn card_in_language_of(&self, words: &str, mut messages: Value, image: bool) -> Result<AiOutput> {
         let mut retried = false;
         loop {
             let out: AiOutput = self.chat(&chat_body(messages.clone(), "card", card_schema(image), 0.2)).await?;
             let mut card = out.normalized();
-            let source = if words.is_empty() { card.image_text.clone() } else { words.to_string() };
-            // A word or two in a picture say nothing about its language.
-            if words.is_empty() && (retried || source.chars().filter(|c| c.is_alphabetic()).count() < MIN_PICTURE_LETTERS) {
+            // "OK" as a comment says nothing about the language, nor do a word or two in a picture.
+            let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
+            let (source, enough) = if image && letters(words) < MIN_COMMENT_LETTERS {
+                (card.image_text.clone(), MIN_PICTURE_LETTERS)
+            } else {
+                (words.to_string(), 0)
+            };
+            // What is in a picture is not shown otherwise: a translated title beats none.
+            if image && (retried || letters(&source) < enough) {
                 return Ok(card);
             }
             if language::same_script(&source, &format!("{} {}", card.title, card.description)) {

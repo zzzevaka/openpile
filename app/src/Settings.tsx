@@ -174,7 +174,8 @@ function AgentSettings() {
           {t("agentAccess")}
         </label>
       </div>
-      {access.on && client && (
+      {access.on && access.misplaced && <p className="err small">{t("agentMisplaced")}</p>}
+      {access.on && !access.misplaced && client && (
         <>
           <div className="settings-row">
             <label>

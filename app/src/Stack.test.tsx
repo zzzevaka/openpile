@@ -201,6 +201,7 @@ describe("Stack", () => {
   it("agents get access only after the switch, then each app shows how to connect", async () => {
     handlers.agent_access = () => ({
       on: false,
+      misplaced: false,
       clients: [
         { id: "claude-desktop", name: "Claude Desktop", kind: "install", text: "", file: null },
         { id: "codex", name: "Codex", kind: "command", text: "codex mcp add x", file: null },
