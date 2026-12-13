@@ -3,11 +3,7 @@ import WidgetKit
 
 @main
 struct Widgets: WidgetBundle {
-    var body: some Widget {
-        CaptureWidget()
-        NoteWidget()
-        VoiceWidget()
-    }
+    var body: some Widget { NoteWidget() }
 }
 
 struct Now: TimelineProvider {
@@ -19,51 +15,18 @@ struct Now: TimelineProvider {
     }
 }
 
-/// On the Home Screen: a note, a voice note or a picture with one tap.
-struct CaptureWidget: Widget {
+/// On the Home Screen and the Lock Screen: opens the window for a new note.
+struct NoteWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "capture", provider: Now()) { _ in
-            HStack(spacing: 10) {
-                button(.note, "Note", "square.and.pencil")
-                button(.voice, "Voice", "mic")
-                button(.picture, "Picture", "photo")
+        StaticConfiguration(kind: "note", provider: Now()) { _ in
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "square.and.pencil").font(.title2)
             }
+            .widgetURL(Launcher.newNoteURL)
             .containerBackground(.background, for: .widget)
         }
-        .configurationDisplayName("Put On Stack")
-        .supportedFamilies([.systemMedium])
+        .configurationDisplayName("New Note")
+        .supportedFamilies([.systemSmall, .accessoryCircular])
     }
-
-    private func button(_ launch: Launch, _ title: LocalizedStringKey, _ symbol: String) -> some View {
-        Link(destination: launch.url) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.title2)
-                Text(title).font(.caption)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.tint.opacity(0.12), in: .rect(cornerRadius: 16))
-        }
-    }
-}
-
-/// On the Lock Screen and as a small widget, which have one link each.
-struct NoteWidget: Widget {
-    var body: some WidgetConfiguration { single(.note, "New Note", "square.and.pencil") }
-}
-
-struct VoiceWidget: Widget {
-    var body: some WidgetConfiguration { single(.voice, "Record Voice", "mic") }
-}
-
-@MainActor private func single(_ launch: Launch, _ title: LocalizedStringKey, _ symbol: String) -> some WidgetConfiguration {
-    StaticConfiguration(kind: launch.rawValue, provider: Now()) { _ in
-        ZStack {
-            AccessoryWidgetBackground()
-            Image(systemName: symbol).font(.title2)
-        }
-        .widgetURL(launch.url)
-        .containerBackground(.background, for: .widget)
-    }
-    .configurationDisplayName(title)
-    .supportedFamilies([.systemSmall, .accessoryCircular])
 }

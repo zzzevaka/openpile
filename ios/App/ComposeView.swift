@@ -6,9 +6,6 @@ struct ComposeView: View {
     @Environment(Stack.self) private var stack
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    /// What to begin with.
-    let start: Launch
-
     @State private var text = ""
     @State private var picture: Data?
     @State private var picked: PhotosPickerItem?
@@ -55,13 +52,7 @@ struct ComposeView: View {
                 focused = true
             }
         }
-        .onAppear {
-            switch start {
-            case .note: focused = true
-            case .voice: record()
-            case .picture: picking = true
-            }
-        }
+        .onAppear { focused = true }
         .onDisappear {
             recording?.cancel()
             recorder.stop(keep: false)

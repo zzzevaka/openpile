@@ -47,11 +47,6 @@ struct AppTests {
         #expect(stack.items.isEmpty && stack.error == nil)
     }
 
-    @Test func linksOfTheWidgets() {
-        for launch in [Launch.note, .voice, .picture] { #expect(Launch(url: launch.url) == launch) }
-        #expect(Launch(url: URL(string: "putonstack://other")!) == nil)
-    }
-
     @Test func shortNotesHaveALanguage() {
         #expect(AppleModel.language(of: "buy milk") == "English")
         #expect(AppleModel.language(of: "Comprar pan y leche") == "Spanish")

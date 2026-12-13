@@ -2,7 +2,7 @@ import SwiftUI
 
 struct StackView: View {
     @Environment(Stack.self) private var stack
-    @State private var composing: Launch?
+    @State private var composing = false
     private let launcher = Launcher.shared
 
 
@@ -31,19 +31,16 @@ struct StackView: View {
             .toolbar {
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Picture", systemImage: "photo") { composing = .picture }
-                    Button("Dictate", systemImage: "mic") { composing = .voice }
-                    Button("New note", systemImage: "square.and.pencil") { composing = .note }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("New note", systemImage: "square.and.pencil") { composing = true }
                 }
             }
         }
-        .onChange(of: launcher.pending, initial: true) {
-            guard let pending = launcher.pending else { return }
-            composing = pending
-            launcher.pending = nil
+        .onChange(of: launcher.newNote, initial: true) {
+            guard launcher.newNote else { return }
+            (composing, launcher.newNote) = (true, false)
         }
-        .sheet(item: $composing) { ComposeView(start: $0) }
+        .sheet(isPresented: $composing) { ComposeView() }
         .alert("Error", isPresented: .init(get: { stack.error != nil }, set: { if !$0 { stack.error = nil } })) {} message: {
             Text(stack.error ?? "")
         }

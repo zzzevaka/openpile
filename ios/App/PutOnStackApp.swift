@@ -14,7 +14,7 @@ struct PutOnStackApp: App {
                 .environment(Stack.shared)
                 // Downloaded while the app was open.
                 .onChange(of: AppleModel.isReady) { if AppleModel.isReady { Stack.shared.activate() } }
-                .onOpenURL { Launcher.shared.pending = Launch(url: $0) }
+                .onOpenURL { if $0 == Launcher.newNoteURL { Launcher.shared.newNote = true } }
         }
         .onChange(of: phase, initial: true) {
             guard phase == .active else { return }
