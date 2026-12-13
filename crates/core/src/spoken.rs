@@ -56,27 +56,36 @@ impl Spoken {
     /// Repairs what small models get wrong although the words are there: they quote well,
     /// but often misread what they have quoted. `text`: the note.
     pub fn checked(mut self, text: &str) -> Self {
+        let note = text.to_lowercase();
+        if self.when != SpokenWhen::None && !note.contains(&self.time_words.to_lowercase()) {
+            self.time_words = text.into(); // invented, or taken from the examples of the prompt
+        }
         let said = self.time_words.to_lowercase();
         self.check_repeat(text);
+        let before = ["before", "antes", "за "].iter().any(|w| note.contains(w));
         if self.when == SpokenWhen::Delay && ["before", "antes"].iter().any(|w| said.contains(w)) {
             self.when = SpokenWhen::Before;
+        } else if self.when == SpokenWhen::Before && !before {
+            self.when = SpokenWhen::Clock;
         }
-        if matches!(self.when, SpokenWhen::Delay | SpokenWhen::Before) {
-            let length = ["in ", "en ", "dentro de ", "через ", "за "].iter().find_map(|w| said.strip_prefix(w)).unwrap_or(&said);
-            if let Some((amount, unit)) = interval(&format!("every {length}")) {
-                (self.amount, self.unit) = (amount, unit.as_str().into());
-            }
+        if let (SpokenWhen::Delay | SpokenWhen::Before, Some((amount, unit))) = (self.when, length_in(&said)) {
+            (self.amount, self.unit) = (amount, unit.as_str().into());
         }
         // "Tomorrow every two hours" reported as a delay of two hours.
         if matches!(self.when, SpokenWhen::Delay | SpokenWhen::Clock) && says_tomorrow(&said) {
             self.when = SpokenWhen::Clock;
             self.day = "tomorrow".into();
         }
-        // The hour of an event is elsewhere in the note, that of the reminder itself in its words.
-        if let Some(time) = hour_in(if self.when == SpokenWhen::Before { text } else { &said }) {
+        // The day and hour of an event are elsewhere in the note, those of the reminder itself in its words.
+        let place = if self.when == SpokenWhen::Before { &note } else { &said };
+        if self.when != SpokenWhen::Delay {
+            self.day = day_in(place).unwrap_or(self.day);
+        }
+        if let Some(time) = hour_in(place) {
             self.time = time;
-        } else if self.time.is_empty() && self.when == SpokenWhen::Clock {
-            self.time = part_of_day(&said).unwrap_or_default().into();
+        } else if !names_hour(&note) {
+            let part = if self.when == SpokenWhen::Clock { part_of_day(&said) } else { None };
+            self.time = part.unwrap_or_default().into();
         }
         if self.when != SpokenWhen::Delay {
             self.time = half_of_day(&said, &self.time).unwrap_or(self.time);
@@ -85,7 +94,12 @@ impl Spoken {
     }
 
     fn check_repeat(&mut self, text: &str) {
-        if self.when == SpokenWhen::None || !says_again(text) {
+        if !says_again(text) {
+            // Small models like to repeat what was asked for once. A reminder too few is the smaller harm.
+            self.repeat_words.clear();
+            self.repeat.clear();
+        }
+        if self.when == SpokenWhen::None {
             return;
         }
         if self.repeat_words.trim().is_empty() && RepeatUnit::parse(&self.repeat).is_some() {
@@ -215,9 +229,11 @@ fn tokens(words: &str) -> Vec<String> {
 
 /// Whether a note asks for anything more than once.
 fn says_again(text: &str) -> bool {
-    const AGAIN: [&str; 18] = [
+    const AGAIN: [&str; 29] = [
         "кажд", "раз в ", "ежечасн", "ежедневн", "еженедельн", "ежемесячн", "every ", "each ", "hourly", "daily", "weekly", "monthly",
-        "cada ", "todos los", "todas las", "diariamente", "semanalmente", "mensualmente",
+        "cada ", "todos los", "todas las", "diariamente", "semanalmente", "mensualmente", "по утрам", "по вечерам",
+        "по понедельникам", "по вторникам", "по средам", "по четвергам", "по пятницам", "по субботам", "по воскресеньям", "по будням",
+        "по выходным",
     ];
     let text = text.to_lowercase();
     AGAIN.iter().any(|w| text.contains(w))
@@ -237,6 +253,58 @@ fn hour_in(text: &str) -> Option<String> {
     });
     let hour = hours.next()?;
     hours.next().is_none().then(|| hour.strftime("%H:%M").to_string())
+}
+
+/// Whether the note names an hour at all, in digits or words.
+fn names_hour(note: &str) -> bool {
+    note.contains(|c: char| c.is_ascii_digit()) || note.contains("в час") || tokens(note).iter().any(|w| number(w).is_some())
+}
+
+/// The length of time in "через полтора часа", "two hours before" or "напомни через 20 минут".
+fn length_in(words: &str) -> Option<(i64, RepeatUnit)> {
+    let after = ["через ", "in ", "en ", "dentro de ", "за "].iter().filter_map(|w| {
+        let at = words.rfind(w)?;
+        let starts_word = at == 0 || words[..at].ends_with(|c: char| !c.is_alphanumeric());
+        starts_word.then(|| &words[at + w.len()..])
+    });
+    std::iter::once(words).chain(after).find_map(|w| interval(&format!("every {w}")))
+}
+
+/// The one day that the words name: a weekday, the day after tomorrow, or a day of a month.
+fn day_in(words: &str) -> Option<String> {
+    const DAYS: [(&str, [&str; 3]); 7] = [
+        ("mon", ["monday", "lunes", "понедельник"]),
+        ("tue", ["tuesday", "martes", "вторник"]),
+        ("wed", ["wednesday", "miércoles", "сред"]),
+        ("thu", ["thursday", "jueves", "четверг"]),
+        ("fri", ["friday", "viernes", "пятниц"]),
+        ("sat", ["saturday", "sábado", "суббот"]),
+        ("sun", ["sunday", "domingo", "воскресень"]),
+    ];
+    const MONTHS: [[&str; 3]; 12] = [
+        ["january", "enero", "январ"], ["february", "febrero", "феврал"], ["march", "marzo", "март"], ["april", "abril", "апрел"],
+        ["may", "mayo", "мая"], ["june", "junio", "июн"], ["july", "julio", "июл"], ["august", "agosto", "август"],
+        ["september", "septiembre", "сентябр"], ["october", "octubre", "октябр"], ["november", "noviembre", "ноябр"], ["december", "diciembre", "декабр"],
+    ];
+    let said = tokens(words);
+    if ["послезавтра", "day after tomorrow", "pasado mañana"].iter().any(|w| words.contains(w)) {
+        return Some("aftertomorrow".into());
+    }
+    for (i, w) in said.iter().enumerate() {
+        // A word of its own in English and Spanish ("may", "march"), a stem in Russian.
+        let is = |name: &str| if name.is_ascii() { w == name } else { w.starts_with(name) };
+        let Some(month) = MONTHS.iter().position(|names| names.iter().any(|n| is(n))) else { continue };
+        // "25 December", "25 de diciembre", "December 25".
+        let near = [i.wrapping_sub(1), i.wrapping_sub(2), i + 1];
+        let day = near.iter().filter_map(|i| said.get(*i)?.trim_end_matches(char::is_alphabetic).parse::<u8>().ok()).find(|d| (1..=31).contains(d));
+        if let Some(day) = day {
+            return Some(format!("{:02}-{day:02}", month + 1));
+        }
+    }
+    let said: Vec<_> = said.iter().filter(|w| !w.starts_with("средн") && !w.starts_with("средс")).collect(); // not a Wednesday
+    let mut named = DAYS.iter().filter(|(_, names)| said.iter().any(|w| names.iter().any(|n| w.starts_with(n))));
+    let (day, _) = named.next()?;
+    named.next().is_none().then(|| (*day).into())
 }
 
 fn part_of_day(words: &str) -> Option<&'static str> {
@@ -319,6 +387,7 @@ fn interval(words: &str) -> Option<(i64, RepeatUnit)> {
     }
     let from = said.iter().position(|w| w.starts_with("кажд") || matches!(w.as_str(), "every" | "cada" | "раз"))?;
     let mut every: Option<i64> = None;
+    let mut half = false; // "two and a half hours"
     // The first unit after "every": "every day at 3 hours" is a day.
     for (i, w) in said.iter().enumerate().skip(from + 1) {
         let next = said.get(i + 1).map(String::as_str);
@@ -331,12 +400,18 @@ fn interval(words: &str) -> Option<(i64, RepeatUnit)> {
         } else if let Some(u) = unit(w) {
             let and_a_half = next == Some("and") && matches!(said.get(i + 2).map(String::as_str), Some("a" | "half"));
             return match (u, every) {
+                (RepeatUnit::Hour, Some(n)) if half => Some((60 * n + 30, RepeatUnit::Minute)),
+                _ if half => None,
                 (RepeatUnit::Hour, None) if and_a_half => Some((90, RepeatUnit::Minute)),
                 _ if and_a_half => None,
                 (u, n) => Some((n.unwrap_or(1), u)),
             };
         } else {
             match w.as_str() {
+                "с" if next == Some("половиной") => half = true,
+                "половиной" => {}
+                "and" if next == Some("a") && said.get(i + 2).is_some_and(|w| w == "half") && every.is_some() => half = true,
+                "half" if half => {}
                 "полчаса" => return Some((30, RepeatUnit::Minute)),
                 "полтора" | "полторы" if next.is_some_and(|n| n.starts_with("час")) => return Some((90, RepeatUnit::Minute)),
                 "half" | "media" => {
@@ -390,18 +465,9 @@ pub struct NamedSpoken {
 }
 
 impl NamedSpoken {
-    /// It also invents, so only what the note itself says counts.
     pub fn checked(mut self, text: &str) -> Spoken {
-        let note = text.to_lowercase();
-        if !note.contains(&self.when.to_lowercase()) {
-            self.when = text.into();
-        }
         if let (true, Some((every, unit))) = (says_again(text), interval(text)) {
             (self.every, self.every_unit, self.again) = (every, unit.as_str().into(), text.into());
-        }
-        let names_hour = note.contains(|c: char| c.is_ascii_digit()) || tokens(&note).iter().any(|w| number(w).is_some());
-        if !names_hour && part_of_day(&note).is_none() {
-            self.hour = -1;
         }
         let again = says_again(text) && !self.again.is_empty();
         let day = match self.day.as_str() {
@@ -413,7 +479,6 @@ impl NamedSpoken {
         let time = if (0..24).contains(&self.hour) { format!("{:02}:{:02}", self.hour, self.minute.clamp(0, 59)) } else { String::new() };
         Spoken {
             time_words: self.when,
-            // It likes to repeat what was asked for once. A reminder too few is the smaller harm.
             repeat_words: if again { self.again } else { String::new() },
             repeat: if again { self.every_unit } else { String::new() },
             every: self.every,
@@ -536,7 +601,7 @@ mod tests {
         assert_eq!(resolve(unquoted.clone(), "напоминай каждый день").unwrap().0, "2026-12-13T09:00:00");
         assert_eq!(resolve(unquoted, "напомни про отчёт"), None, "an invented repeat");
         let vague = Spoken { repeat_words: "каждые несколько дней".into(), ..clock("tomorrow", "10:00") };
-        assert_eq!(resolve(vague, "напоминай каждые несколько дней"), Some(("2026-12-13T10:00:00".into(), None)), "no guess");
+        assert_eq!(resolve(vague, "напоминай каждые несколько дней"), Some(("2026-12-13T09:00:00".into(), None)), "no guess");
     }
 
     #[test]
@@ -567,6 +632,9 @@ mod tests {
             ("раз в день", Some((1, Day))),
             ("каждую вторую среду", Some((2, Week))),
             ("ежедневно в 9", Some((1, Day))),
+            ("каждые два с половиной часа", Some((150, Minute))),
+            ("every two and a half hours", Some((150, Minute))),
+            ("every two and a half days", None),
             ("every 1.5 hours", None),
             ("каждые сто минут", None),
             ("каждые несколько минут", None),
@@ -672,12 +740,25 @@ mod tests {
     #[test]
     fn delays_in_russian_are_read_from_the_words_too() {
         let checked = |words: &str| {
-            let s = Spoken { time_words: words.into(), ..delay(7, "month") }.checked("");
+            let s = Spoken { time_words: words.into(), ..delay(7, "month") }.checked(words);
             (s.amount, s.unit)
         };
         assert_eq!(checked("через полтора часа"), (90, "minute".into()));
         assert_eq!(checked("Через три дня в 10"), (3, "day".into()));
         assert_eq!(checked("через пару часов"), (7, "month".into()), "not understood, left alone");
+    }
+
+    #[test]
+    fn the_day_in_the_words() {
+        for (words, day) in [
+            ("в воскресенье", Some("sun")), ("next friday", Some("fri")), ("cada lunes a las 9", Some("mon")), ("послезавтра в 15:00", Some("aftertomorrow")),
+            ("25 декабря в полдень", Some("12-25")), ("december 5 at 10", Some("12-05")), ("el 3 de mayo", Some("05-03")),
+            ("may the server rest on monday", Some("mon")), ("monday or tuesday", None), ("завтра", None), ("средний", None), ("", None),
+        ] {
+            assert_eq!(day_in(words).as_deref(), day, "{words}");
+        }
+        assert_eq!(length_in("поставил чай, напомни через 25 минут"), Some((25, RepeatUnit::Minute)));
+        assert_eq!(length_in("begin again"), None);
     }
 
     #[test]

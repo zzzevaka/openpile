@@ -6,12 +6,15 @@ use putonstack_core::reminder::{local_ms, Reminder, Repeat};
 use putonstack_core::spoken::{NamedSpoken, Spoken};
 
 const CASES: &str = include_str!("../../prompts/evals/reminders.tsv");
+/// Not to be looked at while the prompts or the repairs in core are changed: they show whether a change helps in general.
+const HELD_OUT: &str = include_str!("../../prompts/evals/reminders-held-out.tsv");
 
 fn main() {
     let ask = std::env::args().nth(1).expect("the program that asks the model");
     let apple = std::env::var_os("QWEN").is_none();
     let recorded = local_ms("2026-12-12T21:40").unwrap();
-    let cases: Vec<(&str, String)> = CASES
+    let held_out = std::env::args().nth(2).is_some();
+    let cases: Vec<(&str, String)> = if held_out { HELD_OUT } else { CASES }
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .map(|(want, text)| (want, text.replace("\\n", "\n")))
