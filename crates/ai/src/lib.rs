@@ -155,7 +155,7 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
     }
     #[cfg(debug_assertions)]
     {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/runtime/Helpers").join(name);
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mac/src-tauri/runtime/Helpers").join(name);
         if p.is_file() {
             return Some(p);
         }

@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds whisper.cpp for the iPhone app as ios/Frameworks/PosWhisper.xcframework.
-# Needs cmake and Xcode.
+# Needs cmake and Xcode. ios-engines.sh [device] [simulator]: only for these.
 set -euo pipefail
 
 ROOT="${0:A:h:h}"
@@ -42,9 +42,17 @@ engine() {
   done
 }
 
-engine device iphoneos arm64-apple-ios26.0
-engine simulator iphonesimulator arm64-apple-ios26.0-simulator
+platforms=("$@")
+(( $# )) || platforms=(device simulator)
+frameworks=()
+for platform in "${platforms[@]}"; do
+  case "$platform" in
+    device) engine device iphoneos arm64-apple-ios26.0 ;;
+    simulator) engine simulator iphonesimulator arm64-apple-ios26.0-simulator ;;
+    *) echo "unknown platform: $platform" >&2; exit 1 ;;
+  esac
+  frameworks+=(-framework "$WORK/$platform/PosWhisper.framework")
+done
 mkdir -p "$OUT"
 rm -rf "${OUT:?}/PosWhisper.xcframework"
-xcodebuild -create-xcframework -framework "$WORK/device/PosWhisper.framework" \
-  -framework "$WORK/simulator/PosWhisper.framework" -output "$OUT/PosWhisper.xcframework"
+xcodebuild -create-xcframework "${frameworks[@]}" -output "$OUT/PosWhisper.xcframework"

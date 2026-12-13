@@ -1,14 +1,14 @@
 #!/bin/zsh
-# Builds llama-server and whisper-server from pinned sources into app/src-tauri/runtime.
+# Builds llama-server and whisper-server from pinned sources into mac/src-tauri/runtime.
 # Run by Tauri before bundling; the result goes to Contents/Helpers.
 # Each is one static program that needs nothing but macOS. Needs cmake and Xcode.
 set -euo pipefail
 
 ROOT="${0:A:h:h}"
-OUT="$ROOT/app/src-tauri/runtime"
+OUT="$ROOT/mac/src-tauri/runtime"
 WORK="$ROOT/target/runtime" # sources and builds, reused by the next run
 IDENTITY="${APPLE_SIGNING_IDENTITY:--}" # like Tauri: from the environment, else ad-hoc
-TARGET="$(plutil -extract bundle.macOS.minimumSystemVersion raw "$ROOT/app/src-tauri/tauri.conf.json")"
+TARGET="$(plutil -extract bundle.macOS.minimumSystemVersion raw "$ROOT/mac/src-tauri/tauri.conf.json")"
 
 SOURCES="$WORK"
 source "$ROOT/scripts/runtime-sources.sh"

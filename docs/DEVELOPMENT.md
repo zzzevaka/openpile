@@ -13,8 +13,8 @@ Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text / screenshot
 - `crates/macos` — screen capture permission + `screencapture -i`, mic recording (cpal → 16 kHz WAV)
 - Recording uses the default input. What is playing is paused first and goes on afterwards (`crates/macos/src/playback.rs`,
   through the private MediaRemote framework), because Bluetooth headphones change their volume when their microphone opens
-- Reminders: rules in `crates/core/src/reminder.rs`, scheduling in `app/src-tauri/src/reminders.rs`; macOS delivers them (`UNUserNotificationCenter`), also while the app is closed
-- `app/` — Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
+- Reminders: rules in `crates/core/src/reminder.rs`, scheduling in `mac/src-tauri/src/reminders.rs`; macOS delivers them (`UNUserNotificationCenter`), also while the app is closed
+- `mac/` — the Mac app: Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
 
 ## Prerequisites
 Xcode, cmake (`brew install cmake`), rustup, Node. The first build also compiles the model servers (a minute or two). Models: download and switch them
@@ -25,7 +25,7 @@ ggml-large-v3-turbo-q5_0.bin (ggerganov/whisper.cpp).
 
 ## Build & run
 ```bash
-cd app && npm install
+cd mac && npm install
 zsh ../scripts/build.sh
 open "../target/debug/bundle/macos/Put On Stack.app"
 ```
@@ -51,12 +51,12 @@ For a phone, put `DEVELOPMENT_TEAM = <team id>` into `ios/Config/Local.xcconfig`
 account the app stops opening after 7 days and has to be installed again.
 
 `zsh scripts/ios-evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac (macOS 26 with
-Apple Intelligence). The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
+Apple Intelligence); `zsh scripts/ios-evals.sh reminders` counts how many of `crates/prompts/evals/reminders.tsv` it gets right. The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
 
 Not there yet: sync with the Mac, profiles, other interface languages.
 
 ## GitHub Actions
-- `test.yml`: clippy, Rust and frontend tests on every push to `main` and every pull request.
+- `test.yml`: clippy, Rust and frontend tests, and the iPhone app with its tests, on every push to `main` and every pull request.
 - `release.yml`: builds the DMG, runs it on macOS 15 and 26, then attaches it. To release, publish a GitHub release with a tag like `v0.2.0`.
   "Run workflow" builds the DMG without a release and keeps it as an artifact.
 
@@ -77,7 +77,8 @@ works while the app is closed, and cannot edit or delete notes.
 ```bash
 cargo test --workspace        # core, storage, ai (fake model server), macos, app pipeline
 cargo clippy --workspace --all-targets
-cd app && npm test            # Vitest, with mocked Tauri IPC
+cd mac && npm test            # Vitest, with mocked Tauri IPC
+xcodebuild test -project ios/PutOnStack.xcodeproj -scheme PutOnStack -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 With the real models: `cargo run -p putonstack-ai --example smoke -- <data dir> <text|image.png|audio.wav>`.
 

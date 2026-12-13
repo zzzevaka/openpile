@@ -1,9 +1,9 @@
 target/
 node_modules/
-app/dist/
+mac/dist/
 .DS_Store
-app/src-tauri/runtime/
-app/src-tauri/gen/schemas/
+mac/src-tauri/runtime/
+mac/src-tauri/gen/schemas/
 ios/Frameworks/
 ios/Config/Local.xcconfig
 xcuserdata/
