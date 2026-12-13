@@ -171,6 +171,29 @@ const WEEKDAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const MORNING: Time = Time::constant(9, 0, 0, 0);
 
 impl Spoken {
+    /// Repairs what small models get wrong although the words are there. `text`: the note.
+    pub fn checked(mut self, text: &str) -> Self {
+        let text = text.to_lowercase();
+        const AGAIN: [&str; 8] = ["кажд", "раз в ", "ежедневн", "еженедельн", "every ", "daily", "weekly", "cada "];
+        if self.when != SpokenWhen::None && AGAIN.iter().any(|w| text.contains(w)) {
+            if self.repeat_words.trim().is_empty() && RepeatUnit::parse(&self.repeat).is_some() {
+                self.repeat_words = "every".into(); // not quoted, but said
+            }
+            if !self.repeat_words.trim().is_empty() && RepeatUnit::parse(&self.repeat).is_none() {
+                // "Every hour" reported only as a delay, "every Friday" only as a day.
+                (self.every, self.repeat) = match self.when {
+                    SpokenWhen::Delay => (self.amount, self.unit.clone()),
+                    _ if WEEKDAYS.contains(&self.day.as_str()) => (1, "week".into()),
+                    _ => (1, "day".into()),
+                };
+            }
+        }
+        if self.when != SpokenWhen::Delay {
+            self.time = half_of_day(&self.time_words.to_lowercase(), &self.time).unwrap_or(self.time);
+        }
+        self
+    }
+
     /// Start and repeat for `Reminder::new`, counted from the moment of the recording
     /// (UTC ms). None if there is no request or it makes no sense.
     pub fn resolve(&self, recorded_at: i64) -> Option<(String, Option<Repeat>)> {
@@ -276,6 +299,24 @@ impl Spoken {
             _ => return None,
         })
     }
+}
+
+/// "В три часа дня" as 03:00, or "at 10" as 22:00. None: nothing to correct.
+fn half_of_day(words: &str, time: &str) -> Option<String> {
+    let (hour, minute) = time.split_once(':')?;
+    let hour: u8 = hour.parse().ok()?;
+    let said: Vec<&str> = words.split(|c: char| !c.is_alphanumeric()).collect();
+    let says = |list: &[&str]| said.iter().any(|w| list.contains(w));
+    let pm = says(&["pm", "evening", "afternoon", "вечера", "вечером", "tarde", "noche"])
+        || said.iter().any(|w| w.strip_suffix("pm").is_some_and(|n| n.parse::<u8>().is_ok()))
+        || words.contains("p.m.")
+        || (says(&["дня"]) && hour < 7);
+    let right = match hour {
+        1..=11 if pm => hour + 12,
+        13..=23 if !pm && says(&[&(hour - 12).to_string()]) && !says(&[&hour.to_string()]) => hour - 12,
+        _ => return None,
+    };
+    Some(format!("{right:02}:{minute}"))
 }
 
 /// UTC ms of a local date and time.
@@ -419,6 +460,29 @@ mod tests {
         assert_eq!(spoken(s).unwrap().1, Some(Repeat { every: 1, unit: RepeatUnit::Hour }));
         let s = Spoken { repeat: "hour".into(), ..delay(2, "hour") };
         assert_eq!(spoken(s).unwrap().1, None);
+    }
+
+    #[test]
+    fn repairs_what_small_models_leave_out() {
+        let resolve = |s: Spoken, text: &str| spoken(s.checked(text));
+        let hourly = Spoken { time_words: "every hour".into(), repeat_words: "every hour".into(), ..delay(1, "hour") };
+        assert_eq!(resolve(hourly, "Remind me every hour").unwrap().1, Some(Repeat { every: 1, unit: RepeatUnit::Hour }));
+        let friday = Spoken { repeat_words: "каждую пятницу".into(), ..clock("fri", "18:00") };
+        assert_eq!(resolve(friday, "Каждую пятницу в 18:00").unwrap().1, Some(Repeat { every: 1, unit: RepeatUnit::Week }));
+        let unquoted = Spoken { time_words: String::new(), repeat: "day".into(), every: 1, ..clock("", "") };
+        assert_eq!(resolve(unquoted.clone(), "напоминай каждый день").unwrap().0, "2026-12-13T09:00:00");
+        assert_eq!(resolve(unquoted, "напомни про отчёт"), None, "an invented repeat");
+    }
+
+    #[test]
+    fn hours_are_in_the_right_half_of_the_day() {
+        assert_eq!(half_of_day("в три часа дня", "03:00").as_deref(), Some("15:00"));
+        assert_eq!(half_of_day("every monday at 10", "22:00").as_deref(), Some("10:00"));
+        assert_eq!(half_of_day("at 8:30pm", "08:30").as_deref(), Some("20:30"));
+        assert_eq!(half_of_day("at 8 pm", "08:00").as_deref(), Some("20:00"));
+        for (words, time) in [("в 22:00", "22:00"), ("at 10 pm", "22:00"), ("завтра вечером", "19:00"), ("в 9 утра", "09:00"), ("noon", "12:00"), ("", "")] {
+            assert_eq!(half_of_day(words, time), None, "{words}");
+        }
     }
 
     #[test]

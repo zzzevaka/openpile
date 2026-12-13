@@ -102,7 +102,7 @@ pub const MAX_SUGGESTED_TAGS: usize = 4;
 impl AiOutput {
     /// Validate and trim model output: lengths, empty tags, duplicates.
     pub fn normalized(mut self) -> Self {
-        self.title = truncate_chars(self.title.trim(), TITLE_MAX);
+        self.title = capitalized(&truncate_chars(self.title.trim(), TITLE_MAX));
         self.description = truncate_chars(self.description.trim(), DESCRIPTION_MAX);
         let mut seen = std::collections::HashSet::new();
         self.tags = self
@@ -115,6 +115,16 @@ impl AiOutput {
             .take(MAX_SUGGESTED_TAGS)
             .collect();
         self
+    }
+}
+
+/// Upper-case first letter, unless the word has capitals of its own ("iPhone").
+fn capitalized(s: &str) -> String {
+    let first_word = s.split_whitespace().next().unwrap_or_default();
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if first_word.chars().all(char::is_lowercase) => c.to_uppercase().chain(chars).collect(),
+        _ => s.to_string(),
     }
 }
 
@@ -278,6 +288,14 @@ mod tests {
         assert_eq!(placeholder_title(CaptureKind::Screenshot, None), "");
         assert_eq!(placeholder_title(CaptureKind::Screenshot, Some("оплатить")), "оплатить");
         assert_eq!(placeholder_title(CaptureKind::Audio, None), "");
+    }
+
+    #[test]
+    fn titles_start_with_a_capital() {
+        assert_eq!(capitalized("убрать в комнате"), "Убрать в комнате");
+        assert_eq!(capitalized("iPhone не заряжается"), "iPhone не заряжается");
+        assert_eq!(capitalized("2 билета"), "2 билета");
+        assert_eq!(capitalized(""), "");
     }
 
     #[test]

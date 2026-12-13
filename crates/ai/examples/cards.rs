@@ -21,6 +21,11 @@ const NOTES: &[(&str, &str)] = &[
     ("en", "Remind me every half an hour to clean up my room."),
     ("en", "Remind me every half an hour to clean my room."),
     ("en", "Remind me tomorrow to book a dentist"),
+    ("ru", "Напоминаем мне каждые полчаса убрать в комнате."),
+    ("ru", "Напомни завтра в 9 утра отправить отчёт Ане"),
+    ("ru", "Купить билеты в Мадрид, напомни через два дня"),
+    ("es", "Recuérdame mañana a las ocho sacar la basura"),
+    ("en", "Dentist on Wednesday at 4 pm, remind me two hours before"),
     ("en", "Remind me to email Tom"),
     ("en", "buy milk"),
     ("en", "Check why the deploy failed on staging yesterday, logs are in Grafana"),
@@ -54,7 +59,7 @@ async fn main() {
     if let Some(file) = args.get(2) {
         ai.set_model(ServerKind::Llama, file).expect("model file relative to models/");
     }
-    let mut wrong = 0;
+    let (mut wrong, mut leaking) = (0, 0);
     for (lang, note) in NOTES {
         let card = ai.card_from_text(note, &["work".into(), "health".into()], "a text note").await.unwrap();
         let known: Vec<String> = note.split_whitespace().map(stem).collect();
@@ -63,11 +68,21 @@ async fn main() {
             .collect();
         let ok = right_language(lang, &card.title) && (card.description.is_empty() || right_language(lang, &card.description));
         wrong += usize::from(!ok);
+        // When to remind is in the reminder, not in the title.
+        const TIMES: &[&str] = &["remind", "напом", "recuerd", "recuérd", "recordat", "every", "minute", "half", "tomorrow", "полчаса", "завтра", "через", "mañana", "hours before"];
+        let title = card.title.to_lowercase();
+        let leaks = note.to_lowercase().split(' ').any(|w| ["remind", "напом", "recuérd"].iter().any(|s| w.starts_with(s)))
+            && TIMES.iter().any(|w| title.contains(w));
+        leaking += usize::from(leaks);
+        if leaks {
+            println!("LEAK");
+        }
         println!("{} {note}\n   title: {}\n   description: {:?} tags: {:?}", if ok { "ok   " } else { "WRONG" }, card.title, card.description, card.tags);
         if !new.is_empty() {
             println!("   new words: {new:?}");
         }
     }
+    println!("{leaking} titles with the time of the reminder");
     println!("{} of {} in the right language", NOTES.len() - wrong, NOTES.len());
     ai.shutdown().await;
 }

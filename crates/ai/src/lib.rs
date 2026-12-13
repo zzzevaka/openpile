@@ -585,7 +585,7 @@ impl Ai {
 
     pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str) -> Result<AiOutput> {
         let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
-        let rule = language::rule(&text);
+        let rule = card_rules(&text);
         let messages = json!([
             {"role": "system", "content": system_prompt(known_tags, false, &rule)},
             // Again at the end: small models follow what they have read last.
@@ -605,7 +605,7 @@ impl Ai {
             {"role": "user", "content": text}
         ]);
         let spoken: Spoken = self.chat(&chat_body(messages, "reminder", reminder_schema(), 0.0)).await?;
-        Ok(Some(spoken))
+        Ok(Some(spoken.checked(text.as_str())))
     }
 
     /// `comment`: what the user wrote or said about the screenshot.
@@ -619,7 +619,7 @@ impl Ai {
         let bytes = self.scaled_png(png).await?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         let rule = match comment {
-            Some(c) => language::rule(c),
+            Some(c) => card_rules(c),
             None => format!("Write the card in the language of the text in the screenshot. If it has little text, write in {fallback_lang}."),
         };
         let messages = json!([
@@ -732,6 +732,19 @@ impl Ai {
     }
 }
 
+/// What depends on the user's words: the language, and that the reminder is kept apart.
+fn card_rules(words: &str) -> String {
+    let mut rules = language::rule(words);
+    if mentions_reminder(words) {
+        rules.push_str(
+            " The request to be reminded and its time are stored separately: the title and the description name only the task itself, \
+             without \"remind\", \"reminder\", \"every hour\", \"tomorrow\" and the like. \
+             \"Remind me every hour to call Tom\" has the title \"Call Tom\" and the description \"\".",
+        );
+    }
+    rules
+}
+
 /// Equal apart from case, punctuation and spacing.
 fn same_words(a: &str, b: &str) -> bool {
     let words = |s: &str| -> Vec<String> {
@@ -784,8 +797,12 @@ fn card_schema(image: bool) -> Value {
 
 /// Cheap check before asking the model: stems of "remind", "напомни", "напоминание", "recuérdame", "recordatorio".
 fn mentions_reminder(text: &str) -> bool {
-    // "Напоминаем, что…" is how companies write to the user.
-    let text = text.to_lowercase().replace("напоминаем", "");
+    // "Напоминаем, что…" is how companies write to the user. Only such forms: speech
+    // recognition also hears "напоминаем мне" for "напоминай мне".
+    let mut text = text.to_lowercase();
+    for form in ["напоминаем, что", "напоминаем что", "напоминаем вам", "напоминаем о", "напоминаем:"] {
+        text = text.replace(form, "");
+    }
     ["remind", "напомн", "напомин", "recuerd", "recuérd", "recordar", "recordator"].iter().any(|s| text.contains(s))
 }
 
@@ -846,10 +863,10 @@ mod tests {
 
     #[test]
     fn only_words_about_reminding_cost_a_request() {
-        for yes in ["Напомни завтра", "поставь напоминание", "Remind me", "recuérdame", "напоминай мне"] {
+        for yes in ["Напомни завтра", "поставь напоминание", "Remind me", "recuérdame", "напоминай мне", "Напоминаем мне каждые полчаса"] {
             assert!(mentions_reminder(yes), "{yes}");
         }
-        for no in ["купить молоко завтра в 9", "Напоминаем об отключении воды"] {
+        for no in ["купить молоко завтра в 9", "Напоминаем об отключении воды", "Напоминаем, что офис закрыт"] {
             assert!(!mentions_reminder(no), "{no}");
         }
     }

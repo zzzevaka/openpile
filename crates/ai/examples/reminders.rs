@@ -1,5 +1,5 @@
 //! How well the real model understands spoken reminders:
-//! cargo run -p putonstack-ai --example reminders -- <data_dir>
+//! cargo run -p putonstack-ai --example reminders -- <data_dir> [model file]
 //! (a directory of its own with `models` linked into it: the one of a running app would stop its servers)
 use putonstack_ai::Ai;
 use putonstack_core::reminder::{Reminder, Repeat};
@@ -57,6 +57,8 @@ const CASES: &[(&str, &str)] = &[
     ("Уважаемый клиент! Напоминаем, что 15 декабря в 10:00 будет отключена вода.", "none"),
     ("Make some food remind me every half an hour.", "2026-12-12T22:10 30 minute"),
     ("напоминай каждые 15 минут проверять духовку", "2026-12-12T21:55 15 minute"),
+    ("Напоминаем мне каждые полчаса убрать в комнате.", "2026-12-12T22:10 30 minute"),
+    ("Remind me every half an hour to clean my room.", "2026-12-12T22:10 30 minute"),
     ("каждые полчаса напоминай пить воду", "2026-12-12T22:10 30 minute"),
     ("напоминай каждые полтора часа вставать", "2026-12-12T23:10 90 minute"),
     ("Call my mom. Remind me every hour", "2026-12-12T22:40 1 hour"),
@@ -72,6 +74,9 @@ fn local_minute(ms: i64) -> String {
 #[tokio::main]
 async fn main() {
     let ai = Ai::new(std::path::Path::new(&std::env::args().nth(1).expect("data dir")));
+    if let Some(file) = std::env::args().nth(2) {
+        ai.set_model(putonstack_ai::ServerKind::Llama, &file).expect("model file relative to models/");
+    }
     let recorded = putonstack_core::reminder::local_ms("2026-12-12T21:40").unwrap();
     let mut wrong = 0;
     let total = std::time::Instant::now();
