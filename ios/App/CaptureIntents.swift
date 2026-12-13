@@ -2,7 +2,19 @@ import AppIntents
 import Photos
 import SwiftUI
 
-/// For the Action button, Shortcuts and Siri: a note without opening the app. The text is
+/// For the Action button: the window for a new note, with its buttons for dictation and a
+/// picture. The system has no such window of its own, so this opens the app.
+struct NewNoteIntent: AppIntent {
+    static let title: LocalizedStringResource = "New Note"
+    static let openAppWhenRun = true
+
+    @MainActor func perform() async throws -> some IntentResult {
+        Launcher.shared.pending = .note
+        return .result()
+    }
+}
+
+/// The same without opening the app, as far as the system's own windows go. The text is
 /// typed or dictated with the microphone of the keyboard; then a picture can be added.
 struct SaveNoteIntent: AppIntent {
     static let title: LocalizedStringResource = "Save Note"
@@ -140,6 +152,7 @@ enum LatestPictures {
 
 struct Shortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: SaveNoteIntent(), phrases: ["Save a note to \(.applicationName)"], shortTitle: "Save Note", systemImageName: "square.and.pencil")
+        AppShortcut(intent: NewNoteIntent(), phrases: ["New note in \(.applicationName)"], shortTitle: "New Note", systemImageName: "square.and.pencil")
+        AppShortcut(intent: SaveNoteIntent(), phrases: ["Save a note to \(.applicationName)"], shortTitle: "Save Note", systemImageName: "text.badge.plus")
     }
 }

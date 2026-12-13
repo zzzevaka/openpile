@@ -41,8 +41,8 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 - cards and reminders: the model chosen in Settings. Apple's (Foundation Models) is the default; it does not know every language, and
   notes in the others are kept without a card. The others run with llama.cpp and are downloaded, so far Qwen3-VL-4B
 - text in screenshots: Vision. Voice: whisper.cpp, 0.6 GB to download in the app's settings
-- ways in: the share sheet, widgets that open the app, and one shortcut, Save Note, for the Action button: it does not open the app,
-  the text is typed or dictated with the keyboard, and the latest pictures are offered to add
+- ways in: the share sheet, widgets that open the app, and two shortcuts for the Action button: New Note opens the window for a new
+  note in the app, Save Note does without the app, in the system's own windows
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
