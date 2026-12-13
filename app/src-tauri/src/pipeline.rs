@@ -7,11 +7,6 @@ use putonstack_ai::Ai;
 use putonstack_core::{CaptureKind, Id, Job};
 use putonstack_storage::{Storage, StorageError};
 
-/// Runs of one job, the first included, for runtime crashes / timeouts.
-const MAX_ATTEMPTS: i64 = 3;
-/// How many frequent tags go into the prompt.
-const PROMPT_TAGS: usize = 50;
-
 /// Moves a finished file from staging/ into the profile's attachments/<sub>/ (atomic rename),
 /// makes a thumbnail for images and creates the item + job in one transaction.
 /// A screenshot's job is held until its comment dialog closes.
@@ -113,7 +108,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str,
         }
         return JobOutcome::Skipped;
     }
-    let tags = storage.frequent_tag_names(&job.item_id, PROMPT_TAGS).unwrap_or_default();
+    let tags = storage.frequent_tag_names(&job.item_id, putonstack_prompts::MAX_TAGS).unwrap_or_default();
     let started = Instant::now();
     let work = async {
         let transcript = ai.transcript(job).await?;
@@ -125,8 +120,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str,
         Ok((card?, transcript))
     };
     let res: Result<putonstack_ai::Result<_>, _> = tokio::time::timeout(putonstack_ai::JOB_TIMEOUT, work).await;
-    // attempts was incremented on claim.
-    let can_retry = job.attempts + 1 < MAX_ATTEMPTS;
+    let can_retry = job.can_retry();
     match res {
         Ok(Ok((out, transcript))) => {
             tracing::info!("job {} done in {:?}", job.id, started.elapsed());
@@ -362,7 +356,7 @@ mod tests {
         assert_eq!(item.job_status, Some(JobStatus::Failed));
         assert!(item.job_error.unwrap().contains("model file missing"));
 
-        // A runtime that dies on every request: retried, then failed after MAX_ATTEMPTS.
+        // A runtime that dies on every request: retried, then failed after the last attempt.
         let ai = fake_ai(d.path(), true);
         let id = storage.create_item(&storage.active_profile().unwrap(), CaptureKind::Text, Some("CRASH"), None).unwrap();
         let mut outcomes = vec![];

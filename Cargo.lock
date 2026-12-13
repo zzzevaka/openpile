@@ -3048,6 +3048,7 @@ dependencies = [
  "putonstack-core",
  "putonstack-macos",
  "putonstack-mcp",
+ "putonstack-prompts",
  "putonstack-storage",
  "serde",
  "serde_json",

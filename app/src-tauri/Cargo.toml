@@ -9,6 +9,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 putonstack-core.workspace = true
+putonstack-prompts.workspace = true
 putonstack-storage.workspace = true
 putonstack-ai.workspace = true
 putonstack-macos.workspace = true

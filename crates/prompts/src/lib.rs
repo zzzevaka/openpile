@@ -6,11 +6,15 @@ pub mod language;
 use putonstack_core::{AiOutput, MAX_SUGGESTED_TAGS};
 use serde_json::{json, Value};
 
+/// Kept with every card.
+pub const CARD_VERSION: &str = "card.v3";
 pub const CARD: &str = include_str!("../prompts/card.v3.md").trim_ascii();
 pub const REMINDER: &str = include_str!("../prompts/reminder.v2.md").trim_ascii();
 /// For Apple's model on the iPhone: it needs names instead of letters, and takes no Russian.
 pub const REMINDER_APPLE: &str = include_str!("../prompts/reminder.apple.v1.md").trim_ascii();
 
+/// How many frequent tags go into the prompt for a card.
+pub const MAX_TAGS: usize = 50;
 pub const MAX_INPUT_CHARS: usize = 12_000;
 /// Less text in a screenshot does not decide the language of its card.
 const MIN_PICTURE_LETTERS: usize = 30;

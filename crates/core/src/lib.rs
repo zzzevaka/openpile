@@ -240,6 +240,16 @@ pub struct Job {
     pub attachment_path: Option<String>,
 }
 
+impl Job {
+    /// Runs of one job, the first included, for failures that may pass.
+    const MAX_ATTEMPTS: i64 = 3;
+
+    /// Whether it may run again after this run. `attempts` was incremented on claim.
+    pub fn can_retry(&self) -> bool {
+        self.attempts + 1 < Self::MAX_ATTEMPTS
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

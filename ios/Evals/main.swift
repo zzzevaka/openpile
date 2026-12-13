@@ -31,6 +31,15 @@ struct Checked: Decodable {
 }
 
 let core = try Core(database: URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
+if CommandLine.arguments.dropFirst().first == "--answers" {
+    // For crates/mobile/examples/reminders.rs: an answer per line.
+    for note in CommandLine.arguments.dropFirst(2) {
+        let question = try core.ask("ask_reminder", ["text": note], as: Question.self)
+        let answer: String? = if let question { try? await AppleModel(instructions: question.system).reminder(question.user) } else { nil }
+        print((answer ?? "").replacingOccurrences(of: "\n", with: " "))
+    }
+    exit(0)
+}
 print("model ready: \(AppleModel.isReady)")
 for note in CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : notes {
     print("\n\(note)")

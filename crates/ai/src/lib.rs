@@ -24,7 +24,6 @@ use tokio::sync::Mutex;
 use models::{Downloader, InstalledModel};
 use prompts::{PromptKind, Prompts};
 
-const PROMPT_VERSION: &str = "card.v3";
 /// One HTTP request to a model.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cold start of a model process, until /health is ok.
@@ -498,7 +497,7 @@ impl Ai {
 
     /// Kept with every card.
     pub fn prompt_version(&self) -> &'static str {
-        if self.prompts.custom(PromptKind::Card).is_some() { "card.custom" } else { PROMPT_VERSION }
+        if self.prompts.custom(PromptKind::Card).is_some() { "card.custom" } else { putonstack_prompts::CARD_VERSION }
     }
 
     fn server(&self, kind: ServerKind) -> &ManagedServer {

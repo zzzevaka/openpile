@@ -390,7 +390,19 @@ pub struct NamedSpoken {
 }
 
 impl NamedSpoken {
-    pub fn checked(self, text: &str) -> Spoken {
+    /// It also invents, so only what the note itself says counts.
+    pub fn checked(mut self, text: &str) -> Spoken {
+        let note = text.to_lowercase();
+        if !note.contains(&self.when.to_lowercase()) {
+            self.when = text.into();
+        }
+        if let (true, Some((every, unit))) = (says_again(text), interval(text)) {
+            (self.every, self.every_unit, self.again) = (every, unit.as_str().into(), text.into());
+        }
+        let names_hour = note.contains(|c: char| c.is_ascii_digit()) || tokens(&note).iter().any(|w| number(w).is_some());
+        if !names_hour && part_of_day(&note).is_none() {
+            self.hour = -1;
+        }
         let again = says_again(text) && !self.again.is_empty();
         let day = match self.day.as_str() {
             "none" => String::new(),
@@ -617,13 +629,27 @@ mod tests {
         let resolve = |s: NamedSpoken, text: &str| spoken(s.checked(text));
         let once = |at: &str| Some((format!("2026-12-{at}:00"), Option::None));
         let christmas = NamedSpoken { month: 12, day_of_month: 25, hour: 10, ..named("on 25 December", Clock, "date") };
-        assert_eq!(resolve(christmas, ""), once("25T10:00"));
+        assert_eq!(resolve(christmas, "Remind me on 25 December at 10 to call grandma"), once("25T10:00"));
         // As it has answered.
         let weekly = NamedSpoken { again: "tomorrow".into(), every: 1, every_unit: "week".into(), ..named("tomorrow", Clock, "tomorrow") };
         assert_eq!(resolve(weekly, "Remind me tomorrow to book a dentist"), once("13T09:00"), "an invented repeat");
         let unseen = NamedSpoken { again: "every other day".into(), ..named("every other day", None, "none") };
         let want = Some(Repeat { every: 2, unit: RepeatUnit::Day });
         assert_eq!(resolve(unseen, "Remind me every other day to water the plants").unwrap().1, want);
+    }
+
+    #[test]
+    fn inventions_do_not_count() {
+        use SpokenWhen::*;
+        let resolve = |s: NamedSpoken, text: &str| spoken(s.checked(text)).unwrap();
+        // As it has answered.
+        let monday = NamedSpoken { again: "every Monday".into(), every: 1, every_unit: "week".into(), ..named("tomorrow every hour", Clock, "tomorrow") };
+        let hourly = Some(Repeat { every: 1, unit: RepeatUnit::Hour });
+        assert_eq!(resolve(monday, "Remind me tomorrow every hour to check the server"), ("2026-12-13T09:00:00".into(), hourly));
+        let pm = NamedSpoken { hour: 20, ..named("every two days at 8 pm", Clock, "monday") };
+        assert_eq!(resolve(pm, "Starting Monday at 8 remind me every two days to water the plants").0, "2026-12-14T08:00:00");
+        let hour = NamedSpoken { hour: 20, ..named("on Friday", Clock, "friday") };
+        assert_eq!(resolve(hour, "Remind me on Friday to call Tom").0, "2026-12-18T09:00:00");
     }
 
     #[test]

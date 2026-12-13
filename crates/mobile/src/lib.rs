@@ -18,12 +18,8 @@ use putonstack_storage::{Storage, UserField};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// How many frequent tags go into the prompt.
-const PROMPT_TAGS: usize = 50;
 /// A phone's context is smaller than the Mac's.
 const MAX_INPUT_CHARS: usize = 4_000;
-/// Runs of one job, the first included.
-const MAX_ATTEMPTS: i64 = 3;
 const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Deserialize)]
@@ -45,7 +41,7 @@ enum Request {
 
     /// Once at the start: jobs that were running when the app was closed.
     Recover,
-    /// The next note to make a card for, or null.
+    /// `{"job": …, "can_retry": …}`: the next note to make a card for, or null.
     Claim,
     /// Seconds until the next retry, or null.
     NextRetry,
@@ -103,10 +99,13 @@ impl Core {
             Request::SetSetting { key, value } => json!(s.set_setting(&key, &value).map_err(text)?),
 
             Request::Recover => json!(s.recover_jobs().map_err(text)?),
-            Request::Claim => json!(s.claim_next_job().map_err(text)?),
+            Request::Claim => match s.claim_next_job().map_err(text)? {
+                Some(job) => json!({ "can_retry": job.can_retry(), "job": job }),
+                None => Value::Null,
+            },
             Request::NextRetry => json!(s.next_retry_in().map_err(text)?.map(|d| d.as_secs_f64())),
             Request::AskCard { job, transcript, picture_text, fallback_lang, language } => {
-                let tags = s.frequent_tag_names(&job.item_id, PROMPT_TAGS).unwrap_or_default();
+                let tags = s.frequent_tag_names(&job.item_id, prompts::MAX_TAGS).unwrap_or_default();
                 ask_card(&job, transcript.as_deref(), picture_text.as_deref(), &tags, &fallback_lang, language.as_deref())
             }
             Request::CheckCard { job, transcript, picture_text, answer, retried } => {
@@ -123,11 +122,10 @@ impl Core {
                 json!(s.set_spoken_reminder(&id, &spoken).map_err(text)?)
             }
             Request::Complete { job, card, transcript, model } => {
-                json!(s.complete_job(&job, &card, transcript.as_deref(), &model, "card.v3").map_err(text)?)
+                json!(s.complete_job(&job, &card, transcript.as_deref(), &model, prompts::CARD_VERSION).map_err(text)?)
             }
             Request::Fail { job, error, retry } => {
-                // attempts was incremented on claim.
-                let again = (retry && job.attempts + 1 < MAX_ATTEMPTS).then_some(RETRY_AFTER);
+                let again = (retry && job.can_retry()).then_some(RETRY_AFTER);
                 json!(s.fail_job(&job.id, &error, again).map_err(text)?)
             }
             Request::Requeue { error } => json!(s.requeue_failed(&error).map_err(text)?),
@@ -214,7 +212,7 @@ mod tests {
         let (_dir, c) = core();
         let words = "Напомни завтра утром оплатить счёт";
         let id = ask(&c, json!({"do": "create", "kind": "text", "text": words}));
-        let job = ask(&c, json!({"do": "claim"}));
+        let job = ask(&c, json!({"do": "claim"}))["job"].clone();
         assert_eq!(job["item_id"], id);
 
         let q = ask(&c, json!({"do": "ask_card", "job": job, "fallback_lang": "English"}));
@@ -259,7 +257,7 @@ mod tests {
     fn the_text_of_a_screenshot_tells_its_language() {
         let (_dir, c) = core();
         ask(&c, json!({"do": "create", "kind": "screenshot", "file": "a.png"}));
-        let job = ask(&c, json!({"do": "claim"}));
+        let job = ask(&c, json!({"do": "claim"}))["job"].clone();
         let seen = "Ваш заказ 4471 готов к выдаче в пункте на улице Ленина";
         let q = ask(&c, json!({"do": "ask_card", "job": job, "picture_text": seen, "fallback_lang": "English"}));
         assert!(q["user"].as_str().unwrap().contains(seen));
