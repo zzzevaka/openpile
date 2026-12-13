@@ -4,6 +4,7 @@ pub mod notifications;
 pub mod reminder;
 pub mod spoken;
 
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
@@ -17,10 +18,26 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// "2026-12-12 21:40" in the system time zone.
+static ZONE: std::sync::RwLock<Option<TimeZone>> = std::sync::RwLock::new(None);
+
+/// The time zone of the user: the one named with `set_zone`, else that of the system.
+pub fn zone() -> TimeZone {
+    let named = ZONE.read().unwrap_or_else(|e| e.into_inner()).clone();
+    named.unwrap_or_else(TimeZone::system)
+}
+
+/// For iPhones, where an app may not read what `TimeZone::system` looks at, and gets UTC.
+/// `name`: "Europe/Madrid". False if there is no such zone; then nothing changes.
+pub fn set_zone(name: &str) -> bool {
+    let Ok(zone) = TimeZone::get(name) else { return false };
+    *ZONE.write().unwrap_or_else(|e| e.into_inner()) = Some(zone);
+    true
+}
+
+/// "2026-12-12 21:40" in the user's time zone.
 pub fn local_time(ms: i64) -> String {
     let at = jiff::Timestamp::from_millisecond(ms).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
-    jiff::tz::TimeZone::system().to_datetime(at).strftime("%Y-%m-%d %H:%M").to_string()
+    zone().to_datetime(at).strftime("%Y-%m-%d %H:%M").to_string()
 }
 
 pub fn new_id() -> Id {

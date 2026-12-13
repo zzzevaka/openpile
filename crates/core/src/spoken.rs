@@ -119,7 +119,7 @@ impl Spoken {
     /// Start and repeat for `Reminder::new`, counted from the moment of the recording
     /// (UTC ms). None if there is no request or it makes no sense.
     pub fn resolve(&self, recorded_at: i64) -> Option<(String, Option<Repeat>)> {
-        self.resolve_in(&TimeZone::system(), recorded_at)
+        self.resolve_in(&crate::zone(), recorded_at)
     }
 
     fn resolve_in(&self, tz: &TimeZone, recorded_at: i64) -> Option<(String, Option<Repeat>)> {

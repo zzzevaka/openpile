@@ -81,9 +81,9 @@ impl Reminder {
         Some(r)
     }
 
-    /// Up to `count` occurrences later than `after` (UTC ms), in the system time zone.
+    /// Up to `count` occurrences later than `after` (UTC ms), in the user's time zone.
     pub fn occurrences(&self, after: i64, count: usize) -> Vec<i64> {
-        self.occurrences_in(&TimeZone::system(), after, count)
+        self.occurrences_in(&crate::zone(), after, count)
     }
 
     fn occurrences_in(&self, tz: &TimeZone, after: i64, count: usize) -> Vec<i64> {
@@ -127,7 +127,7 @@ fn nth(tz: &TimeZone, start: DateTime, first: Timestamp, repeat: Repeat, k: i64)
 
 /// UTC ms of a local date and time.
 pub fn local_ms(at: &str) -> Option<i64> {
-    Some(TimeZone::system().to_timestamp(at.parse::<DateTime>().ok()?).ok()?.as_millisecond())
+    Some(crate::zone().to_timestamp(at.parse::<DateTime>().ok()?).ok()?.as_millisecond())
 }
 
 #[cfg(test)]

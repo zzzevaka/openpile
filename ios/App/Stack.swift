@@ -142,6 +142,7 @@ final class Stack {
 
     /// The app has come to the front.
     func activate() {
+        core.updateTimeZone()
         takeInbox()
         if services.modelReady() {
             try? core.run("requeue", ["error": Processor.modelMissing])

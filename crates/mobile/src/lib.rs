@@ -41,6 +41,9 @@ enum Request {
     GetSetting { key: String },
     SetSetting { key: String, value: String },
 
+    /// Where the user is, "Europe/Madrid". At the start and whenever it may have changed.
+    TimeZone { name: String },
+
     /// Once at the start: jobs that were running when the app was closed.
     Recover,
     /// `{"job": …, "can_retry": …}`: the next note to make a card for, or null.
@@ -104,6 +107,10 @@ impl Core {
             Request::GetSetting { key } => json!(s.get_setting(&key).map_err(text)?),
             Request::SetSetting { key, value } => json!(s.set_setting(&key, &value).map_err(text)?),
 
+            Request::TimeZone { name } => match putonstack_core::set_zone(&name) {
+                true => Value::Null,
+                false => return Err(format!("unknown time zone: {name}")),
+            },
             Request::Recover => json!(s.recover_jobs().map_err(text)?),
             Request::Claim => loop {
                 match s.claim_next_job().map_err(text)? {

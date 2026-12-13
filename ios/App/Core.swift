@@ -91,6 +91,13 @@ final class Core: @unchecked Sendable {
             throw CoreError(message: "The database cannot be opened")
         }
         self.handle = handle
+        updateTimeZone()
+    }
+
+    /// The core cannot find it out by itself on a phone and would take all times for UTC.
+    func updateTimeZone() {
+        NSTimeZone.resetSystemTimeZone() // it may have changed since the app was last in front
+        do { try run("time_zone", ["name": TimeZone.current.identifier]) } catch { print("time zone: \(error)") }
     }
 
     private struct Answer<T: Decodable>: Decodable {
