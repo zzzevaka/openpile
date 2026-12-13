@@ -43,6 +43,10 @@ fn script(text: &str) -> Option<Script> {
     Some([Script::Latin, Script::Cyrillic, Script::Other][most])
 }
 
+pub fn is_cyrillic(text: &str) -> bool {
+    script(text) == Some(Script::Cyrillic)
+}
+
 /// False if the text has been translated into a language of another script. A text
 /// that mixes scripts itself proves nothing, and neither does one without letters.
 pub fn same_script(source: &str, text: &str) -> bool {

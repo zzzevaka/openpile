@@ -1,0 +1,5 @@
+#include "Project.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = app.putonstack.ios.share
+INFOPLIST_FILE = Config/Share-Info.plist
+CODE_SIGN_ENTITLEMENTS = Config/App.entitlements
+APPLICATION_EXTENSION_API_ONLY = YES

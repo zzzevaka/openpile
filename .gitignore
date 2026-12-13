@@ -4,3 +4,6 @@ app/dist/
 .DS_Store
 app/src-tauri/runtime/
 app/src-tauri/gen/schemas/
+ios/Frameworks/
+ios/Config/Local.xcconfig
+xcuserdata/

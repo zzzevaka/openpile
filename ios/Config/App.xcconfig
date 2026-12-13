@@ -1,0 +1,12 @@
+#include "Project.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = app.putonstack.ios
+INFOPLIST_FILE = Config/App-Info.plist
+CODE_SIGN_ENTITLEMENTS = Config/App.entitlements
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_NSMicrophoneUsageDescription = Voice notes are recorded and turned into text on this iPhone.
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
+SWIFT_OBJC_BRIDGING_HEADER = ../crates/mobile/include/putonstack.h
+LIBRARY_SEARCH_PATHS = $(DERIVED_FILE_DIR)
+OTHER_LDFLAGS = -lputonstack_mobile

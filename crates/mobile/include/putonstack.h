@@ -1,5 +1,6 @@
 // The Rust core of Put On Stack, see crates/mobile/src/lib.rs.
-#pragma once
+#ifndef PUTONSTACK_H
+#define PUTONSTACK_H
 
 typedef struct PosCore PosCore;
 
@@ -11,3 +12,5 @@ PosCore *pos_open(const char *path);
 char *pos_call(const PosCore *core, const char *request);
 
 void pos_free(char *answer);
+
+#endif

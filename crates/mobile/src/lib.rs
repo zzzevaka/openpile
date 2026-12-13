@@ -1,12 +1,11 @@
 //! The core for the iPhone app: storage, prompts and the checks of the answers.
 //!
-//! The app is written in Swift and runs the models itself (Apple's, llama.cpp,
+//! The app is written in Swift and runs the models itself (Apple's and
 //! whisper.cpp). It asks here what to send to a model and hands the answer back.
 //! The C interface is one function with JSON in and out, so that a new request
 //! needs no new binding.
 
 mod ffi;
-mod grammar;
 
 use std::path::Path;
 
@@ -49,7 +48,8 @@ enum Request {
     Claim,
     /// Seconds until the next retry, or null.
     NextRetry,
-    /// What to ask the model for the card.
+    /// What to ask the model for the card. `cyrillic`: Apple's model knows no language
+    /// written in it, so it need not be asked.
     AskCard { job: Job, transcript: Option<String>, picture_text: Option<String>, fallback_lang: String },
     /// Its answer: `{"card": …}` to keep, or `{"again": message}`.
     CheckCard { job: Job, transcript: Option<String>, picture_text: Option<String>, answer: String, retried: bool },
@@ -111,9 +111,9 @@ impl Core {
                 check_card(&job, transcript.as_deref(), picture_text, &answer, retried)?
             }
             Request::AskReminder { text } if prompts::mentions_reminder(&text) => json!({
-                "system": prompts::REMINDER,
+                "system": without_cyrillic_examples(prompts::REMINDER),
                 "user": shortened(&text),
-                "grammar": grammar::REMINDER,
+                "cyrillic": prompts::language::is_cyrillic(&text),
             }),
             Request::AskReminder { .. } => Value::Null,
             Request::CheckReminder { id, text: words, answer } => {
@@ -147,31 +147,43 @@ fn parse<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, String> {
         (Some(a), Some(b)) if a < b => &answer[a..=b],
         _ => return Err(format!("bad answer: {answer}")),
     };
-    serde_json::from_str(json).map_err(|e| format!("bad answer: {e}: {answer}"))
+    // What was left out may also come as null.
+    let mut value: Value = serde_json::from_str(json).map_err(|e| format!("bad answer: {e}: {answer}"))?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.retain(|_, v| !v.is_null());
+    }
+    serde_json::from_value(value).map_err(|e| format!("bad answer: {e}: {answer}"))
+}
+
+/// Apple's model may refuse a prompt with a language it does not know.
+fn without_cyrillic_examples(prompt: &str) -> String {
+    let example = |line: &str| line.starts_with('"') && line.chars().any(|c| matches!(c, '\u{0400}'..='\u{052F}'));
+    prompt.lines().filter(|line| !example(line)).collect::<Vec<_>>().join("\n")
 }
 
 fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tags: &[String], fallback_lang: &str) -> Value {
     let words = transcript.or(job.content_text.as_deref()).map(shortened);
-    let (rule, message) = match job.kind {
+    let (rule, message, seen_or_said) = match job.kind {
         CaptureKind::Screenshot => {
             // The text is read by the system here, the model does not see the picture.
             let seen = shortened(picture_text.unwrap_or_default());
             let rule = prompts::image_rule(words.as_deref(), fallback_lang);
             let message = format!("{}\n\nText in the screenshot, line by line:\n{seen}\n\n({rule})", prompts::image_intro(words.as_deref()));
-            (rule, message)
+            // What was said about a picture decides, if anything was.
+            (rule, message, words.unwrap_or(seen))
         }
         kind => {
             let what = if kind == CaptureKind::Audio { "a voice memo transcript" } else { "a text note" };
             let words = words.unwrap_or_default();
             let rule = prompts::card_rules(&words);
             let message = prompts::text_message(what, &words, &rule);
-            (rule, message)
+            (rule, message, words)
         }
     };
     json!({
         "system": prompts::system_prompt(prompts::CARD, tags, false, &rule),
         "user": message,
-        "grammar": grammar::CARD,
+        "cyrillic": prompts::language::is_cyrillic(&seen_or_said),
     })
 }
 
@@ -211,6 +223,10 @@ mod tests {
         let q = ask(&c, json!({"do": "ask_card", "job": job, "fallback_lang": "English"}));
         assert!(q["system"].as_str().unwrap().contains("in Russian"));
         assert!(q["user"].as_str().unwrap().contains(words));
+        assert_eq!(q["cyrillic"], true);
+        let q = ask(&c, json!({"do": "ask_reminder", "text": "Remind me tomorrow to call Мария"}));
+        assert_eq!(q["cyrillic"], false);
+        assert!(q["system"].as_str().unwrap().contains("every Thursday at 7 pm") && !q["system"].as_str().unwrap().contains("стоматолог"));
 
         let check = |answer: &str, retried: bool| ask(&c, json!({"do": "check_card", "job": job, "answer": answer, "retried": retried}));
         let translated = r#"{"title":"Pay the bill","description":"","tags":[]}"#;
@@ -221,7 +237,7 @@ mod tests {
 
         assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко"})).is_null());
         assert!(!ask(&c, json!({"do": "ask_reminder", "text": words})).is_null());
-        let answer = r#"{"a":"завтра утром","b":"","c":"clock","f":"tomorrow","g":"09:00"}"#;
+        let answer = r#"{"a":"завтра утром","b":"","c":"clock","d":null,"e":null,"f":"tomorrow","g":"09:00"}"#;
         assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer})), json!(true));
 
         ask(&c, json!({"do": "complete", "job": job, "card": good["card"], "model": "test"}));

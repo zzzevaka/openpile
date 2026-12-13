@@ -1,0 +1,4 @@
+#include "Project.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = app.putonstack.ios.widgets
+INFOPLIST_FILE = Config/Widgets-Info.plist
+APPLICATION_EXTENSION_API_ONLY = YES
