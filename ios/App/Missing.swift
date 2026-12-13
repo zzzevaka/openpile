@@ -18,6 +18,9 @@ struct Missing: View {
         }
         if let file = stack.model.file, !file.isReady {
             Banner(title: "No titles, tags and reminders yet", symbol: "sparkles") {
+                if stack.model.isTooBig {
+                    Text("\(stack.model.name) is probably too big for the memory of this iPhone: the app may close while it works.").foregroundStyle(.red)
+                }
                 Download(model: file, reason: "\(stack.model.name) runs on the iPhone and has to be downloaded once, on Wi-Fi.")
             }
         }

@@ -10,6 +10,7 @@ actor Qwen {
     private static let longestAnswer: Int32 = 700
 
     private var llama: OpaquePointer?
+    private var loaded: URL?
 
     struct Message {
         var role: String
@@ -17,7 +18,8 @@ actor Qwen {
     }
 
     func answer(_ messages: [Message], grammar: String, temperature: Float, model: URL) throws -> String {
-        if llama == nil { llama = pos_llama_open(model.path(percentEncoded: false), Self.context) }
+        if loaded != model { unload() } // another one has been chosen
+        if llama == nil { (llama, loaded) = (pos_llama_open(model.path(percentEncoded: false), Self.context), model) }
         guard let llama else { throw CoreError(message: "Qwen cannot be loaded") }
         let roles = messages.map { strdup($0.role) }, texts = messages.map { strdup($0.text) }
         defer { (roles + texts).forEach { free($0) } }
@@ -30,7 +32,7 @@ actor Qwen {
 
     func unload() {
         pos_llama_close(llama)
-        llama = nil
+        (llama, loaded) = (nil, nil)
     }
 }
 

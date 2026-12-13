@@ -14,7 +14,15 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
         "Qwen3VL-4B-Instruct-Q4_K_M.gguf", size: 2_497_281_664, sha256: "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a",
         from: "Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/1cd86afb9a95c410a6038ab3b40d8b578c892266"
     )
-    static let all = [speech, qwen3VL4B]
+    static let qwen3VL2B = ModelFile(
+        "Qwen3VL-2B-Instruct-Q4_K_M.gguf", size: 1_107_409_952, sha256: "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae",
+        from: "Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503"
+    )
+    static let qwen3VL8B = ModelFile(
+        "Qwen3VL-8B-Instruct-Q4_K_M.gguf", size: 5_027_784_800, sha256: "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2",
+        from: "Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96"
+    )
+    static let all = [speech, qwen3VL2B, qwen3VL4B, qwen3VL8B]
 
     nonisolated let size: Int64
     nonisolated private let name: String
