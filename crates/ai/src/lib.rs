@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use putonstack_core::reminder::Spoken;
+use putonstack_core::spoken::Spoken;
 use putonstack_core::{AiOutput, CaptureKind, Job};
 use putonstack_prompts::{
     card_rules, card_schema, check_language, image_intro, image_rule, mentions_reminder, reminder_schema, system_prompt, text_message,

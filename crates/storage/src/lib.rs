@@ -3,7 +3,8 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use putonstack_core::reminder::{Reminder, Repeat, RepeatUnit, Spoken, SpokenWhen};
+use putonstack_core::reminder::{Reminder, Repeat, RepeatUnit};
+use putonstack_core::spoken::{Spoken, SpokenWhen};
 use putonstack_core::{
     new_id, normalize_tag, now_ms, placeholder_title, resolve_field, AiOutput, CaptureKind, Id, ItemView, Job, JobStatus, Tag, TagError,
 };

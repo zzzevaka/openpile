@@ -2,6 +2,7 @@
 
 pub mod notifications;
 pub mod reminder;
+pub mod spoken;
 
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;

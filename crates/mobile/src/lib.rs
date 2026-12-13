@@ -9,7 +9,8 @@ mod ffi;
 
 use std::path::Path;
 
-use putonstack_core::reminder::{interval, says_tomorrow, Repeat, Spoken, SpokenWhen};
+use putonstack_core::reminder::Repeat;
+use putonstack_core::spoken::NamedSpoken;
 use putonstack_core::{now_ms, AiOutput, CaptureKind, Job};
 use putonstack_prompts as prompts;
 use putonstack_prompts::Checked;
@@ -118,7 +119,7 @@ impl Core {
             }),
             Request::AskReminder { .. } => Value::Null,
             Request::CheckReminder { id, text: words, answer } => {
-                let spoken = parse::<AppleReminder>(&answer)?.spoken(&words);
+                let spoken = parse::<NamedSpoken>(&answer)?.checked(&words);
                 json!(s.set_spoken_reminder(&id, &spoken).map_err(text)?)
             }
             Request::Complete { job, card, transcript, model } => {
@@ -149,101 +150,6 @@ fn parse<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, String> {
         _ => return Err(format!("bad answer: {answer}")),
     };
     serde_json::from_str(json).map_err(|e| format!("bad answer: {e}: {answer}"))
-}
-
-/// The answer to `REMINDER_APPLE`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AppleReminder {
-    when: String,
-    again: String,
-    kind: SpokenWhen,
-    amount: i64,
-    unit: String,
-    day: String,
-    month: i64,
-    day_of_month: i64,
-    hour: i64,
-    minute: i64,
-    every: i64,
-    every_unit: String,
-}
-
-impl AppleReminder {
-    /// With repairs: the words are copied well, what they mean is often not.
-    fn spoken(mut self, text: &str) -> Spoken {
-        let when = self.when.to_lowercase();
-        // It likes to repeat what was asked for once. A reminder too few is the smaller harm.
-        if !says_again(text) {
-            self.again.clear();
-        } else if self.kind == SpokenWhen::None && !self.again.is_empty() {
-            self.kind = SpokenWhen::Clock;
-        }
-        if self.kind == SpokenWhen::Delay && ["before", "antes"].iter().any(|w| when.contains(w)) {
-            self.kind = SpokenWhen::Before;
-        }
-        if matches!(self.kind, SpokenWhen::Delay | SpokenWhen::Before) {
-            let length = when.trim_start_matches("in ").trim_start_matches("en ").trim_start_matches("dentro de ");
-            if let Some((amount, unit)) = interval(&format!("every {length}")) {
-                (self.amount, self.unit) = (amount, unit.as_str().into());
-            }
-        }
-        if self.kind == SpokenWhen::Clock && says_tomorrow(&when) {
-            self.day = "tomorrow".into();
-        }
-        // The hour of an event is elsewhere in the note, that of the reminder itself in `when`.
-        let named = said_hour(if self.kind == SpokenWhen::Before { text } else { &when });
-        if let Some(named) = named {
-            (self.hour, self.minute) = named;
-        } else if !(0..24).contains(&self.hour) && self.kind != SpokenWhen::Delay {
-            const PARTS: [(&str, i64); 9] = [
-                ("evening", 19), ("tonight", 19), ("noche", 19), ("afternoon", 14), ("tarde", 14), ("noon", 12), ("mediodía", 12), ("morning", 9), ("la mañana", 9),
-            ];
-            (self.hour, self.minute) = (PARTS.iter().find(|(w, _)| when.contains(w)).map_or(-1, |(_, hour)| *hour), 0);
-        }
-        let day = match self.day.as_str() {
-            "none" => String::new(),
-            "date" => format!("{:02}-{:02}", self.month, self.day_of_month),
-            "today" | "tomorrow" | "aftertomorrow" => self.day,
-            weekday => weekday.chars().take(3).collect(),
-        };
-        let time = if (0..24).contains(&self.hour) { format!("{:02}:{:02}", self.hour, self.minute.clamp(0, 59)) } else { String::new() };
-        let repeat = if self.again.is_empty() { String::new() } else { self.every_unit };
-        Spoken {
-            time_words: self.when,
-            repeat_words: self.again,
-            when: self.kind,
-            amount: self.amount,
-            unit: self.unit,
-            day,
-            time,
-            every: self.every,
-            repeat,
-        }
-        .checked(text)
-    }
-}
-
-/// "At 4 pm", "at 16:30", "a las 9" in a note that names one hour only.
-fn said_hour(text: &str) -> Option<(i64, i64)> {
-    let text = text.to_lowercase().replace("a las ", "at ").replace("a la ", "at ");
-    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect();
-    let hours = words.iter().zip(words.iter().skip(1)).enumerate().filter(|(_, (at, _))| **at == "at").filter_map(|(i, (_, said))| {
-        let said = said.trim_end_matches(['.', '!', '?']);
-        let digits = said.trim_end_matches("am").trim_end_matches("pm");
-        let (hour, minute) = digits.split_once(':').unwrap_or((digits, "0"));
-        let (hour, minute): (i64, i64) = (hour.parse().ok()?, minute.parse().ok()?);
-        let pm = said.ends_with("pm") || words.get(i + 2).is_some_and(|w| w.starts_with("pm") || w.starts_with("p.m"));
-        ((0..24).contains(&hour) && (0..60).contains(&minute)).then_some((if pm && hour < 12 { hour + 12 } else { hour }, minute))
-    });
-    let hours: Vec<_> = hours.collect();
-    if let [one] = hours[..] { Some(one) } else { None }
-}
-
-fn says_again(text: &str) -> bool {
-    let text = text.to_lowercase();
-    let words = ["every", "each ", "hourly", "daily", "weekly", "monthly", "cada ", "todos los", "todas las", "diariamente", "semanalmente", "mensualmente"];
-    words.iter().any(|w| text.contains(w))
 }
 
 fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tags: &[String], fallback_lang: &str, language: Option<&str>) -> Value {
@@ -347,30 +253,6 @@ mod tests {
             answer[field] = value.clone();
         }
         answer.to_string()
-    }
-
-    #[test]
-    fn days_and_hours_of_apples_model() {
-        let spoken = |said: Value, text: &str| parse::<AppleReminder>(&apple(said)).unwrap().spoken(text);
-        let s = spoken(json!({"day": "date", "month": 12, "dayOfMonth": 25, "hour": 10, "kind": "clock"}), "");
-        assert_eq!((s.day.as_str(), s.time.as_str()), ("12-25", "10:00"));
-        let s = spoken(json!({"day": "thursday", "again": "every Thursday", "every": 1, "everyUnit": "week", "kind": "clock"}), "every Thursday");
-        assert_eq!((s.day.as_str(), s.time.as_str(), s.repeat.as_str()), ("thu", "", "week"));
-        // As it has answered.
-        let s = spoken(json!({"when": "every other day", "again": "every other day"}), "Remind me every other day");
-        assert_eq!((s.when, s.every, s.repeat.as_str()), (SpokenWhen::Clock, 2, "day"));
-        let s = spoken(json!({"when": "two hours before", "kind": "delay", "amount": 2, "unit": "minute", "day": "wednesday", "hour": 16}), "");
-        assert_eq!((s.when, s.amount, s.unit.as_str(), s.time.as_str()), (SpokenWhen::Before, 2, "hour", "16:00"));
-        let dentist = "Dentist on Wednesday at 4 pm, remind me two hours before";
-        let s = spoken(json!({"when": "two hours before", "kind": "delay", "day": "wednesday", "hour": 14}), dentist);
-        assert_eq!((s.when, s.time.as_str()), (SpokenWhen::Before, "16:00"));
-        assert_eq!(said_hour("dentista a las 9:30, recuérdamelo una hora antes"), Some((9, 30)));
-        assert_eq!(said_hour("at 5 or at 6"), None);
-        assert_eq!(said_hour("look at Tom"), None);
-        let s = spoken(json!({"when": "on Friday evening", "kind": "clock", "day": "friday"}), "");
-        assert_eq!((s.day.as_str(), s.time.as_str()), ("fri", "19:00"));
-        let s = spoken(json!({"when": "tomorrow", "again": "tomorrow", "kind": "clock", "day": "tomorrow", "every": 1, "everyUnit": "week"}), "tomorrow");
-        assert_eq!((s.repeat_words.as_str(), s.repeat.as_str()), ("", ""));
     }
 
     #[test]
