@@ -5,6 +5,7 @@ members = ["crates/core", "crates/storage", "crates/ai", "crates/macos", "crates
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
+license = "MIT"
 
 [workspace.dependencies]
 putonstack-core = { path = "crates/core" }

@@ -2,6 +2,7 @@
 name = "putonstack"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

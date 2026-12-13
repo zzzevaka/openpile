@@ -27,4 +27,5 @@ Needs a Mac with Apple Silicon and macOS 14.5 or later.
 macOS asks for access to the microphone, the screen and notifications when you first use them, and asks again after an update.
 
 ---
-Building from source and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+Building from source and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)  
+License: [MIT](LICENSE)
