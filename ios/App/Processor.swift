@@ -2,7 +2,11 @@ import UIKit
 
 /// What runs outside the core; tests put their own in place.
 struct Services {
-    var modelReady: (Question.Model) -> Bool = { $0 == .apple ? AppleModel.isReady : ModelFile.qwenFile != nil }
+    /// Qwen needs the GPU, which an app in the background does not get: a note from the
+    /// Action button waits until the app is opened.
+    var modelReady: @MainActor (Question.Model) -> Bool = {
+        $0 == .apple ? AppleModel.isReady : ModelFile.qwenFile != nil && UIApplication.shared.applicationState != .background
+    }
     var model: (Question) async throws -> any CardModel = { question in
         if question.model == .apple { return AppleModel(instructions: question.system) }
         guard let file = ModelFile.qwenFile else { throw MissingModel(Processor.modelMissing) }
