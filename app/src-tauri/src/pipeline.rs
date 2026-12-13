@@ -136,7 +136,7 @@ pub async fn run_job(storage: &Storage, ai: &Ai, job: &Job, fallback_lang: &str,
                 &out,
                 transcript.as_deref(),
                 &ai.llama.model().label,
-                putonstack_ai::PROMPT_VERSION,
+                ai.prompt_version(),
             ) {
                 Ok(()) => JobOutcome::Completed,
                 Err(StorageError::NotFound) => {

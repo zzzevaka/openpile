@@ -117,6 +117,8 @@ fn main() -> std::process::ExitCode {
             commands::set_processing,
             commands::set_ai,
             commands::stop_runtimes,
+            commands::prompts,
+            commands::set_prompt,
             commands::list_models,
             commands::select_model,
             commands::delete_model,

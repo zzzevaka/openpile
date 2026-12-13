@@ -99,6 +99,15 @@ export interface CommentTarget {
 /** llama: cards from text and images; whisper: speech. */
 export type ModelKind = "llama" | "whisper";
 
+export type PromptKind = "card" | "reminder";
+
+export interface Prompt {
+  kind: PromptKind;
+  text: string;
+  /** Not the default one. */
+  custom: boolean;
+}
+
 export interface Models {
   /** `file` of the model in use. */
   active: string;
@@ -184,6 +193,9 @@ export const api = {
   cancelRecording: () => invoke<void>("cancel_recording"),
   recordingState: () => invoke<RecordingState | null>("recording_state"),
   status: () => invoke<Status>("status"),
+  prompts: () => invoke<Prompt[]>("prompts"),
+  /** null: back to the default. */
+  setPrompt: (kind: PromptKind, text: string | null) => invoke<void>("set_prompt", { kind, text }),
   stopRuntimes: () => invoke<void>("stop_runtimes"),
   listModels: (kind: ModelKind) => invoke<Models>("list_models", { kind }),
   selectModel: (kind: ModelKind, file: string) => invoke<void>("select_model", { kind, file }),

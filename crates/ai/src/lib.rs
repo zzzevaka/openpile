@@ -2,6 +2,7 @@
 
 mod language;
 pub mod models;
+pub mod prompts;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -18,10 +19,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
 use models::{Downloader, InstalledModel};
+use prompts::{PromptKind, Prompts};
 
-pub const PROMPT_VERSION: &str = "card.v3";
-const PROMPT: &str = include_str!("../prompts/card.v3.md");
-const REMINDER_PROMPT: &str = include_str!("../prompts/reminder.v2.md");
+const PROMPT_VERSION: &str = "card.v3";
 /// One HTTP request to a model.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cold start of a model process, until /health is ok.
@@ -429,6 +429,7 @@ pub struct Ai {
     pub whisper: ManagedServer,
     pub downloads: Arc<Downloader>,
     http: reqwest::Client,
+    prompts: Prompts,
     models_dir: PathBuf,
     tmp_dir: PathBuf,
 }
@@ -447,6 +448,7 @@ impl Ai {
             downloads: Downloader::new(models.clone()),
             models_dir: models,
             http: reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build().expect("http client"),
+            prompts: Prompts::default(),
             tmp_dir: data_dir.join("staging"),
         };
         ai.llama.kill_stale();
@@ -478,6 +480,25 @@ impl Ai {
 
     pub async fn statuses(&self) -> Vec<RuntimeStatus> {
         vec![self.llama.status().await, self.whisper.status().await]
+    }
+
+    pub fn prompt(&self, kind: PromptKind) -> String {
+        self.prompts.text(kind)
+    }
+
+    /// The user's own text, if there is one.
+    pub fn custom_prompt(&self, kind: PromptKind) -> Option<String> {
+        self.prompts.custom(kind)
+    }
+
+    /// None: back to the default.
+    pub fn set_prompt(&self, kind: PromptKind, text: Option<&str>) -> Result<()> {
+        self.prompts.set(kind, text)
+    }
+
+    /// Kept with every card.
+    pub fn prompt_version(&self) -> &'static str {
+        if self.prompts.custom(PromptKind::Card).is_some() { "card.custom" } else { PROMPT_VERSION }
     }
 
     fn server(&self, kind: ServerKind) -> &ManagedServer {
@@ -587,7 +608,7 @@ impl Ai {
         let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
         let rule = card_rules(&text);
         let messages = json!([
-            {"role": "system", "content": system_prompt(known_tags, false, &rule)},
+            {"role": "system", "content": system_prompt(&self.prompt(PromptKind::Card), known_tags, false, &rule)},
             // Again at the end: small models follow what they have read last.
             {"role": "user", "content": format!("Here is {what}:\n\n{text}\n\n({rule})")}
         ]);
@@ -601,7 +622,7 @@ impl Ai {
         }
         let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
         let messages = json!([
-            {"role": "system", "content": REMINDER_PROMPT},
+            {"role": "system", "content": self.prompt(PromptKind::Reminder)},
             {"role": "user", "content": text}
         ]);
         let spoken: Spoken = self.chat(&chat_body(messages, "reminder", reminder_schema(), 0.0)).await?;
@@ -623,7 +644,7 @@ impl Ai {
             None => format!("Write the card in the language of the text in the screenshot. If it has little text, write in {fallback_lang}."),
         };
         let messages = json!([
-            {"role": "system", "content": system_prompt(known_tags, true, &rule)},
+            {"role": "system", "content": system_prompt(&self.prompt(PromptKind::Card), known_tags, true, &rule)},
             {"role": "user", "content": [
                 {"type": "text", "text": image_intro(comment)},
                 {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}},
@@ -771,14 +792,14 @@ fn image_intro(comment: Option<&str>) -> String {
     }
 }
 
-fn system_prompt(known_tags: &[String], image: bool, language_rule: &str) -> String {
+fn system_prompt(prompt: &str, known_tags: &[String], image: bool, language_rule: &str) -> String {
     let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
     let rule = if image {
         "- \"image_text\": the important readable text in the screenshot (headings, key lines), up to ~500 characters, for search."
     } else {
         ""
     };
-    PROMPT.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule).replace("{{LANGUAGE_RULE}}", language_rule)
+    prompt.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule).replace("{{LANGUAGE_RULE}}", language_rule)
 }
 
 fn card_schema(image: bool) -> Value {
@@ -878,12 +899,12 @@ mod tests {
 
     #[test]
     fn prompt_lists_tags_and_image_rule() {
-        let p = system_prompt(&["work".into(), "дом".into()], true, "Write in Spanish.");
+        let p = system_prompt(PromptKind::Card.default_text(), &["work".into(), "дом".into()], true, "Write in Spanish.");
         assert!(p.contains("Existing tags: work, дом"));
         assert!(p.contains("\"image_text\""));
         assert!(!p.contains("{{"));
         assert!(p.contains("Write in Spanish."));
-        let p = system_prompt(&[], false, "Write in English.");
+        let p = system_prompt(PromptKind::Card.default_text(), &[], false, "Write in English.");
         assert!(p.contains("(none yet)"));
         assert!(!p.contains("image_text"));
     }

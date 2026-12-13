@@ -1,6 +1,7 @@
 //! Tauri commands: a thin transport. Parse args, call storage/ai/macos, return DTOs.
 
 use putonstack_ai::models::{default_file, default_repo, DownloadState, InstalledModel, RemoteFile};
+use putonstack_ai::prompts::PromptKind;
 use putonstack_ai::{RuntimeStatus, ServerKind};
 use putonstack_core::reminder::Repeat;
 use putonstack_core::{CaptureKind, Id, ItemView};
@@ -8,7 +9,7 @@ use putonstack_storage::{Profile, TagStat, UserField};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::state::{lock, model_key, AppState, CommentTarget};
+use crate::state::{lock, model_key, prompt_key, AppState, CommentTarget};
 use crate::tray::{notify_changed, profiles_changed, refresh_profiles, refresh_tray};
 use crate::theme::{self, Theme};
 use crate::hotkeys::{self, Action, Hotkey};
@@ -323,6 +324,29 @@ pub fn set_processing(app: AppHandle, state: tauri::State<AppState>, kind: Captu
     state.jobs.notify_one(); // queued captures of this kind are dropped right away
     refresh_tray(&app);
     Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Prompt {
+    kind: PromptKind,
+    text: String,
+    /// Not the default one.
+    custom: bool,
+}
+
+#[tauri::command]
+pub fn prompts(state: tauri::State<AppState>) -> Vec<Prompt> {
+    PromptKind::ALL
+        .map(|kind| Prompt { kind, text: state.ai.prompt(kind), custom: state.ai.custom_prompt(kind).is_some() })
+        .into()
+}
+
+/// None: back to the default. Used from the next note on.
+#[tauri::command]
+pub fn set_prompt(state: tauri::State<AppState>, kind: PromptKind, text: Option<String>) -> CmdResult<()> {
+    state.ai.set_prompt(kind, text.as_deref()).map_err(err)?;
+    let own = state.ai.custom_prompt(kind).unwrap_or_default();
+    state.storage.set_setting(prompt_key(kind), &own).map_err(err)
 }
 
 #[tauri::command]

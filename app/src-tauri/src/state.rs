@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use putonstack_ai::prompts::PromptKind;
 use putonstack_ai::{Ai, ServerKind};
 use putonstack_core::Id;
 use putonstack_macos::Recorder;
@@ -80,6 +81,12 @@ impl AppState {
                 }
             }
         }
+        for kind in PromptKind::ALL {
+            let text = storage.get_setting(prompt_key(kind)).ok().flatten();
+            if let Err(e) = ai.set_prompt(kind, text.as_deref()) {
+                tracing::warn!("own prompt: {e}");
+            }
+        }
         let lang = i18n::resolve(&i18n::setting(&storage));
         let hotkeys = Mutex::new(hotkeys::load(&storage));
         Self {
@@ -121,6 +128,14 @@ pub fn model_key(kind: ServerKind) -> &'static str {
     match kind {
         ServerKind::Llama => "model_llama",
         ServerKind::Whisper => "model_whisper",
+    }
+}
+
+/// Setting with the user's own prompt; empty: the default one.
+pub fn prompt_key(kind: PromptKind) -> &'static str {
+    match kind {
+        PromptKind::Card => "prompt_card",
+        PromptKind::Reminder => "prompt_reminder",
     }
 }
 

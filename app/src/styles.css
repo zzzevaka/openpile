@@ -203,3 +203,8 @@ body[data-window="recorder"], body[data-window="recorder"] #root { background: t
 button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 button.primary:hover { background: var(--primary-hover); }
 .command { flex: 1; min-width: 0; white-space: pre-wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+
+.prompt { margin: 0 0 10px; }
+.prompt summary { cursor: pointer; }
+.prompt textarea { width: 100%; padding: 10px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--raised); font: 12px/1.5 ui-monospace, SFMono-Regular, monospace; resize: vertical; }
+.prompt .settings-row { margin-top: 8px; }

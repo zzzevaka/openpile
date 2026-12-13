@@ -5,6 +5,7 @@ import { HotkeySettings } from "./Hotkeys";
 import { errorText, Key, LANG_NAMES, LANGS, t } from "./i18n";
 import { Models } from "./Models";
 import { ProfileSettings } from "./Profiles";
+import { PromptSettings } from "./Prompts";
 
 export function Settings({ status, profiles, onClose }: { status: Status; profiles: Profiles | null; onClose: () => void }) {
   return (
@@ -70,6 +71,12 @@ export function Settings({ status, profiles, onClose }: { status: Status; profil
         <span className="muted small">{t("data", { dir: status.data_dir })}</span>
         <button onClick={() => api.revealDataDir()}>{t("showInFinder")}</button>
       </div>
+      {status.process_notes && (
+        <>
+          <h3 className="h3">{t("prompts")}</h3>
+          <PromptSettings />
+        </>
+      )}
       <AgentSettings />
       <h3 className="h3">{t("keys")}</h3>
       <HotkeySettings />
