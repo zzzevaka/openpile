@@ -17,5 +17,14 @@ Minimalistic note picker without registrations and subscriptions.
 ## Note from screenshot
 ![Taking a screenshot and commenting on it](docs/screen.gif)
 
+## Installation
+Needs a Mac with Apple Silicon and macOS 14.5 or later.
+
+1. Download the DMG from the [latest release](https://github.com/zzzevaka/put-on-stack/releases/latest), open it and drag **Put On Stack** to **Applications**.
+2. Open the app. macOS blocks the first start, because the app is not notarized by Apple: go to **System Settings → Privacy & Security**, find the message about Put On Stack and click **Open Anyway**.
+3. Click **download the models** in the app: 3.9 GB, once. After that everything works offline. Without the models it is a plain note-taking app; AI can also be turned off in Settings.
+
+macOS asks for access to the microphone, the screen and notifications when you first use them, and asks again after an update.
+
 ---
 Building from source and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
