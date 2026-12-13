@@ -1,0 +1,20 @@
+// Settings of all targets. Your team goes to Local.xcconfig, which is not in the repository:
+// DEVELOPMENT_TEAM = ABCDE12345
+#include? "Local.xcconfig"
+
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+TARGETED_DEVICE_FAMILY = 1
+SDKROOT = iphoneos
+ARCHS = arm64
+SWIFT_VERSION = 5.0
+ALWAYS_SEARCH_USER_PATHS = NO
+CLANG_ENABLE_MODULES = YES
+SWIFT_EMIT_LOC_STRINGS = NO
+CODE_SIGN_STYLE = Automatic
+GENERATE_INFOPLIST_FILE = YES
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+INFOPLIST_KEY_CFBundleDisplayName = Put On Stack
+PRODUCT_NAME = $(TARGET_NAME)
+// The script phase runs cargo, which reads and writes outside the project.
+ENABLE_USER_SCRIPT_SANDBOXING = NO

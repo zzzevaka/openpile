@@ -22,8 +22,8 @@ impl PromptKind {
 
     pub fn default_text(self) -> &'static str {
         match self {
-            PromptKind::Card => include_str!("../prompts/card.v3.md").trim_ascii(),
-            PromptKind::Reminder => include_str!("../prompts/reminder.v2.md").trim_ascii(),
+            PromptKind::Card => putonstack_prompts::CARD,
+            PromptKind::Reminder => putonstack_prompts::REMINDER,
         }
     }
 }

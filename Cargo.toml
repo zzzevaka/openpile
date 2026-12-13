@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/storage", "crates/ai", "crates/macos", "crates/mcp", "app/src-tauri"]
+members = ["crates/core", "crates/prompts", "crates/storage", "crates/ai", "crates/macos", "crates/mcp", "crates/mobile", "mac/src-tauri"]
 
 [workspace.package]
 edition = "2021"
@@ -9,6 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 putonstack-core = { path = "crates/core" }
+putonstack-prompts = { path = "crates/prompts" }
 putonstack-storage = { path = "crates/storage" }
 putonstack-ai = { path = "crates/ai" }
 putonstack-mcp = { path = "crates/mcp" }

@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 putonstack-core.workspace = true
+putonstack-prompts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -13,7 +14,6 @@ tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 base64 = "0.23"
-whatlang = "0.18"
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "native-tls"] }
 
 [dev-dependencies]

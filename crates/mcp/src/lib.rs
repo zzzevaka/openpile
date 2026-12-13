@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use putonstack_core::{local_time, CaptureKind, ItemView};
+use putonstack_core::{local_time, AttachmentKind, ItemView};
 use putonstack_storage::{Storage, StorageError};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
@@ -57,6 +57,9 @@ struct ListNotes {
     query: Option<String>,
     /// Profile name. Default: the profile selected in the app.
     profile: Option<String>,
+    /// True: the notes in the archive instead of those on the stack. They are usually done with.
+    #[serde(default)]
+    archived: bool,
     /// At most this many, newest first. Default 50, at most 500.
     limit: Option<usize>,
 }
@@ -85,49 +88,67 @@ struct NoteTag {
 #[derive(Serialize)]
 struct Summary {
     id: String,
-    kind: CaptureKind,
     title: String,
-    description: String,
+    /// The main text; left out if it only says what the title says.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    text: String,
     tags: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<AttachmentKind>,
     /// Local time.
     created: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     next_reminder: Option<String>,
 }
 
+impl From<ItemView> for Summary {
+    fn from(i: ItemView) -> Self {
+        Self {
+            id: i.id,
+            title: i.title,
+            text: i.preview,
+            tags: i.tags.into_iter().map(|t| t.name).collect(),
+            attachments: i.attachments.iter().map(|a| a.kind).collect(),
+            created: local_time(i.created_at),
+            next_reminder: i.reminder.and_then(|r| r.next_at).map(local_time),
+        }
+    }
+}
+
 #[derive(Serialize)]
-struct Note {
-    #[serde(flatten)]
-    summary: Summary,
-    /// The note itself, or the user's comment on a screenshot.
+struct File {
+    kind: AttachmentKind,
+    /// Read in the image, or what the user wrote or said before the AI changed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    transcript: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    text_in_screenshot: Option<String>,
-    /// The PNG or WAV file on this Mac.
+    /// Where the image or recording is on this Mac.
     #[serde(skip_serializing_if = "Option::is_none")]
     file: Option<String>,
 }
 
+#[derive(Serialize)]
+struct Note {
+    id: String,
+    title: String,
+    text: String,
+    tags: Vec<String>,
+    archived: bool,
+    attachments: Vec<File>,
+    created: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_reminder: Option<String>,
+}
+
 impl From<ItemView> for Note {
-    fn from(i: ItemView) -> Self {
-        Self {
-            summary: Summary {
-                id: i.id,
-                kind: i.kind,
-                title: i.title,
-                description: i.description,
-                tags: i.tags.into_iter().map(|t| t.name).collect(),
-                created: local_time(i.created_at),
-                next_reminder: i.reminder.and_then(|r| r.next_at).map(local_time),
-            },
-            text: i.content_text,
-            transcript: i.transcript,
-            text_in_screenshot: i.image_text,
-            file: i.attachment_path,
-        }
+    fn from(mut i: ItemView) -> Self {
+        let text = std::mem::take(&mut i.text);
+        let attachments = std::mem::take(&mut i.attachments).into_iter()
+            // What was said is the text of the note or its original text.
+            .map(|a| File { kind: a.kind, text: a.text.filter(|_| a.kind != AttachmentKind::Audio), file: a.path })
+            .collect();
+        let archived = i.archived;
+        let s = Summary::from(i);
+        Self { archived, id: s.id, title: s.title, text, tags: s.tags, attachments, created: s.created, next_reminder: s.next_reminder }
     }
 }
 
@@ -182,10 +203,10 @@ impl Server {
         let (id, name) = self.profile(p.profile.as_deref())?;
         let limit = p.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
         // One more than asked, to tell whether there are others.
-        let mut items = self.storage.find_items(&id, p.query.as_deref(), p.tag.as_deref(), limit + 1).map_err(explain)?;
+        let mut items = self.storage.find_items(&id, p.archived, p.query.as_deref(), p.tag.as_deref(), limit + 1).map_err(explain)?;
         let more = items.len() > limit;
         items.truncate(limit);
-        let notes: Vec<Summary> = items.into_iter().map(|i| Note::from(i).summary).collect();
+        let notes: Vec<Summary> = items.into_iter().map(Summary::from).collect();
         Ok(serde_json::json!({ "profile": name, "notes": notes, "more_available": more }))
     }
 
@@ -231,7 +252,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Read a whole note: its text, transcript, the text seen in a screenshot, and the path of the file.",
+        description = "Read a whole note: its text and its attachments (images, recordings, the original text), each with its text and the path of its file.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_note(&self, Parameters(p): Parameters<NoteId>) -> CallToolResult {
@@ -239,7 +260,7 @@ impl Server {
     }
 
     #[tool(
-        description = "List the tags in use and how many notes have each.",
+        description = "List the tags in use and how many notes have each, with those in the archive.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_tags(&self, Parameters(p): Parameters<InProfile>) -> CallToolResult {
@@ -296,8 +317,8 @@ mod tests {
         let s = Storage::open(&d.path().join("db.sqlite")).unwrap();
         let p = s.active_profile().unwrap();
         s.rename_profile(&p, "Личный").unwrap();
-        let a = s.create_item(&p, CaptureKind::Text, Some("починить сборку"), None).unwrap();
-        let b = s.create_item(&p, CaptureKind::Text, Some("купить молоко"), None).unwrap();
+        let a = s.create_item(&p, Some("починить сборку"), &[]).unwrap();
+        let b = s.create_item(&p, Some("купить молоко"), &[]).unwrap();
         s.assign_tag(&a, "Агент").unwrap();
         (d, Arc::new(s), a, b)
     }

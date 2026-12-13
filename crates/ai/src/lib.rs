@@ -1,6 +1,5 @@
 //! Local AI: supervises llama-server / whisper-server processes and talks to them over HTTP.
 
-mod language;
 pub mod models;
 pub mod prompts;
 
@@ -11,8 +10,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use putonstack_core::reminder::Spoken;
-use putonstack_core::{AiOutput, CaptureKind, Job, MAX_SUGGESTED_TAGS};
+use putonstack_core::spoken::Spoken;
+use putonstack_core::{AiOutput, Attachment, AttachmentKind, Job};
+use putonstack_prompts::{
+    card_rules, card_schema, check_language, image_intro, image_rule, mentions_reminder, reminder_schema, system_prompt, text_message,
+    without_repetition, Checked, MAX_INPUT_CHARS,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::process::{Child, Command};
@@ -21,7 +24,6 @@ use tokio::sync::Mutex;
 use models::{Downloader, InstalledModel};
 use prompts::{PromptKind, Prompts};
 
-const PROMPT_VERSION: &str = "card.v3";
 /// One HTTP request to a model.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cold start of a model process, until /health is ok.
@@ -31,12 +33,9 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(2 * STARTUP_TIMEOUT.as_secs() + 2 * REQUEST_TIMEOUT.as_secs());
 /// A model is unloaded this long after it finished its last request.
 const IDLE_UNLOAD: Duration = Duration::from_secs(30);
-/// Long side of the image sent to the VLM (limits visual tokens).
-const VLM_IMAGE_PX: u32 = 1600;
-const MAX_INPUT_CHARS: usize = 12_000;
-/// Less text in a screenshot does not decide the language of its card.
-const MIN_PICTURE_LETTERS: usize = 30;
-const MIN_COMMENT_LETTERS: usize = 8;
+/// Long side of the images sent to the VLM, by their number: together they have to fit into
+/// the context. Further images of a note are not looked at.
+const VLM_IMAGE_PX: [u32; 4] = [1600, 1200, 900, 800];
 /// A server log is started over when it has grown past this.
 const MAX_LOG_BYTES: u64 = 5 << 20;
 
@@ -157,7 +156,7 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
     }
     #[cfg(debug_assertions)]
     {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/runtime/Helpers").join(name);
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mac/src-tauri/runtime/Helpers").join(name);
         if p.is_file() {
             return Some(p);
         }
@@ -499,7 +498,7 @@ impl Ai {
 
     /// Kept with every card.
     pub fn prompt_version(&self) -> &'static str {
-        if self.prompts.custom(PromptKind::Card).is_some() { "card.custom" } else { PROMPT_VERSION }
+        if self.prompts.custom(PromptKind::Card).is_some() { "card.custom" } else { putonstack_prompts::CARD_VERSION }
     }
 
     fn server(&self, kind: ServerKind) -> &ManagedServer {
@@ -561,58 +560,37 @@ impl Ai {
         models::delete(&self.models_dir, kind, file)
     }
 
-    /// Runs one job end to end. Returns the card and the transcript (audio only).
-    pub async fn process(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<(AiOutput, Option<String>)> {
-        let transcript = self.transcript(job).await?;
-        let card = self.card_for(job, transcript.as_deref(), known_tags, fallback_lang).await?;
-        Ok((card, transcript))
+    /// Runs one job end to end. Returns the card, and the job with what has been heard.
+    pub async fn process(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<(AiOutput, Job)> {
+        let mut job = job.clone();
+        self.hear(&mut job, |_| ()).await?;
+        let card = self.card_for(&job, known_tags, fallback_lang).await?;
+        Ok((card, job))
     }
 
-    /// What was said in a voice note; None for other kinds.
-    pub async fn transcript(&self, job: &Job) -> Result<Option<String>> {
-        match job.kind {
-            CaptureKind::Audio => Ok(Some(self.transcribe(attachment(job)?).await?)),
-            CaptureKind::Text | CaptureKind::Screenshot => Ok(None),
+    /// Transcribes the recordings that have not been yet. `heard` gets each one, with its text.
+    pub async fn hear(&self, job: &mut Job, heard: impl Fn(&Attachment)) -> Result<()> {
+        for a in job.attachments.iter_mut().filter(|a| a.kind == AttachmentKind::Audio && a.text.is_none()) {
+            let Some(path) = &a.path else { continue };
+            a.text = Some(self.transcribe(Path::new(path)).await?);
+            heard(a);
         }
+        Ok(())
     }
 
-    pub async fn card_for(
-        &self,
-        job: &Job,
-        transcript: Option<&str>,
-        known_tags: &[String],
-        fallback_lang: &str,
-    ) -> Result<AiOutput> {
-        let mut card = self.card_of_kind(job, transcript, known_tags, fallback_lang).await?;
-        // The card shows the note itself: a description that only repeats it says nothing.
-        let source = transcript.or(job.content_text.as_deref()).unwrap_or_default();
-        if same_words(&card.description, source) || same_words(&card.description, &card.title) {
-            card.description.clear();
-        }
-        Ok(card)
-    }
-
-    async fn card_of_kind(
-        &self,
-        job: &Job,
-        transcript: Option<&str>,
-        known_tags: &[String],
-        fallback_lang: &str,
-    ) -> Result<AiOutput> {
-        match job.kind {
-            CaptureKind::Text => {
-                let text = job.content_text.as_deref().unwrap_or_default();
-                self.card_from_text(text, known_tags, "a text note").await
-            }
-            CaptureKind::Audio => match transcript.unwrap_or_default() {
-                // The UI says "no speech" in its own language.
-                "" => Ok(AiOutput::default()),
-                text => self.card_from_text(text, known_tags, "a voice memo transcript").await,
-            },
-            CaptureKind::Screenshot => {
-                self.card_from_image(attachment(job)?, job.content_text.as_deref(), known_tags, fallback_lang).await
-            }
-        }
+    /// The card for the user's words and the pictures.
+    pub async fn card_for(&self, job: &Job, known_tags: &[String], fallback_lang: &str) -> Result<AiOutput> {
+        let words = job.own_words();
+        let images: Vec<&Path> = job.of_kind(AttachmentKind::Image).filter_map(|a| a.path.as_deref()).map(Path::new).collect();
+        let card = if !images.is_empty() {
+            self.card_from_images(&images, Some(words.as_str()).filter(|w| !w.is_empty()), known_tags, fallback_lang).await?
+        } else if words.is_empty() {
+            AiOutput::default() // The UI says "no speech" in its own language.
+        } else {
+            let written = job.text.as_deref().is_some_and(|t| !t.trim().is_empty());
+            self.card_from_text(&words, known_tags, if written { "a text note" } else { "a voice memo transcript" }).await?
+        };
+        Ok(without_repetition(card, &words))
     }
 
     pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str) -> Result<AiOutput> {
@@ -620,8 +598,7 @@ impl Ai {
         let rule = card_rules(&text);
         let messages = json!([
             {"role": "system", "content": system_prompt(&self.prompt(PromptKind::Card), known_tags, false, &rule)},
-            // Again at the end: small models follow what they have read last.
-            {"role": "user", "content": format!("Here is {what}:\n\n{text}\n\n({rule})")}
+            {"role": "user", "content": text_message(what, &text, &rule)}
         ]);
         self.card_in_language_of(&text, messages, false).await
     }
@@ -640,76 +617,58 @@ impl Ai {
         Ok(Some(spoken.checked(text.as_str())))
     }
 
-    /// `comment`: what the user wrote or said about the screenshot.
-    pub async fn card_from_image(
+    /// `comment`: what the user wrote or said about the pictures.
+    pub async fn card_from_images(
         &self,
-        png: &Path,
+        images: &[&Path],
         comment: Option<&str>,
         known_tags: &[String],
         fallback_lang: &str,
     ) -> Result<AiOutput> {
-        let bytes = self.scaled_png(png).await?;
-        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-        let rule = match comment {
-            Some(c) => card_rules(c),
-            None => format!("Write the card in the language of the text in the screenshot. If it has little text, write in {fallback_lang}."),
-        };
+        let rule = image_rule(comment, fallback_lang);
+        let images = &images[..images.len().min(VLM_IMAGE_PX.len())];
+        let mut content = vec![json!({"type": "text", "text": image_intro(comment)})];
+        for png in images {
+            let bytes = self.scaled_png(png, VLM_IMAGE_PX[images.len() - 1]).await?;
+            let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+            content.push(json!({"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}}));
+        }
+        content.push(json!({"type": "text", "text": format!("({rule})")}));
         let messages = json!([
             {"role": "system", "content": system_prompt(&self.prompt(PromptKind::Card), known_tags, true, &rule)},
-            {"role": "user", "content": [
-                {"type": "text", "text": image_intro(comment)},
-                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}},
-                {"type": "text", "text": format!("({rule})")}
-            ]}
+            {"role": "user", "content": content}
         ]);
         self.card_in_language_of(comment.unwrap_or_default(), messages, true).await
     }
 
-    /// Small models translate now and then. Such a card is asked for once more. If a
-    /// note is translated again, the card is dropped: the note itself is a better title.
-    /// `words`: what the user wrote. For a screenshot without a real comment the text
-    /// that the model has read in it tells the language.
+    /// Asks once more if the card is a translation, see `check_language`.
     async fn card_in_language_of(&self, words: &str, mut messages: Value, image: bool) -> Result<AiOutput> {
         let mut retried = false;
         loop {
             let out: AiOutput = self.chat(&chat_body(messages.clone(), "card", card_schema(image), 0.2)).await?;
-            let mut card = out.normalized();
-            // "OK" as a comment says nothing about the language, nor do a word or two in a picture.
-            let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
-            let (source, enough) = if image && letters(words) < MIN_COMMENT_LETTERS {
-                (card.image_text.clone(), MIN_PICTURE_LETTERS)
-            } else {
-                (words.to_string(), 0)
-            };
-            // What is in a picture is not shown otherwise: a translated title beats none.
-            if image && (retried || letters(&source) < enough) {
-                return Ok(card);
-            }
-            if language::same_script(&source, &format!("{} {}", card.title, card.description)) {
-                return Ok(card);
-            }
-            tracing::info!("card in another language than the note, retried before: {retried}");
-            if retried {
-                card.title.clear();
-                card.description.clear();
-                card.tags.retain(|t| language::same_script(&source, t));
-                return Ok(card);
-            }
-            retried = true;
-            if let Some(list) = messages.as_array_mut() {
-                list.push(json!({"role": "assistant", "content": serde_json::to_string(&card).unwrap_or_default()}));
-                list.push(json!({"role": "user", "content": format!("This is a translation. {} Return the card again.", language::rule(&source))}));
+            let card = out.normalized();
+            let answer = serde_json::to_string(&card).unwrap_or_default();
+            match check_language(card, words, image, retried) {
+                Checked::Keep(card) => return Ok(card),
+                Checked::AskAgain(message) => {
+                    tracing::info!("card in another language than the note");
+                    retried = true;
+                    if let Some(list) = messages.as_array_mut() {
+                        list.push(json!({"role": "assistant", "content": answer}));
+                        list.push(json!({"role": "user", "content": message}));
+                    }
+                }
             }
         }
     }
 
-    /// PNG bytes with VLM_IMAGE_PX on the long side. Smaller images are enlarged
+    /// PNG bytes with `px` on the long side. Smaller images are enlarged
     /// on purpose: the model misreads small text at its original size.
-    async fn scaled_png(&self, png: &Path) -> Result<Vec<u8>> {
+    async fn scaled_png(&self, png: &Path, px: u32) -> Result<Vec<u8>> {
         std::fs::create_dir_all(&self.tmp_dir)?;
         let scaled = self.tmp_dir.join(format!("{}.vlm.png", uuid::Uuid::now_v7()));
         let ok = Command::new("/usr/bin/sips")
-            .args(["-Z", &VLM_IMAGE_PX.to_string()])
+            .args(["-Z", &px.to_string()])
             .arg(png)
             .arg("--out")
             .arg(&scaled)
@@ -770,101 +729,6 @@ impl Ai {
     }
 }
 
-/// What depends on the user's words: the language, and that the reminder is kept apart.
-fn card_rules(words: &str) -> String {
-    let mut rules = language::rule(words);
-    if mentions_reminder(words) {
-        rules.push_str(
-            " The request to be reminded and its time are stored separately: the title and the description name only the task itself, \
-             without \"remind\", \"reminder\", \"every hour\", \"tomorrow\" and the like. \
-             \"Remind me every hour to call Tom\" has the title \"Call Tom\" and the description \"\".",
-        );
-    }
-    rules
-}
-
-/// Equal apart from case, punctuation and spacing.
-fn same_words(a: &str, b: &str) -> bool {
-    let words = |s: &str| -> Vec<String> {
-        s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
-    };
-    !a.trim().is_empty() && words(a) == words(b)
-}
-
-fn attachment(job: &Job) -> Result<&Path> {
-    job.attachment_path.as_deref().map(Path::new).ok_or_else(|| AiError::BadOutput("job has no attachment".into()))
-}
-
-fn image_intro(comment: Option<&str>) -> String {
-    match comment {
-        Some(c) => {
-            let c: String = c.chars().take(MAX_INPUT_CHARS).collect();
-            format!(
-                "The user captured the screenshot below and commented on it:\n\n{c}\n\n\
-                 The comment says why it matters or what to do with it: base the title and description \
-                 on it first, write in its language, and take the details from the screenshot."
-            )
-        }
-        None => "Here is a screenshot the user captured:".into(),
-    }
-}
-
-fn system_prompt(prompt: &str, known_tags: &[String], image: bool, language_rule: &str) -> String {
-    let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
-    let rule = if image {
-        "- \"image_text\": the important readable text in the screenshot (headings, key lines), up to ~500 characters, for search."
-    } else {
-        ""
-    };
-    prompt.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule).replace("{{LANGUAGE_RULE}}", language_rule)
-}
-
-fn card_schema(image: bool) -> Value {
-    let mut props = json!({
-        "title": {"type": "string"},
-        "description": {"type": "string"},
-        "tags": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SUGGESTED_TAGS}
-    });
-    let mut required = vec!["title", "description", "tags"];
-    if image {
-        props["image_text"] = json!({"type": "string"});
-        required.push("image_text");
-    }
-    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
-}
-
-/// Cheap check before asking the model: stems of "remind", "напомни", "напоминание", "recuérdame", "recordatorio".
-fn mentions_reminder(text: &str) -> bool {
-    // "Напоминаем, что…" is how companies write to the user. Only such forms: speech
-    // recognition also hears "напоминаем мне" for "напоминай мне".
-    let mut text = text.to_lowercase();
-    for form in ["напоминаем, что", "напоминаем что", "напоминаем вам", "напоминаем о", "напоминаем:"] {
-        text = text.replace(form, "");
-    }
-    ["remind", "напомн", "напомин", "recuerd", "recuérd", "recordar", "recordator"].iter().any(|s| text.contains(s))
-}
-
-/// The model fills the fields in alphabetical order: it quotes the words first,
-/// without that it invents repeats. One letter each, since every token takes time.
-fn reminder_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "a": {"type": "string"},
-            "b": {"type": "string"},
-            "c": {"type": "string", "enum": ["none", "delay", "clock", "before"]},
-            "d": {"type": "integer"},
-            "e": {"type": "string", "enum": ["minute", "hour", "day", "week", "month"]},
-            "f": {"type": "string"},
-            "g": {"type": "string"},
-            "h": {"type": "integer"},
-            "i": {"type": "string", "enum": ["minute", "hour", "day", "week", "month"]}
-        },
-        "required": ["a", "b", "c"],
-        "additionalProperties": false
-    })
-}
-
 /// OpenAI-compatible request; llama-server turns the schema into a grammar.
 /// `temperature` 0 for answers that must not vary.
 fn chat_body(messages: Value, name: &str, schema: Value, temperature: f64) -> Value {
@@ -893,54 +757,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repeated_text_is_no_description() {
-        assert!(same_words("Позвонить маме.", "позвонить  маме"));
-        assert!(!same_words("Позвонить маме, код 12", "позвонить маме"));
-        assert!(!same_words("", ""));
-    }
-
-    #[test]
-    fn only_words_about_reminding_cost_a_request() {
-        for yes in ["Напомни завтра", "поставь напоминание", "Remind me", "recuérdame", "напоминай мне", "Напоминаем мне каждые полчаса"] {
-            assert!(mentions_reminder(yes), "{yes}");
-        }
-        for no in ["купить молоко завтра в 9", "Напоминаем об отключении воды", "Напоминаем, что офис закрыт"] {
-            assert!(!mentions_reminder(no), "{no}");
-        }
-    }
-
-    #[test]
     fn missing_model_message_keeps_its_prefix() {
         assert!(AiError::ModelMissing("x.gguf".into()).to_string().starts_with(MODEL_MISSING));
-    }
-
-    #[test]
-    fn prompt_lists_tags_and_image_rule() {
-        let p = system_prompt(PromptKind::Card.default_text(), &["work".into(), "дом".into()], true, "Write in Spanish.");
-        assert!(p.contains("Existing tags: work, дом"));
-        assert!(p.contains("\"image_text\""));
-        assert!(!p.contains("{{"));
-        assert!(p.contains("Write in Spanish."));
-        let p = system_prompt(PromptKind::Card.default_text(), &[], false, "Write in English.");
-        assert!(p.contains("(none yet)"));
-        assert!(!p.contains("image_text"));
-    }
-
-    #[test]
-    fn screenshot_comment_reaches_the_prompt() {
-        assert!(image_intro(Some("оплатить до пятницы")).contains("оплатить до пятницы"));
-        assert!(!image_intro(None).contains("comment"));
-    }
-
-    #[test]
-    fn schema_requires_image_text_only_for_images() {
-        let s = card_schema(true);
-        assert!(s["required"].as_array().unwrap().iter().any(|v| v == "image_text"));
-        assert_eq!(s["properties"]["tags"]["maxItems"], MAX_SUGGESTED_TAGS);
-        let s = card_schema(false);
-        assert!(s["properties"].get("image_text").is_none());
-        let b = chat_body(json!([]), "card", card_schema(false), 0.2);
-        assert_eq!(b["response_format"]["type"], "json_schema");
     }
 
     #[test]

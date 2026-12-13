@@ -3048,6 +3048,7 @@ dependencies = [
  "putonstack-core",
  "putonstack-macos",
  "putonstack-mcp",
+ "putonstack-prompts",
  "putonstack-storage",
  "serde",
  "serde_json",
@@ -3069,6 +3070,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "putonstack-core",
+ "putonstack-prompts",
  "reqwest",
  "serde",
  "serde_json",
@@ -3077,7 +3079,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
- "whatlang",
 ]
 
 [[package]]
@@ -3120,6 +3121,28 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "putonstack-mobile"
+version = "0.1.0"
+dependencies = [
+ "putonstack-core",
+ "putonstack-prompts",
+ "putonstack-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "putonstack-prompts"
+version = "0.1.0"
+dependencies = [
+ "putonstack-core",
+ "serde",
+ "serde_json",
+ "whatlang",
 ]
 
 [[package]]
