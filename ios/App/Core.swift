@@ -50,6 +50,11 @@ struct Job: Codable {
     var attachmentPath: String?
 }
 
+struct Claimed: Decodable {
+    var job: Job
+    var canRetry: Bool
+}
+
 struct Card: Codable {
     var title = ""
     var description = ""

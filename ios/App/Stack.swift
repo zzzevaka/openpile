@@ -3,7 +3,7 @@ import SwiftUI
 /// The notes on screen, and everything that changes them.
 @MainActor @Observable
 final class Stack {
-    static let shared = Stack()
+    static let shared = Stack(data: .applicationSupportDirectory.appending(path: "Put On Stack", directoryHint: .isDirectory))
 
     private(set) var items: [Item] = []
     private(set) var allTags: [String] = []
@@ -14,10 +14,11 @@ final class Stack {
 
     let core: Core
     let files: URL
-    @ObservationIgnored private lazy var processor = Processor(stack: self)
+    private let services: Services
+    @ObservationIgnored private(set) lazy var processor = Processor(stack: self, services: services)
 
-    private init() {
-        let data = URL.applicationSupportDirectory.appending(path: "Put On Stack", directoryHint: .isDirectory)
+    init(data: URL, services: Services = Services()) {
+        self.services = services
         files = data.appending(path: "attachments", directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
@@ -81,13 +82,13 @@ final class Stack {
             try core.run("delete", ["id": item.id])
             if let url = url(of: item) { try? FileManager.default.removeItem(at: url) }
         }
-        Notifications.update(core)
+        remindersChanged()
     }
 
     /// nil: back to the version of the AI.
     func set(_ field: String, of item: Item, to value: String?) {
         change { try core.run("set_field", ["id": item.id, "field": field, "value": value]) }
-        Notifications.update(core)
+        remindersChanged()
     }
 
     func addTag(_ name: String, to item: Item) { change { try core.run("add_tag", ["id": item.id, "name": name]) } }
@@ -96,12 +97,12 @@ final class Stack {
     func remind(_ item: Item, at start: Date, repeating: Repeat?) throws {
         try core.run("set_reminder", ["id": item.id, "start": Self.local.string(from: start), "repeat": repeating])
         reload()
-        Task { await Notifications.allow(core) }
+        remindersChanged(new: true)
     }
 
     func removeReminder(of item: Item) {
         change { try core.run("remove_reminder", ["id": item.id]) }
-        Notifications.update(core)
+        remindersChanged()
     }
 
     /// The format of `Reminder.start`.
@@ -112,15 +113,19 @@ final class Stack {
         return f
     }()
 
+    private func remindersChanged(new: Bool = false) {
+        Task { await services.remindersChanged(core, new) }
+    }
+
     func process() { processor.wake() }
 
     /// The app has come to the front.
     func activate() {
         takeInbox()
-        if AppleModel.isReady { try? core.run("requeue", ["error": Processor.modelMissing]) }
+        if services.modelReady() { try? core.run("requeue", ["error": Processor.modelMissing]) }
         if SpeechModel.shared.isReady { try? core.run("requeue", ["error": Processor.speechMissing]) }
         reload()
         process()
-        Notifications.update(core)
+        remindersChanged()
     }
 }

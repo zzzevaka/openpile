@@ -18,7 +18,9 @@ enum Inbox {
 
     static let group = "group.app.putonstack.ios"
 
-    private static func folder() throws -> URL {
+    /// `folder`: only for tests.
+    private static func inbox(_ folder: URL?) throws -> URL {
+        if let folder { return folder }
         guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
             throw CocoaError(.fileNoSuchFile)
         }
@@ -27,8 +29,8 @@ enum Inbox {
         return dir
     }
 
-    static func put(_ kind: CaptureKind, text: String?, data: Data? = nil, fileExtension: String = "") throws {
-        let dir = try folder()
+    static func put(_ kind: CaptureKind, text: String?, data: Data? = nil, fileExtension: String = "", folder: URL? = nil) throws {
+        let dir = try inbox(folder)
         let name = UUID().uuidString
         var capture = Capture(kind: kind, text: text, file: nil, at: Int64(Date.now.timeIntervalSince1970 * 1000))
         if let data {
@@ -41,8 +43,8 @@ enum Inbox {
     }
 
     /// Hands over what is there, the oldest first. What `take` throws on stays.
-    static func takeAll(_ take: (Capture, URL?) throws -> Void) {
-        guard let dir = try? folder(),
+    static func takeAll(folder: URL? = nil, _ take: (Capture, URL?) throws -> Void) {
+        guard let dir = try? inbox(folder),
               let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         else { return }
         let captures = files.filter { $0.pathExtension == "json" }.compactMap { url -> (URL, Capture)? in

@@ -1,8 +1,14 @@
 import FoundationModels
 import NaturalLanguage
 
+/// One conversation with a language model. The answers are JSON, the core checks them.
+protocol CardModel {
+    func card(_ message: String) async throws -> String
+    func reminder(_ message: String) async throws -> String
+}
+
 /// The system's own language model, with the prompts of crates/prompts.
-struct AppleModel {
+struct AppleModel: CardModel {
     static var isReady: Bool { SystemLanguageModel.default.isAvailable }
 
     private let session: LanguageModelSession
@@ -51,7 +57,6 @@ struct AppleModel {
         return recognizer.dominantLanguage.flatMap { Locale(identifier: "en").localizedString(forLanguageCode: $0.rawValue) }
     }
 
-    /// The answers are JSON, the core checks them.
     func card(_ message: String) async throws -> String {
         try await session.respond(to: message, generating: CardAnswer.self, options: GenerationOptions(temperature: 0.2)).rawContent.jsonString
     }
