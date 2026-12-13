@@ -184,3 +184,14 @@ async fn stop_does_not_wait_for_a_model_that_is_loading() {
     assert_eq!(ai.llama.status().await.state, RuntimeState::Stopped);
     assert!(!d.path().join("logs/llama-server.pid").exists());
 }
+
+#[tokio::test]
+async fn a_translated_card_is_asked_for_again_and_then_dropped() {
+    let (_d, ai) = setup(true);
+    let (out, _) = ai.process(&job(CaptureKind::Text, Some("обязательно купить молоко по дороге домой TRANSLATE"), None), &[], "English").await.unwrap();
+    assert_eq!(out.title, "Купить молоко");
+    let (out, _) =
+        ai.process(&job(CaptureKind::Text, Some("обязательно купить молоко по дороге домой и позвонить маме вечером TRANSLATE STUBBORN"), None), &[], "English").await.unwrap();
+    assert_eq!((out.title.as_str(), out.tags), ("", vec!["дом".to_string()]), "the note itself is shown instead");
+    ai.shutdown().await;
+}

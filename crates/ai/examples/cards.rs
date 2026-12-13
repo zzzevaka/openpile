@@ -1,36 +1,70 @@
-//! Does the model keep to what a note says? cargo run -p putonstack-ai --example cards -- <data_dir>
+//! Does the model keep to what a note says, and to its language?
+//! cargo run -p putonstack-ai --example cards -- <data_dir> [model file]
 //! (a directory of its own with `models` linked into it, as for the `reminders` example)
-//! Prints every card; a word of the description that is not in the note is marked, for a person to judge.
-use putonstack_ai::Ai;
+//! Prints every card. Marks a wrong language, and words of the description that are not in
+//! the note, for a person to judge.
+use putonstack_ai::{Ai, ServerKind};
 
-const NOTES: &[&str] = &[
-    "Напомни мне позвонить барберу",
-    "купить молоко",
-    "позвонить маме",
-    "Remind me to email Tom",
-    "Записать Машу к врачу",
-    "Отправить отчёт Ане до пятницы, она просила добавить цифры за ноябрь",
-    "идея: экспорт заметок в календарь",
-    "Посмотреть фильм Дюна 2",
-    "Check why the deploy failed on staging yesterday, logs are in Grafana",
-    "Llamar a Carlos",
-    "Забрать посылку на почте, код 4471",
+const NOTES: &[(&str, &str)] = &[
+    ("ru", "Напомни мне позвонить барберу"),
+    ("ru", "купить молоко"),
+    ("ru", "позвонить маме"),
+    ("ru", "Записать Машу к врачу"),
+    ("ru", "Отправить отчёт Ане до пятницы, она просила добавить цифры за ноябрь"),
+    ("ru", "идея: экспорт заметок в календарь"),
+    ("ru", "Посмотреть фильм Дюна 2"),
+    ("ru", "Забрать посылку на почте, код 4471"),
+    ("ru", "проверить CDC миграцию"),
+    ("ru", "Задеплоить новый build на staging и проверить логи в Grafana"),
+    ("ru", "Разобраться, почему в Kubernetes падает pod с ошибкой OOMKilled"),
+    ("ru", "Встреча с Игорем прошла хорошо. Договорились, что он пришлёт договор во вторник, а мы до конца месяца оплатим первый счёт. Надо предупредить бухгалтерию."),
+    ("en", "Remind me to email Tom"),
+    ("en", "buy milk"),
+    ("en", "Check why the deploy failed on staging yesterday, logs are in Grafana"),
+    ("en", "Call Мария about the contract"),
+    ("es", "Llamar a Carlos"),
+    ("es", "Comprar pan y leche"),
+    ("es", "Enviar el informe a Ana antes del viernes, pidió añadir las cifras de noviembre"),
+    ("es", "Revisar el pull request de Marta"),
 ];
 
 fn stem(w: &str) -> String {
     w.to_lowercase().chars().filter(|c| c.is_alphanumeric()).take(5).collect()
 }
 
+/// Rough: Cyrillic or not, and for Latin text whether English words got into Spanish.
+fn right_language(lang: &str, text: &str) -> bool {
+    let cyrillic = text.chars().filter(|c| ('а'..='ё').contains(&c.to_ascii_lowercase()) || ('А'..='Я').contains(c)).count();
+    let latin = text.chars().filter(char::is_ascii_alphabetic).count();
+    let has = |words: &[&str]| text.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| words.contains(&w));
+    match lang {
+        "ru" => cyrillic > 0 && cyrillic * 3 > latin,
+        "es" => !has(&["the", "call", "buy", "send", "report", "review", "to", "and", "milk", "bread", "before", "friday"]),
+        _ => latin > cyrillic && !has(&["llamar", "comprar", "enviar", "el", "la"]),
+    }
+}
+
 #[tokio::main]
 async fn main() {
-    let ai = Ai::new(std::path::Path::new(&std::env::args().nth(1).expect("data dir")));
-    for note in NOTES {
-        let card = ai.card_from_text(note, &[], "a text note", "English").await.unwrap();
+    let args: Vec<String> = std::env::args().collect();
+    let ai = Ai::new(std::path::Path::new(&args[1]));
+    if let Some(file) = args.get(2) {
+        ai.set_model(ServerKind::Llama, file).expect("model file relative to models/");
+    }
+    let mut wrong = 0;
+    for (lang, note) in NOTES {
+        let card = ai.card_from_text(note, &["work".into(), "health".into()], "a text note").await.unwrap();
         let known: Vec<String> = note.split_whitespace().map(stem).collect();
         let new: Vec<&str> = (card.description.split_whitespace())
             .filter(|w| stem(w).chars().count() >= 4 && !known.contains(&stem(w)))
             .collect();
-        println!("{note}\n   title: {}\n   description: {:?}\n   new words: {new:?}", card.title, card.description);
+        let ok = right_language(lang, &card.title) && (card.description.is_empty() || right_language(lang, &card.description));
+        wrong += usize::from(!ok);
+        println!("{} {note}\n   title: {}\n   description: {:?} tags: {:?}", if ok { "ok   " } else { "WRONG" }, card.title, card.description, card.tags);
+        if !new.is_empty() {
+            println!("   new words: {new:?}");
+        }
     }
+    println!("{} of {} in the right language", NOTES.len() - wrong, NOTES.len());
     ai.shutdown().await;
 }

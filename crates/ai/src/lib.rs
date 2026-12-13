@@ -1,5 +1,6 @@
 //! Local AI: supervises llama-server / whisper-server processes and talks to them over HTTP.
 
+mod language;
 pub mod models;
 
 use std::path::{Path, PathBuf};
@@ -18,8 +19,8 @@ use tokio::sync::Mutex;
 
 use models::{Downloader, InstalledModel};
 
-pub const PROMPT_VERSION: &str = "card.v2";
-const PROMPT: &str = include_str!("../prompts/card.v2.md");
+pub const PROMPT_VERSION: &str = "card.v3";
+const PROMPT: &str = include_str!("../prompts/card.v3.md");
 const REMINDER_PROMPT: &str = include_str!("../prompts/reminder.v2.md");
 /// One HTTP request to a model.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -33,6 +34,8 @@ const IDLE_UNLOAD: Duration = Duration::from_secs(30);
 /// Long side of the image sent to the VLM (limits visual tokens).
 const VLM_IMAGE_PX: u32 = 1600;
 const MAX_INPUT_CHARS: usize = 12_000;
+/// Less text in a screenshot does not decide the language of its card.
+const MIN_PICTURE_LETTERS: usize = 30;
 /// A server log is started over when it has grown past this.
 const MAX_LOG_BYTES: u64 = 5 << 20;
 
@@ -567,12 +570,12 @@ impl Ai {
         match job.kind {
             CaptureKind::Text => {
                 let text = job.content_text.as_deref().unwrap_or_default();
-                self.card_from_text(text, known_tags, "a text note", fallback_lang).await
+                self.card_from_text(text, known_tags, "a text note").await
             }
             CaptureKind::Audio => match transcript.unwrap_or_default() {
                 // The UI says "no speech" in its own language.
                 "" => Ok(AiOutput::default()),
-                text => self.card_from_text(text, known_tags, "a voice memo transcript", fallback_lang).await,
+                text => self.card_from_text(text, known_tags, "a voice memo transcript").await,
             },
             CaptureKind::Screenshot => {
                 self.card_from_image(attachment(job)?, job.content_text.as_deref(), known_tags, fallback_lang).await
@@ -580,13 +583,15 @@ impl Ai {
         }
     }
 
-    pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str, fallback_lang: &str) -> Result<AiOutput> {
+    pub async fn card_from_text(&self, text: &str, known_tags: &[String], what: &str) -> Result<AiOutput> {
         let text: String = text.chars().take(MAX_INPUT_CHARS).collect();
+        let rule = language::rule(&text);
         let messages = json!([
-            {"role": "system", "content": system_prompt(known_tags, false, fallback_lang)},
-            {"role": "user", "content": format!("Here is {what}:\n\n{text}")}
+            {"role": "system", "content": system_prompt(known_tags, false, &rule)},
+            // Again at the end: small models follow what they have read last.
+            {"role": "user", "content": format!("Here is {what}:\n\n{text}\n\n({rule})")}
         ]);
-        self.card(messages, false).await
+        self.card_in_language_of(&text, messages, false).await
     }
 
     /// The reminder that the user's own words ask for, if they do.
@@ -613,14 +618,51 @@ impl Ai {
     ) -> Result<AiOutput> {
         let bytes = self.scaled_png(png).await?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let rule = match comment {
+            Some(c) => language::rule(c),
+            None => format!("Write the card in the language of the text in the screenshot. If it has little text, write in {fallback_lang}."),
+        };
         let messages = json!([
-            {"role": "system", "content": system_prompt(known_tags, true, fallback_lang)},
+            {"role": "system", "content": system_prompt(known_tags, true, &rule)},
             {"role": "user", "content": [
                 {"type": "text", "text": image_intro(comment)},
-                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}}
+                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b64}")}},
+                {"type": "text", "text": format!("({rule})")}
             ]}
         ]);
-        self.card(messages, true).await
+        self.card_in_language_of(comment.unwrap_or_default(), messages, true).await
+    }
+
+    /// Small models translate now and then. Such a card is asked for once more. If a
+    /// note is translated again, the card is dropped: the note itself is a better title.
+    /// `words`: what the user wrote; empty for a screenshot without a comment, where
+    /// the text that the model has read in it tells the language.
+    async fn card_in_language_of(&self, words: &str, mut messages: Value, image: bool) -> Result<AiOutput> {
+        let mut retried = false;
+        loop {
+            let out: AiOutput = self.chat(&chat_body(messages.clone(), "card", card_schema(image), 0.2)).await?;
+            let mut card = out.normalized();
+            let source = if words.is_empty() { card.image_text.clone() } else { words.to_string() };
+            // A word or two in a picture say nothing about its language.
+            if words.is_empty() && (retried || source.chars().filter(|c| c.is_alphabetic()).count() < MIN_PICTURE_LETTERS) {
+                return Ok(card);
+            }
+            if language::same_script(&source, &format!("{} {}", card.title, card.description)) {
+                return Ok(card);
+            }
+            tracing::info!("card in another language than the note, retried before: {retried}");
+            if retried {
+                card.title.clear();
+                card.description.clear();
+                card.tags.retain(|t| language::same_script(&source, t));
+                return Ok(card);
+            }
+            retried = true;
+            if let Some(list) = messages.as_array_mut() {
+                list.push(json!({"role": "assistant", "content": serde_json::to_string(&card).unwrap_or_default()}));
+                list.push(json!({"role": "user", "content": format!("This is a translation. {} Return the card again.", language::rule(&source))}));
+            }
+        }
     }
 
     /// PNG bytes with VLM_IMAGE_PX on the long side. Smaller images are enlarged
@@ -645,11 +687,6 @@ impl Ai {
             Ok(b) if ok => Ok(b),
             _ => Ok(tokio::fs::read(png).await?),
         }
-    }
-
-    async fn card(&self, messages: Value, image: bool) -> Result<AiOutput> {
-        let out: AiOutput = self.chat(&chat_body(messages, "card", card_schema(image), 0.2)).await?;
-        Ok(out.normalized())
     }
 
     async fn chat<T: serde::de::DeserializeOwned>(&self, body: &Value) -> Result<T> {
@@ -721,14 +758,14 @@ fn image_intro(comment: Option<&str>) -> String {
     }
 }
 
-fn system_prompt(known_tags: &[String], image: bool, fallback_lang: &str) -> String {
+fn system_prompt(known_tags: &[String], image: bool, language_rule: &str) -> String {
     let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
     let rule = if image {
         "- \"image_text\": the important readable text in the screenshot (headings, key lines), up to ~500 characters, for search."
     } else {
         ""
     };
-    PROMPT.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule).replace("{{FALLBACK_LANG}}", fallback_lang)
+    PROMPT.replace("{{TAGS}}", &tags).replace("{{IMAGE_TEXT_RULE}}", rule).replace("{{LANGUAGE_RULE}}", language_rule)
 }
 
 fn card_schema(image: bool) -> Value {
@@ -824,12 +861,12 @@ mod tests {
 
     #[test]
     fn prompt_lists_tags_and_image_rule() {
-        let p = system_prompt(&["work".into(), "дом".into()], true, "Spanish");
+        let p = system_prompt(&["work".into(), "дом".into()], true, "Write in Spanish.");
         assert!(p.contains("Existing tags: work, дом"));
         assert!(p.contains("\"image_text\""));
         assert!(!p.contains("{{"));
-        assert!(p.contains("use Spanish"));
-        let p = system_prompt(&[], false, "English");
+        assert!(p.contains("Write in Spanish."));
+        let p = system_prompt(&[], false, "Write in English.");
         assert!(p.contains("(none yet)"));
         assert!(!p.contains("image_text"));
     }

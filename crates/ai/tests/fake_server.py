@@ -6,6 +6,7 @@ Speaks just enough of both APIs: GET /health, POST /v1/chat/completions
 Behaviour is steered by the request content:
   BADJSON in the prompt -> content that is not JSON
   CRASH in the prompt   -> process exits without answering
+  TRANSLATE in the prompt -> an English card; STUBBORN as well -> also when asked again
   REMIND in the audio   -> the transcript asks for a reminder in 30 minutes
 A model file with the content "slow" never finishes loading.
 """
@@ -70,6 +71,8 @@ class H(BaseHTTPRequestHandler):
             "description": "echo: " + str(len(prompt)),
             "tags": ["Покупки", "покупки", "дом"],
         }
+        if "TRANSLATE" in prompt and ("STUBBORN" in prompt or "This is a translation" not in prompt):
+            card.update(title="Buy milk", description="", tags=["shopping", "дом"])
         if "image_text" in schema["properties"]:
             card["image_text"] = "checkout 5xx"
         content = "not json" if "BADJSON" in prompt else json.dumps(card, ensure_ascii=False)
