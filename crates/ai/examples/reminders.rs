@@ -59,6 +59,13 @@ const CASES: &[(&str, &str)] = &[
     ("напоминай каждые 15 минут проверять духовку", "2026-12-12T21:55 15 minute"),
     ("Напоминаем мне каждые полчаса убрать в комнате.", "2026-12-12T22:10 30 minute"),
     ("Remind me every half an hour to clean my room.", "2026-12-12T22:10 30 minute"),
+    ("Напомним мне убраться в комнате завтра.\n Напоминаю мне примерно каждый час.", "2026-12-13T09:00 1 hour"),
+    ("Напоминай мне завтра каждые два часа пить воду", "2026-12-13T09:00 2 hour"),
+    ("Завтра с 10 утра напоминай каждые полчаса разминаться", "2026-12-13T10:00 30 minute"),
+    ("Remind me tomorrow every hour to check the server", "2026-12-13T09:00 1 hour"),
+    ("Starting Monday at 8 remind me every two days to water the plants", "2026-12-14T08:00 2 day"),
+    ("Каждый день болит голова, напомни завтра в 10 записаться к врачу", "2026-12-13T10:00"),
+    ("Recuérdame mañana cada dos horas beber agua", "2026-12-13T09:00 2 hour"),
     ("каждые полчаса напоминай пить воду", "2026-12-12T22:10 30 minute"),
     ("напоминай каждые полтора часа вставать", "2026-12-12T23:10 90 minute"),
     ("Call my mom. Remind me every hour", "2026-12-12T22:40 1 hour"),
@@ -94,7 +101,7 @@ async fn main() {
             wrong += 1;
             println!("WRONG {text}\n   want {want}\n   got  {got}\n   {spoken:?}");
         } else {
-            println!("ok    {:.1}s {text}", t.elapsed().as_secs_f32());
+            println!("ok    {:.1}s {text:?}", t.elapsed().as_secs_f32());
         }
     }
     println!("{:.1}s on average", total.elapsed().as_secs_f32() / CASES.len() as f32);

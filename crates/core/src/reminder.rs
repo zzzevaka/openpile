@@ -179,14 +179,20 @@ impl Spoken {
             if self.repeat_words.trim().is_empty() && RepeatUnit::parse(&self.repeat).is_some() {
                 self.repeat_words = "every".into(); // not quoted, but said
             }
-            if !self.repeat_words.trim().is_empty() && RepeatUnit::parse(&self.repeat).is_none() {
-                // "Every hour" reported only as a delay, "every Friday" only as a day.
+            if let Some((every, unit)) = interval(&self.repeat_words) {
+                (self.every, self.repeat) = (every, unit.as_str().into());
+            } else if !self.repeat_words.trim().is_empty() && RepeatUnit::parse(&self.repeat).is_none() {
+                // In a form or a language that `interval` does not know.
                 (self.every, self.repeat) = match self.when {
                     SpokenWhen::Delay => (self.amount, self.unit.clone()),
-                    _ if WEEKDAYS.contains(&self.day.as_str()) => (1, "week".into()),
                     _ => (1, "day".into()),
                 };
             }
+        }
+        // "Tomorrow every two hours" reported as a delay of two hours.
+        if self.when == SpokenWhen::Delay && says_tomorrow(&self.time_words) {
+            self.when = SpokenWhen::Clock;
+            self.day = "tomorrow".into();
         }
         if self.when != SpokenWhen::Delay {
             self.time = half_of_day(&self.time_words.to_lowercase(), &self.time).unwrap_or(self.time);
@@ -299,6 +305,77 @@ impl Spoken {
             _ => return None,
         })
     }
+}
+
+fn tokens(words: &str) -> Vec<String> {
+    words.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+}
+
+fn says_tomorrow(words: &str) -> bool {
+    let said = tokens(words);
+    said.iter().enumerate().any(|(i, w)| match w.as_str() {
+        "завтра" | "tomorrow" => true,
+        "mañana" => i == 0 || said[i - 1] != "la", // "por la mañana" is the morning
+        _ => false,
+    })
+}
+
+/// The interval in words such as "примерно каждые два часа" or "every other day".
+/// None if it is not clear: then the model's own reading counts.
+fn interval(words: &str) -> Option<(i64, RepeatUnit)> {
+    const NUMBERS: [(&str, i64); 34] = [
+        ("два", 2), ("две", 2), ("второй", 2), ("вторую", 2), ("two", 2), ("other", 2), ("second", 2), ("dos", 2),
+        ("три", 3), ("третий", 3), ("three", 3), ("third", 3), ("tres", 3),
+        ("четыре", 4), ("four", 4), ("cuatro", 4),
+        ("пять", 5), ("five", 5), ("cinco", 5),
+        ("шесть", 6), ("six", 6), ("seis", 6),
+        ("десять", 10), ("ten", 10), ("diez", 10),
+        ("пятнадцать", 15), ("fifteen", 15), ("quince", 15),
+        ("двадцать", 20), ("twenty", 20), ("veinte", 20),
+        ("тридцать", 30), ("thirty", 30), ("treinta", 30),
+    ];
+    const UNITS: [(&str, RepeatUnit); 36] = [
+        ("мин", RepeatUnit::Minute), ("minut", RepeatUnit::Minute),
+        ("час", RepeatUnit::Hour), ("hour", RepeatUnit::Hour), ("hora", RepeatUnit::Hour),
+        ("день", RepeatUnit::Day), ("дня", RepeatUnit::Day), ("дней", RepeatUnit::Day), ("day", RepeatUnit::Day), ("día", RepeatUnit::Day),
+        ("утр", RepeatUnit::Day), ("вечер", RepeatUnit::Day), ("morning", RepeatUnit::Day), ("evening", RepeatUnit::Day),
+        ("недел", RepeatUnit::Week), ("week", RepeatUnit::Week), ("semana", RepeatUnit::Week),
+        ("понедельник", RepeatUnit::Week), ("вторник", RepeatUnit::Week), ("сред", RepeatUnit::Week), ("четверг", RepeatUnit::Week),
+        ("пятниц", RepeatUnit::Week), ("суббот", RepeatUnit::Week), ("воскресень", RepeatUnit::Week),
+        ("monday", RepeatUnit::Week), ("tuesday", RepeatUnit::Week), ("wednesday", RepeatUnit::Week), ("thursday", RepeatUnit::Week),
+        ("friday", RepeatUnit::Week), ("saturday", RepeatUnit::Week), ("sunday", RepeatUnit::Week), ("lunes", RepeatUnit::Week),
+        ("viernes", RepeatUnit::Week),
+        ("месяц", RepeatUnit::Month), ("month", RepeatUnit::Month), ("mes", RepeatUnit::Month),
+    ];
+    let said = tokens(words);
+    let from = said.iter().position(|w| w.starts_with("кажд") || matches!(w.as_str(), "every" | "cada" | "раз"))?;
+    let mut every = 1;
+    let mut half = false;
+    // The first unit after "every": "every day at 3 hours" is a day.
+    for (i, w) in said.iter().enumerate().skip(from + 1).take(5) {
+        match w.as_str() {
+            "полчаса" => return Some((30, RepeatUnit::Minute)),
+            "полтора" | "полторы" => {
+                return said.get(i + 1).filter(|n| n.starts_with("час")).map(|_| (90, RepeatUnit::Minute));
+            }
+            "half" | "media" => half = true,
+            _ => {}
+        }
+        if let Ok(n) = w.parse::<i64>() {
+            every = n;
+        } else if let Some((_, n)) = NUMBERS.iter().find(|(name, _)| name == w) {
+            every = *n;
+        } else if let Some((_, unit)) = UNITS.iter().find(|(stem, _)| w.starts_with(stem)) {
+            let and_a_half = said.get(i + 1).zip(said.get(i + 2)).is_some_and(|(a, b)| a == "and" && (b == "a" || b == "half"));
+            return match (unit, half) {
+                (RepeatUnit::Hour, true) => Some((30, RepeatUnit::Minute)),
+                (_, true) => None,
+                (RepeatUnit::Hour, false) if and_a_half => Some((90, RepeatUnit::Minute)),
+                _ => Some((every, *unit)),
+            };
+        }
+    }
+    None
 }
 
 /// "В три часа дня" as 03:00, or "at 10" as 22:00. None: nothing to correct.
@@ -472,6 +549,46 @@ mod tests {
         let unquoted = Spoken { time_words: String::new(), repeat: "day".into(), every: 1, ..clock("", "") };
         assert_eq!(resolve(unquoted.clone(), "напоминай каждый день").unwrap().0, "2026-12-13T09:00:00");
         assert_eq!(resolve(unquoted, "напомни про отчёт"), None, "an invented repeat");
+    }
+
+    #[test]
+    fn interval_is_read_from_the_words() {
+        use RepeatUnit::*;
+        for (words, want) in [
+            ("примерно каждый час", Some((1, Hour))),
+            ("каждые два часа", Some((2, Hour))),
+            ("раз в 3 часа", Some((3, Hour))),
+            ("каждые полчаса", Some((30, Minute))),
+            ("каждые полтора часа", Some((90, Minute))),
+            ("каждые 15 минут", Some((15, Minute))),
+            ("раз в две недели", Some((2, Week))),
+            ("каждую пятницу в 18:00", Some((1, Week))),
+            ("каждый день в 3 часа", Some((1, Day))),
+            ("каждое утро", Some((1, Day))),
+            ("каждый месяц", Some((1, Month))),
+            ("every half an hour", Some((30, Minute))),
+            ("every hour and a half", Some((90, Minute))),
+            ("every other day", Some((2, Day))),
+            ("every Monday at 10", Some((1, Week))),
+            ("cada dos horas", Some((2, Hour))),
+            ("cada media hora", Some((30, Minute))),
+            ("every", None),
+            ("every now and then", None),
+            ("завтра", None),
+        ] {
+            assert_eq!(interval(words), want, "{words}");
+        }
+    }
+
+    #[test]
+    fn repeats_can_start_tomorrow() {
+        let said = |s: Spoken, text: &str| spoken(s.checked(text)).unwrap();
+        let unfinished = Spoken { time_words: "завтра".into(), repeat_words: "примерно каждый час".into(), ..clock("tomorrow", "") };
+        let want = ("2026-12-13T09:00:00".to_string(), Some(Repeat { every: 1, unit: RepeatUnit::Hour }));
+        assert_eq!(said(unfinished, "убраться завтра, напоминай каждый час"), want);
+        let as_delay = Spoken { time_words: "tomorrow every hour".into(), repeat_words: "every hour".into(), ..delay(1, "hour") };
+        assert_eq!(said(as_delay, "remind me tomorrow every hour"), want);
+        assert!(says_tomorrow("mañana cada dos horas") && !says_tomorrow("por la mañana") && !says_tomorrow("послезавтра"));
     }
 
     #[test]
