@@ -3,7 +3,9 @@ import AVFoundation
 @MainActor @Observable
 final class Recorder {
     private(set) var isRecording = false
-    private(set) var level: Float = 0
+    /// The loudest moments lately, 0 to 1, the newest last.
+    private(set) var wave = Recorder.silence
+    private static let silence = [Float](repeating: 0, count: 48)
     private(set) var seconds: TimeInterval = 0
     @ObservationIgnored private var recorder: AVAudioRecorder?
 
@@ -18,6 +20,7 @@ final class Recorder {
             return true
         }
         self.recorder = recorder
+        (wave, seconds) = (Self.silence, 0)
         isRecording = true
         return true
     }
@@ -44,7 +47,8 @@ final class Recorder {
     func update() {
         guard let recorder else { return }
         recorder.updateMeters()
-        level = max(0, 1 + recorder.averagePower(forChannel: 0) / 50)
+        // From decibels to the share of the full scale, as the Mac app has it.
+        wave = wave.dropFirst() + [min(1, pow(10, recorder.peakPower(forChannel: 0) / 20))]
         seconds = recorder.currentTime
     }
 

@@ -33,7 +33,7 @@ struct ComposeView: View {
                 }
                 .padding()
             }
-            .safeAreaInset(edge: .bottom) { sources.padding() }
+            .safeAreaInset(edge: .bottom) { sources.frame(height: 52).padding() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -63,13 +63,7 @@ struct ComposeView: View {
         if noMicrophone {
             Button("Allow the microphone in Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
         } else if recorder.isRecording {
-            HStack(spacing: 16) {
-                Text(Duration.seconds(recorder.seconds), format: .time(pattern: .minuteSecond)).monospacedDigit()
-                Capsule().fill(.red).frame(height: 6).scaleEffect(x: 0.1 + 0.9 * CGFloat(recorder.level), anchor: .leading)
-                    .animation(.linear(duration: 0.1), value: recorder.level)
-                Button("Stop", systemImage: "stop.fill") { Task { await insertRecording() } }
-                    .labelStyle(.iconOnly).buttonStyle(.borderedProminent).buttonBorderShape(.circle).controlSize(.large).tint(.red)
-            }
+            RecordingPill(recorder: recorder) { recorder.stop(keep: false) } save: { Task { await insertRecording() } }
         } else if transcribing {
             ProgressView("Transcribing…").frame(maxWidth: .infinity)
         } else {
@@ -86,12 +80,11 @@ struct ComposeView: View {
     private func icon(_ symbol: String) -> some View { Image(systemName: symbol).font(.title3).frame(width: 30, height: 34) }
 
     private func record() {
-        focused = false
         recording = Task {
             do { noMicrophone = try await !recorder.start() } catch { stack.error = error.localizedDescription }
             while !Task.isCancelled, recorder.isRecording {
                 recorder.update()
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(90))
             }
         }
     }
@@ -122,5 +115,55 @@ struct ComposeView: View {
             if !words.isEmpty || picture != nil { stack.addNote(words, picture: picture) }
             dismiss()
         }
+    }
+}
+
+/// The same as on the Mac (mac/src/Recorder.tsx): time, a live waveform, discard and save.
+private struct RecordingPill: View {
+    let recorder: Recorder
+    let discard: () -> Void
+    let save: () -> Void
+    @State private var dimmed = false
+
+    private static let red = Color(red: 1, green: 0.27, blue: 0.23)
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle().fill(Self.red).frame(width: 9, height: 9).opacity(dimmed ? 0.35 : 1)
+                .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: dimmed)
+            Text(Duration.seconds(recorder.seconds), format: .time(pattern: .minuteSecond))
+                .font(.system(size: 16, weight: .semibold)).monospacedDigit().frame(minWidth: 40, alignment: .leading)
+            waveform
+            button("xmark", .white.opacity(0.12), "Discard recording", action: discard)
+            button("checkmark", Self.red, "Finish recording", action: save)
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, 18).padding(.trailing, 8)
+        .frame(height: 52)
+        .background(Color(white: 0.11), in: .capsule)
+        .onAppear { dimmed = true }
+    }
+
+    /// New bars come in on the right, those that do not fit leave on the left.
+    private var waveform: some View {
+        Color.clear.frame(height: 30).overlay(alignment: .trailing) {
+            HStack(spacing: 2) {
+                ForEach(recorder.wave.indices, id: \.self) { i in
+                    // Speech peaks sit well below 1: a square root keeps quiet speech visible.
+                    let height = 3 + CGFloat(recorder.wave[i].squareRoot()) * 25
+                    Capsule().fill(.white.opacity(0.78)).frame(width: 3, height: height).animation(.linear(duration: 0.07), value: height)
+                }
+            }
+            .fixedSize()
+        }
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
+    private func button(_ symbol: String, _ color: Color, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36).background(color, in: .circle)
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
     }
 }
