@@ -55,11 +55,6 @@ struct AppTests {
     @Test func shortNotesHaveALanguage() {
         #expect(AppleModel.language(of: "buy milk") == "English")
         #expect(AppleModel.language(of: "Comprar pan y leche") == "Spanish")
-        for known in ["buy milk", "Email Tom", "ok", "4471", "Llamar a Carlos", "Call Мария about the contract", "买牛奶"] {
-            #expect(AppleModel.unknownLanguage(of: known) == nil, "\(known)")
-        }
-        #expect(AppleModel.unknownLanguage(of: "проверить логи в Grafana") == "Russian")
-        #expect(AppleModel.unknownLanguage(of: "Zadzwonić do mamy jutro rano") == "Polish")
     }
 
     @Test func textInAPictureIsRead() async throws {

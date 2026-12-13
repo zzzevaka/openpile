@@ -147,12 +147,18 @@ final class Stack {
             guard model != oldValue else { return }
             change {
                 try core.run("set_setting", ["key": Self.modelKey, "value": model.rawValue])
+                languageRefused = false
                 for item in items where item.lacksCard { try core.run("redo_note", ["id": item.id]) }
             }
             activate()
         }
     }
     private static let modelKey = "card_model"
+
+    /// The model has refused a note for its language: time to offer another one.
+    var languageRefused = UserDefaults.standard.bool(forKey: "languageRefused") {
+        didSet { UserDefaults.standard.set(languageRefused, forKey: "languageRefused") }
+    }
 
     /// The app has come to the front.
     func activate() {

@@ -97,7 +97,6 @@ final class Processor {
         guard !words.isEmpty,
               let question = try core.ask("ask_card", about.merging(["fallback_lang": "English", "language": AppleModel.language(of: words)]) { $1 }, as: Question.self)
         else { return (none, choice.rawValue) }
-        if choice == .apple, AppleModel.unknownLanguage(of: words) != nil { return (none, choice.rawValue) }
         guard services.modelReady(choice) else {
             // What has been read or heard is worth keeping.
             if job.kind != .text { return (none, Self.noModel) }
@@ -119,6 +118,7 @@ final class Processor {
             return (none, choice.rawValue)
         } catch {
             print("no card: \(error)")
+            if AppleModel.isUnknownLanguage(error) { stack.languageRefused = true }
             // What has been read or heard is worth keeping without a card.
             if AppleModel.isFinal(error) || (job.kind != .text && !claimed.canRetry) { return (none, choice.rawValue) }
             throw CoreError(message: Self.modelMissing)
@@ -129,7 +129,7 @@ final class Processor {
     private func remind(_ job: Job, _ words: String) async {
         do {
             let choice = stack.model
-            guard services.modelReady(choice), choice != .apple || AppleModel.unknownLanguage(of: words) == nil,
+            guard services.modelReady(choice),
                   let question = try core.ask("ask_reminder", ["text": words, "model": choice.family], as: Question.self)
             else { return }
             let answer = try await services.model(choice, question).reminder(question.user)

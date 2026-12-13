@@ -5,8 +5,6 @@ struct Missing: View {
     /// nil in Settings itself.
     var openSettings: (() -> Void)?
     @Environment(Stack.self) private var stack
-    /// Languages that the user does without.
-    @AppStorage("languagesWithoutCards") private var ignored = ""
     private let speech = ModelFile.speech
     @Environment(\.openURL) private var openURL
 
@@ -24,11 +22,11 @@ struct Missing: View {
                 Download(model: file, reason: "\(stack.model.name) runs on the iPhone and has to be downloaded once, on Wi-Fi.")
             }
         }
-        if let openSettings, let language = unknownLanguage {
-            Banner(title: "No titles, tags and reminders in \(language)", symbol: "character.bubble") {
-                Text("Apple Intelligence does not know \(language). You can choose another model for the notes.")
+        if let openSettings, stack.languageRefused {
+            Banner(title: "Some notes got no title and tags", symbol: "character.bubble") {
+                Text("\(stack.model.name) does not know their language. You can choose another model.")
                 Button("Choose a model", action: openSettings).buttonStyle(.borderedProminent)
-                Button("Not now") { ignored += language + "," }.buttonStyle(.borderless)
+                Button("Not now") { stack.languageRefused = false }.buttonStyle(.borderless)
             }
         }
         if stack.model == .apple, let problem = AppleModel.problem {
@@ -47,13 +45,6 @@ struct Missing: View {
                 }
             }
         }
-    }
-
-    /// Of a note that has no card for that reason.
-    private var unknownLanguage: String? {
-        guard stack.model == .apple else { return nil }
-        let languages = stack.items.lazy.filter(\.lacksCard).compactMap { AppleModel.unknownLanguage(of: $0.words) }
-        return languages.first { !ignored.split(separator: ",").map(String.init).contains($0) }
     }
 
     /// Apps can only open their own page there.
