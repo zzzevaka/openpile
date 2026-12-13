@@ -2,17 +2,12 @@ import UIKit
 
 /// What runs outside the core; tests put their own in place.
 struct Services {
-    /// Qwen needs the GPU, which an app in the background does not get: a note from the
-    /// Action button waits until the app is opened.
-    var modelReady: @MainActor (Question.Model) -> Bool = {
-        $0 == .apple ? AppleModel.isReady : ModelFile.qwenFile != nil && UIApplication.shared.applicationState != .background
-    }
-    var model: (Question) async throws -> any CardModel = { question in
-        if question.model == .apple { return AppleModel(instructions: question.system) }
-        guard let file = ModelFile.qwenFile else { throw MissingModel(Processor.modelMissing) }
+    var modelReady: @MainActor (CardModelChoice) -> Bool = { $0.isReady }
+    var model: @MainActor (CardModelChoice, Question) async -> any CardModel = { choice, question in
+        guard let file = choice.file else { return AppleModel(instructions: question.system) }
         // Both models at once do not fit into the memory of a phone.
         await Speech.shared.unload()
-        return QwenModel(file: file, question: question)
+        return QwenModel(file: file.url, question: question)
     }
     var transcribe: (URL) async throws -> String = { try await Speech.shared.transcribe($0) }
     var readPicture: (URL) async throws -> String = { try await ScreenText.read($0) }
@@ -29,8 +24,8 @@ final class Processor {
     nonisolated static let modelMissing = "model unavailable"
     nonisolated static let speechMissing = "speech model missing"
 
-    /// Kept instead of the name of the model while it is missing; `Stack.activate` runs the note again.
-    nonisolated static func missing(_ model: Question.Model) -> String { "no \(model.rawValue)" }
+    /// Kept instead of the name of the model while it was missing; `Stack.activate` runs the note again.
+    nonisolated static let noModel = "none"
 
     private unowned let stack: Stack
     private let services: Services
@@ -46,7 +41,8 @@ final class Processor {
         guard running == nil else { return }
         // Some more seconds if the user leaves right after a capture.
         let background = UIApplication.shared.beginBackgroundTask()
-        running = Task {
+        running = Task { [stack] in
+            defer { withExtendedLifetime(stack) {} }
             await runAll()
             await Speech.shared.unload()
             await Qwen.shared.unload()
@@ -61,7 +57,7 @@ final class Processor {
 
     /// Until no note is waiting.
     func runAll() async {
-        while let claimed = try? core.ask("claim", as: Claimed.self) {
+        while stack.model.canRunNow, let claimed = try? core.ask("claim", as: Claimed.self) {
             stack.reload()
             await run(claimed)
             stack.reload()
@@ -94,15 +90,17 @@ final class Processor {
     /// The card and the name of its model. Without a card the note shows its own words.
     private func card(for claimed: Claimed, transcript: String?, pictureText: String?) async throws -> (Card, model: String) {
         let job = claimed.job
+        let choice = stack.model
         let none = Card(imageText: pictureText ?? "")
         let about: [String: (any Encodable)?] = ["job": job, "transcript": transcript, "picture_text": pictureText]
         let words = [transcript, job.contentText, pictureText].compactMap { $0 }.first { !$0.isEmpty } ?? ""
         guard !words.isEmpty,
               let question = try core.ask("ask_card", about.merging(["fallback_lang": "English", "language": AppleModel.language(of: words)]) { $1 }, as: Question.self)
-        else { return (none, "none") }
-        guard services.modelReady(question.model) else {
-            // What has been read or heard is worth keeping. Qwen is optional, so nothing has failed without it.
-            if job.kind != .text || question.model == .qwen { return (none, Self.missing(question.model)) }
+        else { return (none, choice.rawValue) }
+        if choice == .apple, AppleModel.unknownLanguage(of: words) != nil { return (none, choice.rawValue) }
+        guard services.modelReady(choice) else {
+            // What has been read or heard is worth keeping.
+            if job.kind != .text { return (none, Self.noModel) }
             throw MissingModel(Self.modelMissing)
         }
 
@@ -111,18 +109,18 @@ final class Processor {
             var again: String?
         }
         do {
-            let model = try await services.model(question)
+            let model = await services.model(choice, question)
             var answer = try await model.card(question.user)
             for retried in [false, true] {
                 let checked = try core.ask("check_card", about.merging(["answer": answer, "retried": retried]) { $1 }, as: Checked.self)
-                if let card = checked?.card { return (card, question.model.rawValue) }
+                if let card = checked?.card { return (card, choice.rawValue) }
                 answer = try await model.card(checked?.again ?? "")
             }
-            return (none, question.model.rawValue)
+            return (none, choice.rawValue)
         } catch {
             print("no card: \(error)")
             // What has been read or heard is worth keeping without a card.
-            if AppleModel.isFinal(error) || (job.kind != .text && !claimed.canRetry) { return (none, question.model.rawValue) }
+            if AppleModel.isFinal(error) || (job.kind != .text && !claimed.canRetry) { return (none, choice.rawValue) }
             throw CoreError(message: Self.modelMissing)
         }
     }
@@ -130,10 +128,12 @@ final class Processor {
     /// A failure here only costs the reminder, not the card.
     private func remind(_ job: Job, _ words: String) async {
         do {
-            guard let question = try core.ask("ask_reminder", ["text": words], as: Question.self), services.modelReady(question.model)
+            let choice = stack.model
+            guard services.modelReady(choice), choice != .apple || AppleModel.unknownLanguage(of: words) == nil,
+                  let question = try core.ask("ask_reminder", ["text": words, "model": choice.family], as: Question.self)
             else { return }
-            let answer = try await services.model(question).reminder(question.user)
-            let set = try core.ask("check_reminder", ["id": job.itemId, "text": words, "answer": answer], as: Bool.self)
+            let answer = try await services.model(choice, question).reminder(question.user)
+            let set = try core.ask("check_reminder", ["id": job.itemId, "text": words, "answer": answer, "model": choice.family], as: Bool.self)
             if set == true {
                 stack.reload()
                 // Not waited for: the question about notifications must not hold up the card.

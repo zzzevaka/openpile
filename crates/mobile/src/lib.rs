@@ -23,6 +23,14 @@ use serde_json::{json, Value};
 const MAX_INPUT_CHARS: usize = 4_000;
 const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// The family of the model chosen in the app: each has its own form of a reminder.
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Model {
+    Apple,
+    Qwen,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Request {
@@ -49,15 +57,14 @@ enum Request {
     /// Seconds until the next retry, or null.
     NextRetry,
     /// What to ask the model for the card. `language`: its English name, as the system
-    /// recognizes it. `model` is who to ask: "apple", or "qwen" for Cyrillic, since
-    /// Apple's knows no language written in it.
+    /// recognizes it.
     AskCard { job: Job, transcript: Option<String>, picture_text: Option<String>, fallback_lang: String, language: Option<String> },
     /// Its answer: `{"card": …}` to keep, or `{"again": message}`.
     CheckCard { job: Job, transcript: Option<String>, picture_text: Option<String>, answer: String, retried: bool },
     /// What to ask about a reminder, or null if the words do not mention one.
-    AskReminder { text: String },
+    AskReminder { text: String, model: Model },
     /// Its answer; true if a reminder has been set.
-    CheckReminder { id: String, text: String, answer: String },
+    CheckReminder { id: String, text: String, answer: String, model: Model },
     Complete { job: Job, card: AiOutput, transcript: Option<String>, model: String },
     Fail { job: Job, error: String, retry: bool },
     /// Failed jobs whose error starts with this run again.
@@ -123,20 +130,19 @@ impl Core {
             Request::CheckCard { job, transcript, picture_text, answer, retried } => {
                 check_card(&job, transcript.as_deref(), picture_text, &answer, retried)?
             }
-            Request::AskReminder { text } if prompts::mentions_reminder(&text) => {
-                let model = model_for(&text);
-                json!({
-                    "system": if model == QWEN { prompts::REMINDER } else { prompts::REMINDER_APPLE },
-                    "user": shortened(&text),
-                    "grammar": grammar::REMINDER,
-                    "model": model,
-                })
-            }
+            Request::AskReminder { text, model } if prompts::mentions_reminder(&text) => json!({
+                "system": match model {
+                    Model::Apple => prompts::REMINDER_APPLE,
+                    Model::Qwen => prompts::REMINDER,
+                },
+                "user": shortened(&text),
+                "grammar": grammar::REMINDER,
+            }),
             Request::AskReminder { .. } => Value::Null,
-            Request::CheckReminder { id, text: words, answer } => {
-                let spoken = match model_for(&words) {
-                    QWEN => parse::<Spoken>(&answer)?.checked(&words),
-                    _ => parse::<NamedSpoken>(&answer)?.checked(&words),
+            Request::CheckReminder { id, text: words, answer, model } => {
+                let spoken = match model {
+                    Model::Apple => parse::<NamedSpoken>(&answer)?.checked(&words),
+                    Model::Qwen => parse::<Spoken>(&answer)?.checked(&words),
                 };
                 json!(s.set_spoken_reminder(&id, &spoken).map_err(text)?)
             }
@@ -152,13 +158,6 @@ impl Core {
             Request::Requeue { error } => json!(s.requeue_failed(&error).map_err(text)?),
         })
     }
-}
-
-const APPLE: &str = "apple";
-const QWEN: &str = "qwen";
-
-fn model_for(text: &str) -> &'static str {
-    if prompts::language::is_cyrillic(text) { QWEN } else { APPLE }
 }
 
 fn text(e: impl std::fmt::Display) -> String {
@@ -180,7 +179,7 @@ fn parse<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, String> {
 
 fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tags: &[String], fallback_lang: &str, language: Option<&str>) -> Value {
     let words = transcript.or(job.content_text.as_deref()).map(shortened);
-    let (rule, message, seen_or_said) = match job.kind {
+    let (rule, message) = match job.kind {
         CaptureKind::Screenshot => {
             // The text is read by the system here, the model does not see the picture.
             let seen = shortened(picture_text.unwrap_or_default());
@@ -189,8 +188,7 @@ fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tag
                 _ => prompts::image_rule(words.as_deref(), fallback_lang),
             };
             let message = format!("{}\n\nText in the screenshot, line by line:\n{seen}\n\n({rule})", prompts::image_intro(words.as_deref()));
-            // What was said about a picture decides, if anything was.
-            (rule, message, words.unwrap_or(seen))
+            (rule, message)
         }
         kind => {
             let what = if kind == CaptureKind::Audio { "a voice memo transcript" } else { "a text note" };
@@ -200,14 +198,13 @@ fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tag
                 rule = rule.replace(&prompts::language::rule(&words), &prompts::language::rule_for(name));
             }
             let message = prompts::text_message(what, &words, &rule);
-            (rule, message, words)
+            (rule, message)
         }
     };
     json!({
         "system": prompts::system_prompt(prompts::CARD, tags, false, &rule),
         "user": message,
         "grammar": grammar::CARD,
-        "model": model_for(&seen_or_said),
     })
 }
 
@@ -247,9 +244,6 @@ mod tests {
         let q = ask(&c, json!({"do": "ask_card", "job": job, "fallback_lang": "English"}));
         assert!(q["system"].as_str().unwrap().contains("in Russian"));
         assert!(q["user"].as_str().unwrap().contains(words));
-        assert_eq!(q["model"], "qwen");
-        let q = ask(&c, json!({"do": "ask_reminder", "text": "Remind me tomorrow to call Мария"}));
-        assert_eq!(q["model"], "apple");
 
         let check = |answer: &str, retried: bool| ask(&c, json!({"do": "check_card", "job": job, "answer": answer, "retried": retried}));
         let translated = r#"{"title":"Pay the bill","description":"","tags":[]}"#;
@@ -258,10 +252,10 @@ mod tests {
         let good = check("```json\n{\"title\":\"оплатить счёт\",\"description\":\"\",\"tags\":[\"финансы\"]}\n```", false);
         assert_eq!(good["card"]["title"], "Оплатить счёт");
 
-        assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко"})).is_null());
-        assert!(!ask(&c, json!({"do": "ask_reminder", "text": words})).is_null());
+        assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко", "model": "qwen"})).is_null());
+        assert!(!ask(&c, json!({"do": "ask_reminder", "text": words, "model": "qwen"})).is_null());
         let answer = r#"{"a":"завтра утром","b":"","c":"clock","f":"tomorrow","g":"09:00"}"#;
-        assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer})), json!(true));
+        assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer, "model": "qwen"})), json!(true));
 
         ask(&c, json!({"do": "complete", "job": job, "card": good["card"], "model": "test"}));
         let item = &ask(&c, json!({"do": "list"}))[0];
@@ -301,7 +295,7 @@ mod tests {
         let at = now_ms() - 600_000;
         let id = ask(&c, json!({"do": "create", "kind": "text", "text": "Remind me in an hour to call Tom", "at": at}));
         let answer = apple(json!({"when": "in an hour", "kind": "delay", "amount": 1, "unit": "hour"}));
-        ask(&c, json!({"do": "check_reminder", "id": id, "text": "Remind me in an hour to call Tom", "answer": answer}));
+        ask(&c, json!({"do": "check_reminder", "id": id, "text": "Remind me in an hour to call Tom", "answer": answer, "model": "apple"}));
         let next = ask(&c, json!({"do": "get", "id": id}))["reminder"]["next_at"].as_i64().unwrap();
         assert!((next - at - 3_600_000).abs() < 2_000, "{next} {at}");
     }

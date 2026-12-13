@@ -22,11 +22,11 @@ struct ProcessorTests {
     let data = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     let model = FakeModel()
 
-    func stack(ready: Bool = true, russian: Bool = false, transcript: String = "", picture: String = "") -> Stack {
+    func stack(ready: Bool = true, transcript: String = "", picture: String = "") -> Stack {
         let model = model
         return Stack(data: data, services: Services(
-            modelReady: { $0 == .apple ? ready : russian },
-            model: { _ in model },
+            modelReady: { _ in ready },
+            model: { _, _ in model },
             transcribe: { _ in transcript },
             readPicture: { _ in picture },
             remindersChanged: { _, _ in }
@@ -57,19 +57,20 @@ struct ProcessorTests {
         #expect(model.asked.count == 2)
     }
 
-    @Test func russianGetsACardOnceQwenIsThere() async throws {
-        let item = try await put(.text, "Напомни завтра купить молоко", in: stack())
-        #expect(item.title == "Напомни завтра купить молоко")
-        #expect(item.lacksRussianCard && item.missing == nil)
+    @Test func aLanguageAppleDoesNotKnowWaitsForAnotherModel() async throws {
+        let stack = stack()
+        let item = try await put(.text, "Напомни завтра купить молоко", in: stack)
+        #expect(item.title == "Напомни завтра купить молоко" && item.lacksCard)
         #expect(model.asked.isEmpty)
         model.cards = [.success(#"{"title":"Купить молоко","description":"","tags":["покупки"]}"#)]
         model.reminder = #"{"a":"завтра","b":"","c":"clock","f":"tomorrow"}"#
-        let later = stack(russian: true)
-        try later.core.run("redo", ["model": Processor.missing(.qwen)])
-        await later.processor.runAll()
-        let done = try #require(later.items.first)
-        #expect(done.title == "Купить молоко" && !done.lacksRussianCard)
+        stack.model = .qwen3VL4B
+        await stack.processor.runAll()
+        for _ in 0..<50 where stack.items.first?.isProcessing == true { try await Task.sleep(for: .milliseconds(20)) }
+        let done = try #require(stack.items.first)
+        #expect(done.title == "Купить молоко" && !done.lacksCard)
         #expect(done.reminder?.start.hasSuffix("T09:00:00") == true)
+        #expect(self.stack().model == .qwen3VL4B, "kept")
     }
 
     @Test func aNoteWaitsForTheModel() async throws {
@@ -91,7 +92,7 @@ struct ProcessorTests {
         // The card follows when the model is there.
         model.cards = [.success(#"{"title":"Call Tom","description":"","tags":[]}"#)]
         let later = stack(transcript: transcript)
-        try later.core.run("redo", ["model": Processor.missing(.apple)])
+        try later.core.run("redo", ["model": Processor.noModel])
         await later.processor.runAll()
         #expect(later.items.first?.title == "Call Tom")
     }

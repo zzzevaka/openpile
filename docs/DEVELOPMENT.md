@@ -38,8 +38,8 @@ Signed with the Apple Development certificate from the keychain, so permissions 
 ## iPhone app (prototype)
 `ios/` is a SwiftUI app for iOS 26 and later on iPhones with Apple Intelligence. Everything runs on the phone:
 - storage, search, reminders, prompts: the Rust crates `core`, `storage` and `prompts`, through `crates/mobile` (JSON in and out)
-- cards and reminders: Apple's model (Foundation Models). It knows no Russian: notes in Cyrillic go to Qwen3-VL-4B with llama.cpp,
-  2.5 GB to download if wanted; without it they are kept and found, without a card
+- cards and reminders: the model chosen in Settings. Apple's (Foundation Models) is the default; it does not know every language, and
+  notes in the others are kept without a card. The others run with llama.cpp and are downloaded, so far Qwen3-VL-4B
 - text in screenshots: Vision. Voice: whisper.cpp, 0.6 GB to download in the app's settings
 - ways in: the share sheet, widgets that open the app, and one shortcut, Save Note, for the Action button: it does not open the app,
   the text is typed or dictated with the keyboard, and the latest pictures are offered to add
@@ -53,8 +53,8 @@ For a phone, put `DEVELOPMENT_TEAM = <team id>` into `ios/Config/Local.xcconfig`
 account the app stops opening after 7 days and has to be installed again.
 
 `zsh scripts/ios-evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac (macOS 26 with
-Apple Intelligence); `zsh scripts/ios-evals.sh reminders` counts how many of `crates/prompts/evals/reminders.tsv` both models get right;
-`QWEN=<file.gguf>` tries another model for Russian. The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
+Apple Intelligence); `zsh scripts/ios-evals.sh reminders` counts how many of `crates/prompts/evals/reminders.tsv` it gets right. With `QWEN=<file.gguf>` both
+try that model instead: do so before adding one to `CardModelChoice`. The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
 
 Not there yet: sync with the Mac, profiles, other interface languages.
 

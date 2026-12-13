@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Tries the iPhone app's prompts on this Mac (macOS 26, Apple Intelligence) with Apple's model and, in
-# Russian, with Qwen: the one of the Mac app, or the file in $QWEN.
+# Tries the iPhone app's prompts on this Mac with Apple's model (macOS 26, Apple Intelligence), or with
+# the Qwen in $QWEN, a .gguf file.
 # ios-evals.sh [note…]: cards and reminders, for a person to judge
 # ios-evals.sh reminders: how many of crates/prompts/evals/reminders.tsv it gets right
 set -euo pipefail

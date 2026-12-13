@@ -39,17 +39,17 @@ struct Checked: Decodable {
 }
 
 let core = try Core(database: URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
-/// Qwen as the Mac app has it, or the file in $QWEN.
+let qwen = ProcessInfo.processInfo.environment["QWEN"].map { URL(filePath: $0) }
+let family = qwen == nil ? "apple" : "qwen"
+
 func model(for question: Question) -> any CardModel {
-    if question.model == .apple { return AppleModel(instructions: question.system) }
-    let mac = URL.applicationSupportDirectory.appending(path: "app.putonstack.dev/models/hf/Qwen/Qwen3-VL-4B-Instruct-GGUF/Qwen3VL-4B-Instruct-Q4_K_M.gguf")
-    return QwenModel(file: ProcessInfo.processInfo.environment["QWEN"].map { URL(filePath: $0) } ?? mac, question: question)
+    if let qwen { QwenModel(file: qwen, question: question) } else { AppleModel(instructions: question.system) }
 }
 
 if CommandLine.arguments.dropFirst().first == "--answers" {
     // For crates/mobile/examples/reminders.rs: an answer per line.
     for note in CommandLine.arguments.dropFirst(2) {
-        let question = try core.ask("ask_reminder", ["text": note], as: Question.self)
+        let question = try core.ask("ask_reminder", ["text": note, "model": family], as: Question.self)
         let answer: String? = if let question { try? await model(for: question).reminder(question.user) } else { nil }
         print((answer ?? "").replacingOccurrences(of: "\n", with: " "))
     }
@@ -76,9 +76,9 @@ for note in CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFi
         }
     } catch { print("   no card, final \(AppleModel.isFinal(error)): \(error)") }
     do {
-        if let question = try core.ask("ask_reminder", ["text": note], as: Question.self) {
+        if let question = try core.ask("ask_reminder", ["text": note, "model": family], as: Question.self) {
             let answer = try await model(for: question).reminder(question.user)
-            try core.run("check_reminder", ["id": job.itemId, "text": note, "answer": answer])
+            try core.run("check_reminder", ["id": job.itemId, "text": note, "answer": answer, "model": family])
             let set = try core.ask("get", ["id": job.itemId], as: Item.self)?.reminder
             print("   \(answer)\n   reminder: \(set.map { "\($0.start) \($0.repeat.map { "every \($0.every) \($0.unit)" } ?? "once")" } ?? "none")")
         }

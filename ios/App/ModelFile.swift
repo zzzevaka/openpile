@@ -10,12 +10,11 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
         "ggml-large-v3-turbo-q5_0.bin", size: 574_041_195, sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         from: "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1"
     )
-    /// Cards and reminders in Russian.
-    static let qwen = ModelFile(
+    static let qwen3VL4B = ModelFile(
         "Qwen3VL-4B-Instruct-Q4_K_M.gguf", size: 2_497_281_664, sha256: "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a",
         from: "Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/1cd86afb9a95c410a6038ab3b40d8b578c892266"
     )
-    static let all = [speech, qwen]
+    static let all = [speech, qwen3VL4B]
 
     nonisolated let size: Int64
     nonisolated private let name: String
@@ -26,17 +25,22 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
     private init(_ name: String, size: Int64, sha256: String, from repository: String) {
         (self.name, self.size, self.sha256) = (name, size, sha256)
         source = URL(string: "https://huggingface.co/\(repository)/\(name)")!
-        isReady = Self.file(source.pathExtension) != nil
+        let file = Self.folder.appending(path: name)
+        isReady = FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) || (name.hasSuffix(".bin") && Self.speechFile != nil)
     }
 
-    /// Any model of the same kind in the folder will do, so that another one can be tried.
-    nonisolated private static func file(_ type: String) -> URL? {
+    nonisolated var url: URL { Self.folder.appending(path: name) }
+
+    /// Any whisper.cpp model in the folder will do, so that a smaller one can be tried.
+    nonisolated static var speechFile: URL? {
         let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        return files?.first { $0.pathExtension == type }
+        return files?.first { $0.pathExtension == "bin" }
     }
 
-    nonisolated static var speechFile: URL? { file("bin") }
-    nonisolated static var qwenFile: URL? { file("gguf") }
+    func delete() {
+        try? FileManager.default.removeItem(at: url)
+        isReady = false
+    }
 
     private(set) var isReady: Bool
     /// 0 to 1 while downloading.

@@ -2,12 +2,12 @@ import SwiftUI
 
 /// What the app still needs and how to get it. Nothing when everything is there.
 struct Missing: View {
-    /// In Settings: also what the user does not need or want.
-    var all = false
+    /// nil in Settings itself.
+    var openSettings: (() -> Void)?
     @Environment(Stack.self) private var stack
-    @AppStorage("noRussian") private var noRussian = false
+    /// Languages that the user does without.
+    @AppStorage("languagesWithoutCards") private var ignored = ""
     private let speech = ModelFile.speech
-    private let qwen = ModelFile.qwen
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -16,13 +16,19 @@ struct Missing: View {
                 Download(model: speech, reason: "Speech recognition runs on the iPhone and has to be downloaded once, on Wi-Fi.")
             }
         }
-        if !qwen.isReady, all || qwen.progress != nil || (!noRussian && stack.items.contains(where: \.lacksRussianCard)) {
-            Banner(title: "No titles, tags and reminders in Russian", symbol: "character.bubble") {
-                Download(model: qwen, reason: "Apple Intelligence does not know Russian. Another model, Qwen, can do it on the iPhone. It is downloaded once, on Wi-Fi.")
-                if !all, qwen.progress == nil { Button("Not now") { noRussian = true }.buttonStyle(.borderless) }
+        if let file = stack.model.file, !file.isReady {
+            Banner(title: "No titles, tags and reminders yet", symbol: "sparkles") {
+                Download(model: file, reason: "\(stack.model.name) runs on the iPhone and has to be downloaded once, on Wi-Fi.")
             }
         }
-        if let problem = AppleModel.problem {
+        if let openSettings, let language = unknownLanguage {
+            Banner(title: "No titles, tags and reminders in \(language)", symbol: "character.bubble") {
+                Text("Apple Intelligence does not know \(language). You can choose another model for the notes.")
+                Button("Choose a model", action: openSettings).buttonStyle(.borderedProminent)
+                Button("Not now") { ignored += language + "," }.buttonStyle(.borderless)
+            }
+        }
+        if stack.model == .apple, let problem = AppleModel.problem {
             Banner(title: "No titles, tags and reminders yet", symbol: "sparkles") {
                 switch problem {
                 case .downloading:
@@ -40,13 +46,20 @@ struct Missing: View {
         }
     }
 
+    /// Of a note that has no card for that reason.
+    private var unknownLanguage: String? {
+        guard stack.model == .apple else { return nil }
+        let languages = stack.items.lazy.filter(\.lacksCard).compactMap { AppleModel.unknownLanguage(of: $0.words) }
+        return languages.first { !ignored.split(separator: ",").map(String.init).contains($0) }
+    }
+
     /// Apps can only open their own page there.
     private var settings: some View {
         Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(.bordered)
     }
 }
 
-private struct Download: View {
+struct Download: View {
     let model: ModelFile
     let reason: LocalizedStringKey
 

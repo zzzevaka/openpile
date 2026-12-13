@@ -24,6 +24,7 @@ final class Stack {
             try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
             core = try Core(database: data.appending(path: "putonstack.sqlite"))
             try core.run("recover")
+            model = try core.ask("get_setting", ["key": Self.modelKey], as: String.self).flatMap(CardModelChoice.init) ?? .apple
         } catch {
             fatalError("storage: \(error)")
         }
@@ -140,22 +141,26 @@ final class Stack {
 
     func process() { processor.wake() }
 
-    /// Notes from before Qwen were completed without a card. Once.
-    private func cardsForOldRussianNotes() {
-        let done = "russian_cards"
-        guard (try? core.ask("get_setting", ["key": done], as: String.self)) == nil else { return }
-        for item in items where item.lacksRussianCard { try? core.run("redo_note", ["id": item.id]) }
-        try? core.run("set_setting", ["key": done, "value": "done"])
+    /// For cards and reminders. Notes that the last one gave no card get another chance.
+    var model: CardModelChoice {
+        didSet {
+            guard model != oldValue else { return }
+            change {
+                try core.run("set_setting", ["key": Self.modelKey, "value": model.rawValue])
+                for item in items where item.lacksCard { try core.run("redo_note", ["id": item.id]) }
+            }
+            activate()
+        }
     }
+    private static let modelKey = "card_model"
 
     /// The app has come to the front.
     func activate() {
         takeInbox()
-        if services.modelReady(.apple) { try? core.run("requeue", ["error": Processor.modelMissing]) }
-        for model in [Question.Model.apple, .qwen] where services.modelReady(model) {
-            try? core.run("redo", ["model": Processor.missing(model)])
+        if services.modelReady(model) {
+            try? core.run("requeue", ["error": Processor.modelMissing])
+            try? core.run("redo", ["model": Processor.noModel])
         }
-        if services.modelReady(.qwen) { cardsForOldRussianNotes() }
         if ModelFile.speech.isReady { try? core.run("requeue", ["error": Processor.speechMissing]) }
         reload()
         process()
