@@ -13,29 +13,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  core:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: mac/package-lock.json
-      - run: npm ci
-        working-directory: mac
-      - run: npm test
-        working-directory: mac
-      # Also the type check. The Rust build embeds the result, so it comes first.
-      - run: npm run build
-        working-directory: mac
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - id: whisper
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/Frameworks
+          key: whisper-mac-${{ hashFiles('scripts/whisper.sh', 'app/Engines/**') }}
+      - if: steps.whisper.outputs.cache-hit != 'true'
+        run: zsh scripts/whisper.sh mac
+      # Apple's model and the microphone are not there; the tests put their own answers in place.
+      - run: >
+          xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStackMac
+          -destination 'platform=macOS' CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO
 
   iphone:
     runs-on: xcode-27
@@ -51,11 +62,11 @@ jobs:
       - id: whisper
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ios/Frameworks
-          key: whisper-simulator-${{ hashFiles('scripts/ios-engines.sh', 'scripts/runtime-sources.sh', 'ios/Engines/**') }}
+          path: app/Frameworks
+          key: whisper-simulator-${{ hashFiles('scripts/whisper.sh', 'app/Engines/**') }}
       - if: steps.whisper.outputs.cache-hit != 'true'
-        run: zsh scripts/ios-engines.sh simulator
+        run: zsh scripts/whisper.sh simulator
       # Apple's model and the microphone are not there; the tests put their own answers in place.
       - run: >
-          xcodebuild test -project ios/PutOnStack.xcodeproj -scheme PutOnStack
+          xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStack
           -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' -parallel-testing-enabled NO

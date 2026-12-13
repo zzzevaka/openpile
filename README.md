@@ -1,30 +1,42 @@
 # Put On Stack
 
-Minimalistic note picker without registrations and subscriptions.
+Minimalistic note picker for the Mac and the iPhone without registrations and subscriptions.
 
-- Create fast notes using text, audio records and screenshots.
-- Transcribe audio and screenshots using offline open-weight models.
-- MCP for AI agents
-- Hot-keys are supported so no need to open the app to put something on the stack.
-- Configure notifications or just ask the AI model to do it on your behalf.
+- Create fast notes using text, voice and pictures; on the Mac also from a part of the screen.
+- Voice becomes text with Whisper, pictures are read, and Apple Intelligence adds titles, tags and reminders. Everything happens on the device.
+- Ask for a reminder in your own words: "remind me tomorrow at 10 to call Mark".
+- Hotkeys on the Mac, the share sheet, a widget and Siri on the iPhone: no need to open the app to put something on the stack.
+- Keep what you always need as a permanent note, archive what is done.
+- MCP for AI agents.
 
-## Text note
-![Typing a note that asks for a reminder](docs/text.gif)
-
-## Audio note
-![Recording a voice note that asks for a reminder](docs/audio.gif)
-
-## Note from screenshot
-![Taking a screenshot and commenting on it](docs/screen.gif)
-
-## Installation
-Needs a Mac with Apple Silicon and macOS 14.5 or later.
+## Installation on the Mac
+Needs a Mac with Apple Silicon and macOS 26 or later. Titles, tags and reminders need Apple Intelligence and work in the languages it knows; other notes are kept as they are.
 
 1. Download the DMG from the [latest release](https://github.com/zzzevaka/put-on-stack/releases/latest), open it and drag **Put On Stack** to **Applications**.
 2. Open the app. macOS blocks the first start, because the app is not notarized by Apple: go to **System Settings → Privacy & Security**, find the message about Put On Stack and click **Open Anyway**.
-3. Click **download the models** in the app: 3.9 GB, once. After that everything works offline. Without the models it is a plain note-taking app; AI can also be turned off in Settings.
 
 macOS asks for access to the microphone, the screen and notifications when you first use them, and asks again after an update.
+
+| Hotkey | |
+|---|---|
+| ⌃⌥T | new note |
+| ⌃⌥R | record voice; again to finish |
+| ⌃⌥S | screenshot of a part of the screen |
+| ⌃⌥Space | show the stack |
+
+They can be changed in Settings.
+
+## iPhone
+The app has to be built with Xcode, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Needs iOS 26.
+
+## Agents (MCP)
+Agents on the Mac can read the notes and change their tags. Claude Code:
+
+```bash
+claude mcp add --scope user put-on-stack -- "/Applications/Put On Stack.app/Contents/MacOS/putonstack" mcp
+```
+
+[Other apps](docs/DEVELOPMENT.md#agents-mcp)
 
 ---
 Building from source and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)  
