@@ -17,8 +17,6 @@ struct Row: View {
                     Text("\(Image(systemName: "exclamationmark.circle")) \(missing)").font(.subheadline).foregroundStyle(.orange)
                 } else if item.jobStatus == "failed" {
                     Text(item.failure).font(.subheadline).foregroundStyle(.red).lineLimit(2)
-                } else if !item.preview.isEmpty {
-                    Text(item.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
                 HStack(spacing: 6) {
                     ForEach(item.tags) { tag in
@@ -26,7 +24,7 @@ struct Row: View {
                     }
                     Text(item.date, format: .dateTime.month(.abbreviated).day().hour().minute())
                     if let reminder = item.reminder, reminder.nextAt != nil, item.place != .archive {
-                        Text("\(Image(systemName: "bell")) \(reminder.label)")
+                        Image(systemName: "bell").accessibilityLabel(reminder.label)
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)

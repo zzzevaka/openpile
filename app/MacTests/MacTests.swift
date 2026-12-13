@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 import Testing
 @testable import PutOnStack
 
@@ -31,6 +32,8 @@ struct MacTests {
         #expect(Hotkey(kVK_ANSI_N, cmdKey | shiftKey).problem == nil)
         #expect(Hotkey(kVK_F6, 0).problem == nil)
         #expect(Hotkey(kVK_F6, 0).label == "F6")
-        #expect(Hotkey(kVK_Space).label == "⌃⌥␣")
+        #expect(Hotkey(kVK_Space).label == "⌃⌥Space")
+        #expect(Hotkey(kVK_Space).shortcut == KeyboardShortcut(.space, modifiers: [.control, .option]))
+        #expect(Hotkey(kVK_ANSI_T).shortcut?.key == "t")
     }
 }

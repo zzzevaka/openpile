@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 
 /// One combination of keys, as Carbon wants it.
 struct Hotkey: Codable, Hashable {
@@ -23,7 +24,7 @@ struct Hotkey: Codable, Hashable {
         kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20,
     ]
     private static let names = [
-        kVK_Space: "␣", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦", kVK_Escape: "⎋",
+        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦", kVK_Escape: "⎋",
         kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
         kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
     ]
@@ -34,6 +35,21 @@ struct Hotkey: Codable, Hashable {
     var label: String {
         Self.symbols.filter { modifiers & UInt32($0.0) != 0 }.map(\.1).joined()
             + (Self.names[Int(key)] ?? functionKey.map { "F\($0)" } ?? letter.uppercased())
+    }
+
+    /// For a menu, which shows it beside the title. Nil if a menu cannot.
+    var shortcut: KeyboardShortcut? {
+        let special: [Int: KeyEquivalent] = [
+            kVK_Space: .space, kVK_Return: .return, kVK_Tab: .tab, kVK_Delete: .delete, kVK_ForwardDelete: .deleteForward, kVK_Escape: .escape,
+            kVK_LeftArrow: .leftArrow, kVK_RightArrow: .rightArrow, kVK_UpArrow: .upArrow, kVK_DownArrow: .downArrow,
+            kVK_Home: .home, kVK_End: .end, kVK_PageUp: .pageUp, kVK_PageDown: .pageDown,
+        ]
+        let function = functionKey.flatMap { UnicodeScalar(NSF1FunctionKey + $0 - 1) }.map { KeyEquivalent(Character($0)) }
+        guard let key = special[Int(key)] ?? function ?? letter.lowercased().first.map({ KeyEquivalent($0) }) else { return nil }
+        var held: SwiftUI.EventModifiers = []
+        for (carbon, one) in [(controlKey, SwiftUI.EventModifiers.control), (optionKey, .option), (shiftKey, .shift), (cmdKey, .command)]
+        where modifiers & UInt32(carbon) != 0 { held.insert(one) }
+        return KeyboardShortcut(key, modifiers: held)
     }
 
     /// What the key types in a Latin layout: "⌃⌥Е" would say little to those who switch layouts.

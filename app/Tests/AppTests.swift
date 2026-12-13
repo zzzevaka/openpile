@@ -144,7 +144,14 @@ struct AppTests {
         }
     }
 
-    @Test func textInAPictureIsRead() async throws {
+    /// Text recognition fails in GitHub's virtual Macs.
+    nonisolated static var isVirtualMac: Bool {
+        var virtual: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &virtual, &size, nil, 0) == 0 && virtual == 1
+    }
+
+    @Test(.disabled(if: isVirtualMac)) func textInAPictureIsRead() async throws {
         let text = Text(verbatim: "Booking reference\nQX7L2M").font(.system(size: 48)).foregroundStyle(.black).padding().background(.white)
         let png = Self.png(try #require(ImageRenderer(content: text).cgImage))
         let file = try folder().appending(path: "a.png")

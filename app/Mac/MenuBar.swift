@@ -15,15 +15,13 @@ struct MenuBar: View {
             openSettings()
             NSApp.activate()
         }
-        Button("Quit") { NSApp.terminate(nil) }
+        .keyboardShortcut(",")
+        Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 
-    /// With its hotkey, which works everywhere and is only shown here.
+    /// Shows its hotkey, which works everywhere.
     private func item(_ title: LocalizedStringKey, _ action: Hotkeys.Action, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Text(title)
-            if let key = app.hotkeys.keys[action] { Text(verbatim: key.label) }
-        }
+        Button(title, action: run).keyboardShortcut(app.hotkeys.keys[action]?.shortcut)
     }
 }
 
