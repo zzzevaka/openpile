@@ -8,7 +8,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use putonstack_core::{now_ms, Id, ItemView};
+use putonstack_core::notifications::{plan, Planned};
+use putonstack_core::{now_ms, Id};
 use putonstack_macos::notifications;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -16,42 +17,8 @@ use crate::state::{lock, AppState};
 use crate::tray::{notify_changed, profiles_changed};
 use crate::windows;
 
-/// macOS keeps 64 pending notifications per app.
-const MAX_PENDING: usize = 60;
-const PER_REMINDER: usize = 8;
-const MAX_BODY: usize = 200;
 /// Also the longest delay after sleep: timers do not run then.
 const POLL: Duration = Duration::from_secs(60);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Planned {
-    at: i64,
-    title: String,
-    body: String,
-}
-
-/// Notification id: item and time, so every occurrence has its own.
-fn key(item: &str, at: i64) -> String {
-    format!("{item}:{at}")
-}
-
-/// The earliest occurrences of all reminders.
-fn plan(items: &[ItemView], now: i64) -> HashMap<String, Planned> {
-    let mut all: Vec<(&ItemView, i64)> = items
-        .iter()
-        .filter_map(|i| Some((i, i.reminder.as_ref()?)))
-        .flat_map(|(i, r)| r.occurrences(now, PER_REMINDER).into_iter().map(move |at| (i, at)))
-        .collect();
-    all.sort_by_key(|(_, at)| *at);
-    all.truncate(MAX_PENDING);
-    all.into_iter()
-        .map(|(i, at)| {
-            let title = if i.title.is_empty() { "Put On Stack" } else { &i.title };
-            let body = i.description.chars().take(MAX_BODY).collect();
-            (key(&i.id, at), Planned { at, title: title.into(), body })
-        })
-        .collect()
-}
 
 pub fn spawn(app: &AppHandle) {
     let handle = app.clone();
@@ -139,6 +106,7 @@ pub fn changed(app: &AppHandle, id: &str, ask: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use putonstack_core::notifications::{key, MAX_PENDING};
     use putonstack_core::reminder::{Repeat, RepeatUnit};
     use putonstack_core::CaptureKind;
     use putonstack_storage::Storage;

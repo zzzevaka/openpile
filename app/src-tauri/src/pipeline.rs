@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use putonstack_ai::Ai;
-use putonstack_core::reminder::{Spoken, SpokenWhen};
-use putonstack_core::{now_ms, CaptureKind, Id, Job};
+use putonstack_core::{CaptureKind, Id, Job};
 use putonstack_storage::{Storage, StorageError};
 
 /// Runs of one job, the first included, for runtime crashes / timeouts.
@@ -179,25 +178,13 @@ async fn set_spoken_reminder(storage: &Storage, ai: &Ai, job: &Job, transcript: 
         Ok(None) => return,
         Err(e) => return tracing::warn!("reminder of {item_id} not recognized: {e}"),
     };
-    let Some((start, repeat)) = spoken.resolve(item.created_at) else { return };
-    // Read again: the user may have set one by hand while the model was busy.
-    if !storage.get_item(item_id).is_ok_and(|i| i.reminder.is_none()) {
-        return;
-    }
-    let mut result = storage.set_reminder(item_id, &start, repeat);
-    if spoken.when == SpokenWhen::Delay && matches!(result, Err(StorageError::Code("reminder_past"))) {
-        // "In 5 minutes", but the queue took longer: better late than never.
-        let soon = Spoken { time_words: spoken.time_words, when: SpokenWhen::Delay, amount: 1, unit: "minute".into(), ..Default::default() };
-        if let Some((start, _)) = soon.resolve(now_ms()) {
-            result = storage.set_reminder(item_id, &start, repeat);
-        }
-    }
-    match result {
-        Ok(()) => {
-            tracing::info!("reminder of {item_id}: {start}, {repeat:?}");
+    match storage.set_spoken_reminder(item_id, &spoken) {
+        Ok(true) => {
+            tracing::info!("reminder of {item_id} set from its words");
             on_reminder();
         }
-        Err(e) => tracing::warn!("reminder of {item_id} ({start}): {e}"),
+        Ok(false) => {}
+        Err(e) => tracing::warn!("reminder of {item_id}: {e}"),
     }
 }
 

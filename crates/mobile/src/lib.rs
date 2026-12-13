@@ -1,0 +1,266 @@
+//! The core for the iPhone app: storage, prompts and the checks of the answers.
+//!
+//! The app is written in Swift and runs the models itself (Apple's, llama.cpp,
+//! whisper.cpp). It asks here what to send to a model and hands the answer back.
+//! The C interface is one function with JSON in and out, so that a new request
+//! needs no new binding.
+
+mod ffi;
+mod grammar;
+
+use std::path::Path;
+
+use putonstack_core::reminder::{Repeat, Spoken};
+use putonstack_core::{now_ms, AiOutput, CaptureKind, Job};
+use putonstack_prompts as prompts;
+use putonstack_prompts::Checked;
+use putonstack_storage::{Storage, UserField};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// How many frequent tags go into the prompt.
+const PROMPT_TAGS: usize = 50;
+/// A phone's context is smaller than the Mac's.
+const MAX_INPUT_CHARS: usize = 4_000;
+/// Runs of one job, the first included.
+const MAX_ATTEMPTS: i64 = 3;
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+enum Request {
+    List { query: Option<String> },
+    Get { id: String },
+    Create { kind: CaptureKind, text: Option<String>, file: Option<String>, at: Option<i64> },
+    SetField { id: String, field: UserField, value: Option<String> },
+    Delete { id: String },
+    AddTag { id: String, name: String },
+    RemoveTag { id: String, tag: String },
+    Tags,
+    SetReminder { id: String, start: String, repeat: Option<Repeat> },
+    RemoveReminder { id: String },
+    Notifications,
+    GetSetting { key: String },
+    SetSetting { key: String, value: String },
+
+    /// Once at the start: jobs that were running when the app was closed.
+    Recover,
+    /// The next note to make a card for, or null.
+    Claim,
+    /// Seconds until the next retry, or null.
+    NextRetry,
+    /// What to ask the model for the card.
+    AskCard { job: Job, transcript: Option<String>, picture_text: Option<String>, fallback_lang: String },
+    /// Its answer: `{"card": …}` to keep, or `{"again": message}`.
+    CheckCard { job: Job, transcript: Option<String>, picture_text: Option<String>, answer: String, retried: bool },
+    /// What to ask about a reminder, or null if the words do not mention one.
+    AskReminder { text: String },
+    /// Its answer; true if a reminder has been set.
+    CheckReminder { id: String, text: String, answer: String },
+    Complete { job: Job, card: AiOutput, transcript: Option<String>, model: String },
+    Fail { job: Job, error: String, retry: bool },
+    /// Failed jobs whose error starts with this run again.
+    Requeue { error: String },
+}
+
+pub struct Core {
+    storage: Storage,
+}
+
+impl Core {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        Ok(Self { storage: Storage::open(path).map_err(text)? })
+    }
+
+    pub fn call(&self, request: &str) -> Result<Value, String> {
+        let s = &self.storage;
+        let request = serde_json::from_str(request).map_err(text)?;
+        Ok(match request {
+            Request::List { query } => {
+                let profile = s.active_profile().map_err(text)?;
+                json!(s.list_items(&profile, query.as_deref()).map_err(text)?)
+            }
+            Request::Get { id } => json!(s.get_item(&id).map_err(text)?),
+            Request::Create { kind, text: words, file, at } => {
+                let words = words.as_deref().map(str::trim).filter(|t| !t.is_empty());
+                if words.is_none() && file.is_none() {
+                    return Err("empty_note".into());
+                }
+                let profile = s.active_profile().map_err(text)?;
+                json!(s.create_item_at(&profile, kind, words, file.as_deref(), at.unwrap_or_else(now_ms)).map_err(text)?)
+            }
+            Request::SetField { id, field, value } => json!(s.set_user_field(&id, field, value.as_deref()).map_err(text)?),
+            Request::Delete { id } => json!(s.delete_item(&id).map_err(text)?),
+            Request::AddTag { id, name } => json!(s.assign_tag(&id, &name).map_err(text)?),
+            Request::RemoveTag { id, tag } => json!(s.unassign_tag(&id, &tag).map_err(text)?),
+            Request::Tags => json!(s.list_tags(&s.active_profile().map_err(text)?).map_err(text)?),
+            Request::SetReminder { id, start, repeat } => json!(s.set_reminder(&id, &start, repeat).map_err(text)?),
+            Request::RemoveReminder { id } => json!(s.remove_reminder(&id).map_err(text)?),
+            Request::Notifications => json!(putonstack_core::notifications::plan(&s.items_to_remind().map_err(text)?, now_ms())),
+            Request::GetSetting { key } => json!(s.get_setting(&key).map_err(text)?),
+            Request::SetSetting { key, value } => json!(s.set_setting(&key, &value).map_err(text)?),
+
+            Request::Recover => json!(s.recover_jobs().map_err(text)?),
+            Request::Claim => json!(s.claim_next_job().map_err(text)?),
+            Request::NextRetry => json!(s.next_retry_in().map_err(text)?.map(|d| d.as_secs_f64())),
+            Request::AskCard { job, transcript, picture_text, fallback_lang } => {
+                let tags = s.frequent_tag_names(&job.item_id, PROMPT_TAGS).unwrap_or_default();
+                ask_card(&job, transcript.as_deref(), picture_text.as_deref(), &tags, &fallback_lang)
+            }
+            Request::CheckCard { job, transcript, picture_text, answer, retried } => {
+                check_card(&job, transcript.as_deref(), picture_text, &answer, retried)?
+            }
+            Request::AskReminder { text } if prompts::mentions_reminder(&text) => json!({
+                "system": prompts::REMINDER,
+                "user": shortened(&text),
+                "grammar": grammar::REMINDER,
+            }),
+            Request::AskReminder { .. } => Value::Null,
+            Request::CheckReminder { id, text: words, answer } => {
+                let spoken: Spoken = parse(&answer)?;
+                json!(s.set_spoken_reminder(&id, &spoken.checked(&words)).map_err(text)?)
+            }
+            Request::Complete { job, card, transcript, model } => {
+                json!(s.complete_job(&job, &card, transcript.as_deref(), &model, "card.v3").map_err(text)?)
+            }
+            Request::Fail { job, error, retry } => {
+                // attempts was incremented on claim.
+                let again = (retry && job.attempts + 1 < MAX_ATTEMPTS).then_some(RETRY_AFTER);
+                json!(s.fail_job(&job.id, &error, again).map_err(text)?)
+            }
+            Request::Requeue { error } => json!(s.requeue_failed(&error).map_err(text)?),
+        })
+    }
+}
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn shortened(s: &str) -> String {
+    s.chars().take(MAX_INPUT_CHARS).collect()
+}
+
+/// The JSON in a model's answer; a model without a grammar may put words or ``` around it.
+fn parse<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, String> {
+    let json = match (answer.find('{'), answer.rfind('}')) {
+        (Some(a), Some(b)) if a < b => &answer[a..=b],
+        _ => return Err(format!("bad answer: {answer}")),
+    };
+    serde_json::from_str(json).map_err(|e| format!("bad answer: {e}: {answer}"))
+}
+
+fn ask_card(job: &Job, transcript: Option<&str>, picture_text: Option<&str>, tags: &[String], fallback_lang: &str) -> Value {
+    let words = transcript.or(job.content_text.as_deref()).map(shortened);
+    let (rule, message) = match job.kind {
+        CaptureKind::Screenshot => {
+            // The text is read by the system here, the model does not see the picture.
+            let seen = shortened(picture_text.unwrap_or_default());
+            let rule = prompts::image_rule(words.as_deref(), fallback_lang);
+            let message = format!("{}\n\nText in the screenshot, line by line:\n{seen}\n\n({rule})", prompts::image_intro(words.as_deref()));
+            (rule, message)
+        }
+        kind => {
+            let what = if kind == CaptureKind::Audio { "a voice memo transcript" } else { "a text note" };
+            let words = words.unwrap_or_default();
+            let rule = prompts::card_rules(&words);
+            let message = prompts::text_message(what, &words, &rule);
+            (rule, message)
+        }
+    };
+    json!({
+        "system": prompts::system_prompt(prompts::CARD, tags, false, &rule),
+        "user": message,
+        "grammar": grammar::CARD,
+    })
+}
+
+fn check_card(job: &Job, transcript: Option<&str>, picture_text: Option<String>, answer: &str, retried: bool) -> Result<Value, String> {
+    let image = job.kind == CaptureKind::Screenshot;
+    let words = transcript.or(job.content_text.as_deref()).unwrap_or_default();
+    let mut card = parse::<AiOutput>(answer)?.normalized();
+    card.image_text = picture_text.unwrap_or_default();
+    Ok(match prompts::check_language(card, words, image, retried) {
+        Checked::Keep(card) => json!({ "card": prompts::without_repetition(card, words) }),
+        Checked::AskAgain(message) => json!({ "again": message }),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core() -> (tempfile::TempDir, Core) {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(&dir.path().join("db.sqlite")).unwrap();
+        (dir, core)
+    }
+
+    fn ask(core: &Core, request: Value) -> Value {
+        core.call(&request.to_string()).unwrap()
+    }
+
+    #[test]
+    fn a_note_becomes_a_card_with_a_reminder() {
+        let (_dir, c) = core();
+        let words = "Напомни завтра утром оплатить счёт";
+        let id = ask(&c, json!({"do": "create", "kind": "text", "text": words}));
+        let job = ask(&c, json!({"do": "claim"}));
+        assert_eq!(job["item_id"], id);
+
+        let q = ask(&c, json!({"do": "ask_card", "job": job, "fallback_lang": "English"}));
+        assert!(q["system"].as_str().unwrap().contains("in Russian"));
+        assert!(q["user"].as_str().unwrap().contains(words));
+
+        let check = |answer: &str, retried: bool| ask(&c, json!({"do": "check_card", "job": job, "answer": answer, "retried": retried}));
+        let translated = r#"{"title":"Pay the bill","description":"","tags":[]}"#;
+        assert!(check(translated, false)["again"].as_str().unwrap().contains("Russian"));
+        assert_eq!(check(translated, true)["card"]["title"], "");
+        let good = check("```json\n{\"title\":\"оплатить счёт\",\"description\":\"\",\"tags\":[\"финансы\"]}\n```", false);
+        assert_eq!(good["card"]["title"], "Оплатить счёт");
+
+        assert!(ask(&c, json!({"do": "ask_reminder", "text": "купить молоко"})).is_null());
+        assert!(!ask(&c, json!({"do": "ask_reminder", "text": words})).is_null());
+        let answer = r#"{"a":"завтра утром","b":"","c":"clock","f":"tomorrow","g":"09:00"}"#;
+        assert_eq!(ask(&c, json!({"do": "check_reminder", "id": id, "text": words, "answer": answer})), json!(true));
+
+        ask(&c, json!({"do": "complete", "job": job, "card": good["card"], "model": "test"}));
+        let item = &ask(&c, json!({"do": "list"}))[0];
+        assert_eq!(item["title"], "Оплатить счёт");
+        assert_eq!(item["suggested_tags"], json!(["финансы"]));
+        assert!(item["reminder"]["start"].as_str().unwrap().ends_with("T09:00:00"));
+        assert_eq!(ask(&c, json!({"do": "notifications"})).as_object().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_text_of_a_screenshot_tells_its_language() {
+        let (_dir, c) = core();
+        ask(&c, json!({"do": "create", "kind": "screenshot", "file": "a.png"}));
+        let job = ask(&c, json!({"do": "claim"}));
+        let seen = "Ваш заказ 4471 готов к выдаче в пункте на улице Ленина";
+        let q = ask(&c, json!({"do": "ask_card", "job": job, "picture_text": seen, "fallback_lang": "English"}));
+        assert!(q["user"].as_str().unwrap().contains(seen));
+        let answer = r#"{"title":"Order 4471 is ready","description":"","tags":[]}"#;
+        let r = ask(&c, json!({"do": "check_card", "job": job, "picture_text": seen, "answer": answer, "retried": false}));
+        assert!(r["again"].is_string());
+    }
+
+    #[test]
+    fn a_shared_note_counts_from_when_it_was_shared() {
+        let (_dir, c) = core();
+        let at = now_ms() - 600_000;
+        let id = ask(&c, json!({"do": "create", "kind": "text", "text": "Remind me in an hour to call Tom", "at": at}));
+        let answer = r#"{"a":"in an hour","b":"","c":"delay","d":1,"e":"hour"}"#;
+        ask(&c, json!({"do": "check_reminder", "id": id, "text": "Remind me in an hour to call Tom", "answer": answer}));
+        let next = ask(&c, json!({"do": "get", "id": id}))["reminder"]["next_at"].as_i64().unwrap();
+        assert!((next - at - 3_600_000).abs() < 2_000, "{next} {at}");
+    }
+
+    #[test]
+    fn errors_are_answers() {
+        let (_dir, c) = core();
+        assert_eq!(c.call(r#"{"do":"create","kind":"text","text":"  "}"#).unwrap_err(), "empty_note");
+        assert!(c.call(r#"{"do":"nonsense"}"#).is_err());
+        assert!(parse::<AiOutput>("I cannot").is_err());
+    }
+}

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use putonstack_core::reminder::{Reminder, Repeat, RepeatUnit};
+use putonstack_core::reminder::{Reminder, Repeat, RepeatUnit, Spoken, SpokenWhen};
 use putonstack_core::{
     new_id, normalize_tag, now_ms, placeholder_title, resolve_field, AiOutput, CaptureKind, Id, ItemView, Job, JobStatus, Tag, TagError,
 };
@@ -256,13 +256,26 @@ impl Storage {
         content_text: Option<&str>,
         attachment_path: Option<&str>,
     ) -> Result<Id> {
-        self.insert_item(profile, kind, content_text, attachment_path, None)
+        self.insert_item(profile, kind, content_text, attachment_path, None, now_ms())
     }
 
     /// Like `create_item`, but the job is not claimable until `release_item`
     /// (or the next app start, see `recover_jobs`).
     pub fn create_item_held(&self, profile: &str, kind: CaptureKind, attachment_path: &str) -> Result<Id> {
-        self.insert_item(profile, kind, None, Some(attachment_path), Some(HELD))
+        self.insert_item(profile, kind, None, Some(attachment_path), Some(HELD), now_ms())
+    }
+
+    /// A capture made earlier (UTC ms) and handed over now, as by the iPhone's share sheet
+    /// while the app was closed. "Remind me in an hour" counts from that moment.
+    pub fn create_item_at(
+        &self,
+        profile: &str,
+        kind: CaptureKind,
+        content_text: Option<&str>,
+        attachment_path: Option<&str>,
+        at: i64,
+    ) -> Result<Id> {
+        self.insert_item(profile, kind, content_text, attachment_path, None, at)
     }
 
     /// Ends the hold; a non-empty comment becomes the item's text.
@@ -293,6 +306,7 @@ impl Storage {
         content_text: Option<&str>,
         attachment_path: Option<&str>,
         next_attempt_at: Option<i64>,
+        created_at: i64,
     ) -> Result<Id> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -301,8 +315,8 @@ impl Storage {
         let now = now_ms();
         tx.execute(
             "INSERT INTO items(id, kind, created_at, updated_at, device_id, content_text, attachment_path, profile_id)
-             VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7)",
-            params![id, kind.as_str(), now, self.device_id, content_text, attachment_path, profile],
+             VALUES (?1, ?2, ?3, ?8, ?4, ?5, ?6, ?7)",
+            params![id, kind.as_str(), created_at, self.device_id, content_text, attachment_path, profile, now],
         )?;
         tx.execute(
             "INSERT INTO processing_jobs(id, item_id, status, created_at, next_attempt_at) VALUES (?1, ?2, 'pending', ?3, ?4)",
@@ -408,6 +422,30 @@ impl Storage {
             params![item_id, start, repeat.map(|r| r.every), repeat.map(|r| r.unit.as_str()), now],
         )?;
         Ok(())
+    }
+
+    /// Sets the reminder that the user's words ask for, unless there is one already.
+    /// Returns whether it has been set.
+    pub fn set_spoken_reminder(&self, item_id: &str, spoken: &Spoken) -> Result<bool> {
+        // Read now: the user may have set one by hand while the model was busy.
+        let item = self.get_item(item_id)?;
+        let Some((start, repeat)) = spoken.resolve(item.created_at).filter(|_| item.reminder.is_none()) else { return Ok(false) };
+        match self.set_reminder(item_id, &start, repeat) {
+            // "In 5 minutes", but the queue took longer: better late than never.
+            Err(StorageError::Code("reminder_past")) if spoken.when == SpokenWhen::Delay => {
+                let soon = Spoken {
+                    time_words: "soon".into(),
+                    when: SpokenWhen::Delay,
+                    amount: 1,
+                    unit: "minute".into(),
+                    ..Default::default()
+                };
+                let Some((start, _)) = soon.resolve(now_ms()) else { return Ok(false) };
+                self.set_reminder(item_id, &start, repeat)?;
+            }
+            result => result?,
+        }
+        Ok(true)
     }
 
     pub fn remove_reminder(&self, item_id: &str) -> Result<()> {

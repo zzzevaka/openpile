@@ -1,5 +1,6 @@
 //! Domain types and pure rules of putonstack. No Tauri, no SQLite, no HTTP.
 
+pub mod notifications;
 pub mod reminder;
 
 use serde::{Deserialize, Serialize};
