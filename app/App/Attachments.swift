@@ -63,6 +63,8 @@ struct Album<Cell: View>: View {
             }
         }
         .clipShape(.rect(cornerRadius: 18))
+        // A dark screenshot would have no edge on a dark window.
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
     }
 
     /// 2: [2], 3: [1, 2], 4: [2, 2], 5: [2, 3], 6: [3, 3], 7: [2, 2, 3] …

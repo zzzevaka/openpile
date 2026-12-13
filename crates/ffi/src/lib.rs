@@ -187,21 +187,16 @@ fn parse<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, String> {
     serde_json::from_str(json).map_err(|e| format!("bad answer: {e}: {answer}"))
 }
 
-fn has_pictures(job: &Job) -> bool {
-    job.of_kind(AttachmentKind::Image).next().is_some()
-}
-
 fn ask_card(job: &Job, tags: &[String], fallback_lang: &str, language: Option<&str>) -> Value {
     let words = shortened(&job.own_words());
-    let (rule, message) = if has_pictures(job) {
-        // The text is read by the system here, the model does not see the pictures.
-        let seen = shortened(&job.picture_text());
+    let seen = shortened(&job.picture_text());
+    let (rule, message) = if !seen.is_empty() {
         let comment = Some(words.as_str()).filter(|w| !w.is_empty());
         let rule = match (comment, language) {
             (None, Some(name)) => prompts::language::rule_for(name),
             _ => prompts::image_rule(comment, fallback_lang),
         };
-        let message = format!("{}\n\nText in the screenshot, line by line:\n{seen}\n\n({rule})", prompts::image_intro(comment));
+        let message = format!("{}\n\n{}\n{seen}\n\n({rule})", prompts::image_intro(comment), prompts::ONLY_TEXT);
         (rule, message)
     } else {
         let written = job.text.as_deref().is_some_and(|t| !t.trim().is_empty());
@@ -222,7 +217,8 @@ fn check_card(job: &Job, answer: &str, retried: bool) -> Result<Value, String> {
     let words = job.own_words();
     let mut card = parse::<AiOutput>(answer)?.normalized();
     card.image_text = job.picture_text(); // only to tell the language, each picture has its own
-    Ok(match prompts::check_language(card, &words, has_pictures(job), retried) {
+    let pictures = !card.image_text.is_empty();
+    Ok(match prompts::check_language(card, &words, pictures, retried) {
         Checked::Keep(card) => json!({ "card": prompts::without_repetition(AiOutput { image_text: String::new(), ..card }, &words) }),
         Checked::AskAgain(message) => json!({ "again": message }),
     })
@@ -301,6 +297,20 @@ mod tests {
         let card = check(r#"{"title":"Заказ 4471 готов","description":"","tags":[]}"#)["card"].clone();
         ask(&c, json!({"do": "complete", "job": job, "card": card}));
         assert_eq!(ask(&c, json!({"do": "list", "query": "Ленина"}))[0]["title"], "Заказ 4471 готов");
+    }
+
+    #[test]
+    fn a_picture_without_text_is_not_talked_about() {
+        let (_dir, c) = core();
+        ask(&c, json!({"do": "create", "text": "What is on the screen?", "files": [{"kind": "image", "path": "a.png"}]}));
+        let mut job = ask(&c, json!({"do": "claim"}));
+        for seen in ["", "No not"] {
+            job["attachments"][0]["text"] = json!(seen);
+            assert_eq!(ask(&c, json!({"do": "words", "job": job}))["pictures"], "");
+            let q = ask(&c, json!({"do": "ask_card", "job": job, "fallback_lang": "English"}));
+            let q = q["user"].as_str().unwrap();
+            assert!(q.contains("What is on the screen?") && !q.contains("screenshot"), "{q}");
+        }
     }
 
     #[test]

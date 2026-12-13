@@ -167,6 +167,8 @@ pub struct AiOutput {
 
 pub const TITLE_MAX: usize = 120;
 pub const DESCRIPTION_MAX: usize = 1000;
+/// Letters and digits.
+const MIN_PICTURE_TEXT: usize = 12;
 /// Max AI-suggested tags per card (also the JSON schema's maxItems).
 pub const MAX_SUGGESTED_TAGS: usize = 4;
 
@@ -311,9 +313,12 @@ impl Job {
         own_words(self.text.as_deref(), &self.attachments)
     }
 
-    /// What was read in the pictures.
+    /// What was read in the pictures, if it is enough to say something about them. The model
+    /// does not see the pictures: asked about one with a word or two, it makes up the rest.
     pub fn picture_text(&self) -> String {
-        self.of_kind(AttachmentKind::Image).filter_map(|a| a.text.as_deref()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
+        let texts = self.of_kind(AttachmentKind::Image).filter_map(|a| a.text.as_deref()).filter(|t| !t.is_empty());
+        let text = texts.collect::<Vec<_>>().join("\n\n");
+        if text.chars().filter(|c| c.is_alphanumeric()).count() < MIN_PICTURE_TEXT { String::new() } else { text }
     }
 
     /// Runs of one job, the first included, for failures that may pass.

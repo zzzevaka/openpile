@@ -99,6 +99,10 @@ pub fn image_intro(comment: Option<&str>) -> String {
     }
 }
 
+/// Before the text that was read in pictures.
+pub const ONLY_TEXT: &str = "You do not see the screenshot itself, only the text that was read in it, line by line. \
+Do not say what it is a screenshot of or what else it shows, unless the text says so:";
+
 pub fn system_prompt(known_tags: &[String], language_rule: &str) -> String {
     let tags = if known_tags.is_empty() { "(none yet)".to_string() } else { known_tags.join(", ") };
     CARD.replace("{{TAGS}}", &tags).replace("{{LANGUAGE_RULE}}", language_rule)
