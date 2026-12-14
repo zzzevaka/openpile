@@ -9,6 +9,7 @@ struct ComposeView: View {
     var body: some View {
         @Bindable var draft = app.draft
         VStack(alignment: .leading, spacing: 12) {
+            DraftPlace(draft: draft)
             TextField("What to remember?", text: $draft.text, axis: .vertical)
                 .textFieldStyle(.plain).font(.title3).lineLimit(2...14).focused($focused)
                 .onSubmit { save() }

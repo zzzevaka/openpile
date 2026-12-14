@@ -155,10 +155,10 @@ struct StorageTests {
     }
 
     @Test func placesAreKeptApart() throws {
-        let milk = try s.create("купить молоко"), bread = try s.create("купить хлеб")
+        let home = try s.setFolder(name: " Home ")
+        let milk = try s.create("купить молоко", in: home.place), bread = try s.create("купить хлеб")
         try s.remind(milk, at: "2099-01-01T09:00")
-        try s.move(milk, to: .permanent)
-        #expect(try s.items(in: .stack, query: "купить").map(\.id) == [bread] && s.items(in: .permanent).map(\.id) == [milk])
+        #expect(try s.items(in: .stack, query: "купить").map(\.id) == [bread] && s.items(in: home.place).map(\.id) == [milk])
         #expect(try s.itemsToRemind().count == 1)
         try s.move(milk, to: .archive)
         #expect(try s.itemsToRemind().isEmpty, "silent in the archive")
@@ -167,6 +167,33 @@ struct StorageTests {
         #expect(try s.items(in: .archive).map(\.id) == [bread, milk], "the last one first")
         try s.move(milk, to: .stack)
         #expect(try s.item(milk).place == .stack && s.itemsToRemind().count == 1)
+    }
+
+    @Test func foldersAreNamedOnceAndGiveTheirNotesBack() throws {
+        let work = try s.setFolder(name: "Работа")
+        for bad in ["работа", " ", String(repeating: "x", count: 41)] { #expect(throws: CoreError.badFolder) { try s.setFolder(name: bad) } }
+        try s.setFolder(name: "Дом")
+        try s.setFolder(work.id, name: "работа 2")
+        #expect(try s.folders().map(\.name) == ["Дом", "работа 2"])
+        let id = try s.create("x", in: work.place)
+        try s.deleteFolder(work.id)
+        #expect(try s.item(id).place == .stack && s.folders().count == 1)
+        #expect(throws: CoreError.notFound) { try s.deleteFolder(work.id) }
+        // Deleted while the window for a note was open.
+        #expect(try s.item(try s.create("y", in: work.place)).place == .stack)
+        try s.move(id, to: work.place)
+        #expect(try s.item(id).place == .stack)
+    }
+
+    @Test func permanentNotesBecomeAFolder() throws {
+        let id = try s.create("wifi")
+        let old = try Database(file)
+        try old.run("UPDATE items SET place='permanent'")
+        let later = try Storage(file)
+        let folder = try #require(try later.folders().first)
+        #expect(try folder.name == "Permanent" && later.items(in: folder.place).map(\.id) == [id])
+        try later.deleteFolder(folder.id)
+        #expect(try Storage(file).folders().isEmpty)
     }
 
     @Test func remindersAreSetReplacedAndRemoved() throws {

@@ -11,12 +11,13 @@ final class AppController {
     var selected: String?
     /// Which notes that window lists.
     var place = Place.stack
+    var windowIsOpen = false
     private(set) var capturing = false
 
     @ObservationIgnored private var stack: Stack { .shared }
     /// From the menu bar, which is there as long as the app.
     @ObservationIgnored var openWindow: OpenWindowAction?
-    @ObservationIgnored private lazy var composer = FloatingPanel(ComposeView().environment(self)) { [unowned self] in draft.clear() }
+    @ObservationIgnored private lazy var composer = FloatingPanel(ComposeView().environment(self).environment(Stack.shared)) { [unowned self] in draft.clear() }
     @ObservationIgnored private var version: Int?
 
     func start() {
@@ -51,7 +52,11 @@ final class AppController {
     }
 
     /// The window for a note, with what is in it already if it is open.
-    func newNote() { composer.show() }
+    func newNote() {
+        // In the folder that is open. The archive takes nothing new.
+        if !composer.isVisible, draft.isEmpty { draft.place = windowIsOpen && place != .archive ? place : .stack }
+        composer.show()
+    }
 
     /// The same window, with a recording that is running; or ends the recording.
     func record() {
@@ -88,6 +93,6 @@ final class AppController {
     /// A recording that is still running is kept, with the rest of the draft.
     func quit() {
         draft.keepRecording()
-        if !draft.isEmpty { stack.addNote(draft.words, files: draft.files) }
+        if !draft.isEmpty { stack.addNote(draft.words, files: draft.files, in: draft.place) }
     }
 }

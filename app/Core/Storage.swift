@@ -12,7 +12,7 @@ final class Storage: @unchecked Sendable {
         CREATE TABLE items (
           id             TEXT PRIMARY KEY,
           created_at     INTEGER NOT NULL,
-          place          TEXT NOT NULL DEFAULT 'stack',
+          place          TEXT NOT NULL DEFAULT 'stack', -- stack, archive or the id of a folder
           moved_at       INTEGER,            -- there
           own_text       TEXT,               -- typed or dictated by the user
           title_user     TEXT,               -- edits by the user, never written by the model
@@ -69,6 +69,11 @@ final class Storage: @unchecked Sendable {
             try db.script(Self.schema)
             try db.script("PRAGMA user_version=\(Self.version)")
         }
+        // Permanent notes were a place of their own before there were folders.
+        try db.script("""
+            CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, norm TEXT NOT NULL UNIQUE);
+            INSERT OR IGNORE INTO folders SELECT 'permanent', 'Permanent', 'permanent' WHERE EXISTS (SELECT 1 FROM items WHERE place='permanent');
+            """)
     }
 
     private func read<T>(_ body: () throws -> T) throws -> T { try lock.withLock(body) }
@@ -96,13 +101,13 @@ final class Storage: @unchecked Sendable {
     /// `at`: when it was made, which can be earlier, as by the share sheet while the app was
     /// closed. "Remind me in an hour" counts from that moment.
     @discardableResult
-    func create(_ text: String?, files: [NewFile] = [], at: Date = .now) throws -> String {
+    func create(_ text: String?, files: [NewFile] = [], in place: Place = .stack, at: Date = .now) throws -> String {
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if text.isEmpty, files.isEmpty { throw CoreError.emptyNote }
         return try write {
             let id = Self.newId()
-            try db.run("INSERT INTO items(id, created_at, own_text, job, job_status, queued_at) VALUES (?1, ?2, ?3, ?4, 'pending', ?5)",
-                       id, at, text.isEmpty ? nil : text, Self.newId(), Date.now)
+            try db.run("INSERT INTO items(id, created_at, place, own_text, job, job_status, queued_at) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
+                       id, at, try existing(place).key, text.isEmpty ? nil : text, Self.newId(), Date.now)
             for file in files { try insert(file, into: id) }
             try reindex(id)
             return id
@@ -114,7 +119,7 @@ final class Storage: @unchecked Sendable {
     /// Newest first, in the archive what has been put there last. `query` searches titles, texts
     /// and tags, `tag` is a tag name.
     func items(in place: Place, query: String = "", tag: String? = nil, limit: Int = 500) throws -> [Item] {
-        var filter = "i.place=?1", arguments: [Any?] = [place.rawValue]
+        var filter = "i.place=?1", arguments: [Any?] = [place.key]
         func add(_ condition: String, _ argument: String) {
             arguments.append(argument)
             filter += " AND i.id IN (\(condition.replacing("?", with: "?\(arguments.count)")))"
@@ -135,7 +140,7 @@ final class Storage: @unchecked Sendable {
     }
 
     func move(_ id: String, to place: Place) throws {
-        try read { try change("UPDATE items SET place=?1, moved_at=?2 WHERE id=?3", place.rawValue, Date.now, id) }
+        try write { try change("UPDATE items SET place=?1, moved_at=?2 WHERE id=?3", try existing(place).key, Date.now, id) }
     }
 
     /// Returns the files of the note, for the caller to remove.
@@ -160,6 +165,40 @@ final class Storage: @unchecked Sendable {
             try db.run("UPDATE items SET \(field.rawValue)=?1 WHERE id=?2", value, id)
             try reindex(id)
         }
+    }
+
+    // MARK: Folders
+
+    func folders() throws -> [Folder] {
+        try read { try db.rows("SELECT id, name FROM folders") { Folder(id: $0.text(0)!, name: $0.text(1)!) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Creates a folder, or renames the one with this id.
+    @discardableResult
+    func setFolder(_ id: String? = nil, name: String) throws -> Folder {
+        // The same rules as for a tag: neither empty nor there twice.
+        guard let key = TagName.key(name) else { throw CoreError.badFolder }
+        let folder = Folder(id: id ?? Self.newId(), name: TagName.clean(name))
+        try write {
+            if try !db.rows("SELECT 1 FROM folders WHERE norm=?1 AND id<>?2", key, folder.id, map: { _ in }).isEmpty { throw CoreError.badFolder }
+            try db.run("INSERT INTO folders(id, name, norm) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET name=?2, norm=?3", folder.id, folder.name, key)
+        }
+        return folder
+    }
+
+    /// Its notes go back to the stack.
+    func deleteFolder(_ id: String) throws {
+        try write {
+            try change("DELETE FROM folders WHERE id=?1", id)
+            try db.run("UPDATE items SET place='stack' WHERE place=?1", id)
+        }
+    }
+
+    /// The stack in place of a folder that has been deleted meanwhile: its notes would never be seen.
+    private func existing(_ place: Place) throws -> Place {
+        guard case .folder(let id) = place else { return place }
+        return try db.rows("SELECT 1 FROM folders WHERE id=?1", id) { _ in }.isEmpty ? .stack : place
     }
 
     // MARK: Attachments
@@ -378,7 +417,7 @@ final class Storage: @unchecked Sendable {
             let item = Item(
                 id: row.text(0)!, createdAt: row.date(1)!,
                 title: "", titleSource: .ownWords, text: "", textSource: .ownWords, preview: "", attachments: [],
-                place: Place(rawValue: row.text(2)!) ?? .stack, tags: [],
+                place: Place(key: row.text(2)!), tags: [],
                 suggestedTags: (try? JSONDecoder().decode([String].self, from: Data(row.text(8)!.utf8))) ?? [],
                 jobStatus: JobStatus(rawValue: row.text(9)!) ?? .failed, jobError: row.text(10),
                 reminder: row.text(11).flatMap { Reminder($0, repeating) }

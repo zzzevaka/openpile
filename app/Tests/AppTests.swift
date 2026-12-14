@@ -119,15 +119,22 @@ struct AppTests {
     @Test func aNoteGoesToOtherPlacesAndBack() throws {
         let stack = Stack(data: try folder(), services: Services(modelReady: { false }, remindersChanged: { _, _ in }))
         stack.addNote("buy milk")
-        for place in [Place.archive, .permanent] {
-            stack.move(try #require(stack.items(in: .stack).first), to: place)
-            #expect(stack.items(in: .stack).isEmpty && stack.items(in: place).first?.place == place)
-            stack.queries[place] = "bread"
-            #expect(stack.items(in: place).isEmpty)
-            stack.queries[place] = nil
-            stack.move(try #require(stack.items(in: place).first), to: .stack)
-        }
-        #expect(stack.items(in: .stack).count == 1 && stack.error == nil)
+        // Into a new folder, as from the menu of the note.
+        stack.setFolder(.init(item: stack.items(in: .stack).first), name: "Home")
+        let home = try #require(stack.folders.first)
+        #expect(stack.items(in: home.place).count == 1 && stack.places == [.stack, home.place, .archive])
+        stack.queries[home.place] = "bread"
+        #expect(stack.items(in: home.place).isEmpty)
+        stack.queries[home.place] = nil
+        stack.move(try #require(stack.items(in: home.place).first), to: .archive)
+        #expect(stack.items(in: .archive).count == 1)
+        stack.addNote("in the folder", in: home.place)
+        #expect(stack.items(in: .stack).isEmpty && stack.items(in: home.place).count == 1)
+        stack.setFolder(.init(folder: home), name: "House")
+        #expect(stack.name(of: home.place) == "House")
+        stack.path = [.place(home.place)]
+        stack.delete(home)
+        #expect(stack.items(in: .stack).count == 1 && stack.path.isEmpty && stack.error == nil)
     }
 
     @Test func shortNotesHaveALanguage() {

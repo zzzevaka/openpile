@@ -35,6 +35,40 @@
         }
       }
     },
+    "A folder needs a name of its own, with 1 to 40 characters.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una carpeta necesita un nombre propio, de 1 a 40 caracteres."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папке нужно своё название, от 1 до 40 символов."
+          }
+        }
+      }
+    },
+    "A tag has 1 to 40 characters.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una etiqueta tiene de 1 a 40 caracteres."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В теге от 1 до 40 символов."
+          }
+        }
+      }
+    },
     "Add Control, Option or Command to the key.": {
       "extractionState": "manual",
       "localizations": {
@@ -290,6 +324,40 @@
         }
       }
     },
+    "Delete folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar carpeta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить папку"
+          }
+        }
+      }
+    },
+    "Delete folder…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar carpeta…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить папку…"
+          }
+        }
+      }
+    },
     "Delete picture": {
       "extractionState": "manual",
       "localizations": {
@@ -320,6 +388,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить запись"
+          }
+        }
+      }
+    },
+    "Delete the folder?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar la carpeta?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить папку?"
           }
         }
       }
@@ -477,6 +562,40 @@
         }
       }
     },
+    "Folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carpeta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка"
+          }
+        }
+      }
+    },
+    "Folders": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carpetas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папки"
+          }
+        }
+      }
+    },
     "Hotkeys": {
       "extractionState": "manual",
       "localizations": {
@@ -511,6 +630,23 @@
         }
       }
     },
+    "Its notes go back to the stack.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sus notas vuelven al Stack."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Её заметки вернутся в Stack."
+          }
+        }
+      }
+    },
     "Language": {
       "extractionState": "manual",
       "localizations": {
@@ -528,23 +664,6 @@
         }
       }
     },
-    "Make permanent": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hacer permanente"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "В постоянные"
-          }
-        }
-      }
-    },
     "More": {
       "extractionState": "manual",
       "localizations": {
@@ -558,6 +677,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ещё"
+          }
+        }
+      }
+    },
+    "Move to": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover a"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переместить в"
           }
         }
       }
@@ -596,6 +732,23 @@
         }
       }
     },
+    "Name": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Название"
+          }
+        }
+      }
+    },
     "New Note": {
       "extractionState": "manual",
       "localizations": {
@@ -609,6 +762,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Новая заметка"
+          }
+        }
+      }
+    },
+    "New folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carpeta nueva"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новая папка"
+          }
+        }
+      }
+    },
+    "New folder…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carpeta nueva…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новая папка…"
           }
         }
       }
@@ -698,23 +885,6 @@
         }
       }
     },
-    "Notes to keep for good. Put them here from the menu of a note.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notas para conservar siempre. Añádelas desde el menú de una nota."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Заметки, которые нужны всегда. Добавить сюда можно из меню заметки."
-          }
-        }
-      }
-    },
     "Open Settings": {
       "extractionState": "manual",
       "localizations": {
@@ -749,23 +919,6 @@
         }
       }
     },
-    "Other notes": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Otras notas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Другие заметки"
-          }
-        }
-      }
-    },
     "Pause": {
       "extractionState": "manual",
       "localizations": {
@@ -779,23 +932,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Пауза"
-          }
-        }
-      }
-    },
-    "Permanent": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permanentes"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Постоянные"
           }
         }
       }
@@ -1089,6 +1225,40 @@
         }
       }
     },
+    "Rename folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renombrar carpeta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переименовать папку"
+          }
+        }
+      }
+    },
+    "Rename folder…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renombrar carpeta…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переименовать папку…"
+          }
+        }
+      }
+    },
     "Repeat": {
       "extractionState": "manual",
       "localizations": {
@@ -1272,40 +1442,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Показать Stack"
-          }
-        }
-      }
-    },
-    "Stack": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stack"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stack"
-          }
-        }
-      }
-    },
-    "Stack, permanent notes, archive": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stack, permanentes, archivo"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stack, постоянные, архив"
           }
         }
       }
@@ -1527,6 +1663,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Это сочетание уже занято выше."
+          }
+        }
+      }
+    },
+    "This note is gone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta nota ya no existe."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этой заметки больше нет."
           }
         }
       }

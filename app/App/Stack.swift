@@ -9,6 +9,17 @@ final class Stack {
     nonisolated static let database = folder.appending(path: "putonstack.sqlite")
 
     private(set) var lists: [Place: [Item]] = [:]
+    private(set) var folders: [Folder] = []
+    /// The name of a folder that the user is asked for.
+    var naming: Naming?
+
+    struct Naming {
+        /// Nil: a new one.
+        var folder: Folder?
+        /// Moved to the new folder.
+        var item: Item?
+    }
+
     /// What is searched for in each place.
     var queries: [Place: String] = [:] { didSet { reload() } }
     var error: String?
@@ -17,6 +28,17 @@ final class Stack {
     enum Screen: Hashable {
         case note(String)
         case place(Place)
+    }
+
+    /// In the order of the menus.
+    var places: [Place] { [.stack] + folders.map(\.place) + [.archive] }
+
+    func name(of place: Place) -> String {
+        switch place {
+        case .stack: "Stack"
+        case .folder(let id): folders.first { $0.id == id }?.name ?? ""
+        case .archive: String(localized: "Archive")
+        }
     }
 
     func items(in place: Place) -> [Item] { lists[place] ?? [] }
@@ -49,7 +71,10 @@ final class Stack {
 
     func reload() {
         do {
-            for place in Place.allCases { lists[place] = try storage.items(in: place, query: query(in: place)) }
+            folders = try storage.folders()
+            var new: [Place: [Item]] = [:]
+            for place in places { new[place] = try storage.items(in: place, query: query(in: place)) }
+            lists = new
         } catch {
             self.error = error.localizedDescription
         }
@@ -70,8 +95,8 @@ final class Stack {
         var text: String?
     }
 
-    func add(text: String? = nil, files new: [NewFile] = [], at: Date = .now) throws {
-        _ = try keeping(new) { try storage.create(text, files: $0, at: at) }
+    func add(text: String? = nil, files new: [NewFile] = [], in place: Place = .stack, at: Date = .now) throws {
+        _ = try keeping(new) { try storage.create(text, files: $0, in: place, at: at) }
         reload()
         process()
     }
@@ -105,8 +130,8 @@ final class Stack {
         }
     }
 
-    func addNote(_ text: String, files: [NewFile] = []) {
-        change { try add(text: text, files: files) }
+    func addNote(_ text: String, files: [NewFile] = [], in place: Place = .stack) {
+        change { try add(text: text, files: files, in: place) }
     }
 
     func addPictures(_ pictures: [NewFile], to item: Item) {
@@ -142,6 +167,20 @@ final class Stack {
     func move(_ item: Item, to place: Place) {
         change { try storage.move(item.id, to: place) }
         remindersChanged()
+    }
+
+    /// Creates the folder or gives it another name.
+    func setFolder(_ naming: Naming, name: String) {
+        change {
+            let folder = try storage.setFolder(naming.folder?.id, name: name)
+            if let item = naming.item { try storage.move(item.id, to: folder.place) }
+        }
+    }
+
+    /// Its notes go back to the stack.
+    func delete(_ folder: Folder) {
+        path.removeAll { $0 == .place(folder.place) }
+        change { try storage.deleteFolder(folder.id) }
     }
 
     func set(_ field: Storage.Field, of item: Item, to value: String) {

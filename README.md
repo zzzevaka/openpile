@@ -6,7 +6,7 @@ Minimalistic note picker for the Mac and the iPhone without registrations and su
 - Voice becomes text with Whisper, pictures are read, and Apple Intelligence adds titles, tags and reminders. Everything happens on the device.
 - Ask for a reminder in your own words: "remind me tomorrow at 10 to call Mark".
 - Hotkeys on the Mac, the share sheet, a widget and Siri on the iPhone: no need to open the app to put something on the stack.
-- Keep what you always need as a permanent note, archive what is done.
+- Sort notes into folders of your own, archive what is done.
 - A command line for AI agents and scripts.
 
 ## Installation on the Mac

@@ -21,7 +21,7 @@ A note has a title, a text, tags, perhaps a reminder, and attachments: pictures 
 in it. Its text is the user's own, typed or said, until the model writes another one; then the user's words are shown as an
 attachment of the kind `original`, which is worked out and not stored. An edit by the user always wins.
 
-It is in one of three places: the stack, the permanent notes or the archive, which does not remind.
+It is on the stack, in a folder of the user's or in the archive, which does not remind. A new note goes where the user is looking.
 
 Cards (title, text, tags) and reminders come from Apple's model (Foundation Models). Notes in a language that it does not know are
 kept as they are.

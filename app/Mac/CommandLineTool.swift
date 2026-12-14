@@ -9,9 +9,11 @@ struct CommandLineTool {
     private static let help = """
         Reads the notes of Put On Stack and changes their tags. Answers are JSON.
 
-          putonstack list [--place stack|permanent|archive] [--tag TAG] [--query TEXT] [--limit N]
-              Notes, newest first. The stack is what is to be dealt with, permanent notes are kept for
-              good, the archive is what is done with. Default: the stack, at most 50.
+          putonstack list [--folder NAME] [--tag TAG] [--query TEXT] [--limit N]
+              Notes, newest first, at most 50. Without a folder those on the stack, which are to be
+              dealt with. "archive" has what is done with.
+          putonstack folders
+              The folders of the user.
           putonstack show ID
               A whole note: its text and its attachments (images, recordings, the original text), each
               with its text and its file.
@@ -65,7 +67,8 @@ struct CommandLineTool {
         var id: String
         var title: String
         var text: String
-        var place: Place
+        /// "stack", "archive" or the name of the user's folder.
+        var folder: String
         var tags: [String]
         var attachments: [File]
         var created: String
@@ -86,16 +89,17 @@ struct CommandLineTool {
         let rest = Array(arguments.dropFirst())
         switch (arguments.first, rest.count) {
         case ("list", _): return try list(rest)
-        case ("show", 1): return note(try storage.item(rest[0]))
+        case ("show", 1): return try note(try storage.item(rest[0]))
+        case ("folders", 0): return try storage.folders().map(\.name)
         case ("tags", 0): return try storage.tags().map { TagCount(name: $0.name, notes: $0.notes) }
         case ("tag", 2):
             try storage.addTag(rest[1], to: rest[0])
-            return note(try storage.item(rest[0]))
+            return try note(try storage.item(rest[0]))
         case ("untag", 2):
             guard let tag = try storage.item(rest[0]).tags.first(where: { TagName.key($0.name) == TagName.key(rest[1]) })
             else { throw Mistake("the note does not have this tag") }
             try storage.removeTag(tag.id, from: rest[0])
-            return note(try storage.item(rest[0]))
+            return try note(try storage.item(rest[0]))
         default: throw Mistake("cannot do \"\(arguments.joined(separator: " "))\"; see: putonstack help")
         }
     }
@@ -106,9 +110,14 @@ struct CommandLineTool {
             guard i + 1 < options.count else { throw Mistake("\(options[i]) needs a value; see: putonstack help") }
             let value = options[i + 1]
             switch options[i] {
-            case "--place":
-                guard let named = Place(rawValue: value) else { throw Mistake("the place is stack, permanent or archive") }
-                place = named
+            case "--folder":
+                switch TagName.key(value) {
+                case "stack": place = .stack
+                case "archive": place = .archive
+                case let key:
+                    guard let folder = try storage.folders().first(where: { TagName.key($0.name) == key }) else { throw Mistake("no such folder; see: putonstack folders") }
+                    place = folder.place
+                }
             case "--tag": tag = value
             case "--query": query = value
             case "--limit":
@@ -119,12 +128,16 @@ struct CommandLineTool {
         }
         // One more than asked, to tell whether there are others.
         let items = try storage.items(in: place, query: query, tag: tag, limit: limit + 1)
-        return List(notes: items.prefix(limit).map(note), moreAvailable: items.count > limit)
+        return List(notes: try items.prefix(limit).map(note), moreAvailable: items.count > limit)
     }
 
-    private func note(_ item: Item) -> Note {
-        Note(
-            id: item.id, title: item.title, text: item.text, place: item.place, tags: item.tags.map(\.name),
+    private func note(_ item: Item) throws -> Note {
+        let folder = switch item.place {
+        case .stack, .archive: item.place.key
+        case .folder(let id): try storage.folders().first { $0.id == id }?.name ?? ""
+        }
+        return Note(
+            id: item.id, title: item.title, text: item.text, folder: folder, tags: item.tags.map(\.name),
             attachments: item.attachments.map { a in
                 // What was said is the text of the note or its original text.
                 .init(kind: a.kind, text: a.kind == .audio ? nil : a.text, file: a.path.map { files.appending(path: $0).path(percentEncoded: false) })

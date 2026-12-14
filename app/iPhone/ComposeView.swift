@@ -4,6 +4,8 @@ import SwiftUI
 struct ComposeView: View {
     @Environment(Stack.self) private var stack
     @Environment(\.dismiss) private var dismiss
+    /// What is open; nothing is added to the archive.
+    let place: Place
     @State private var draft = Draft()
     @FocusState private var focused: Bool
 
@@ -18,6 +20,7 @@ struct ComposeView: View {
             }
             .safeAreaInset(edge: .bottom) { DraftSources(draft: draft) { Spacer() }.frame(height: 52).padding() }
             .toolbar {
+                ToolbarItem(placement: .principal) { DraftPlace(draft: draft) }
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") {
@@ -32,7 +35,10 @@ struct ComposeView: View {
         }
         .interactiveDismissDisabled(!draft.isEmpty)
         .onChange(of: draft.files) { focused = true }
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            draft.place = place == .archive ? .stack : place
+        }
         .onDisappear { draft.clear() }
     }
 }

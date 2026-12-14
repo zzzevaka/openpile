@@ -17,13 +17,31 @@ struct Attachment: Hashable, Identifiable {
     var inText = false
 }
 
-enum Place: String, Codable, CaseIterable {
+enum Place: Hashable {
     /// What is to be dealt with.
     case stack
-    /// Kept for good, out of the way of the stack.
-    case permanent
+    /// One of the user's own, by its id.
+    case folder(String)
     /// Done with. It does not remind.
     case archive
+
+    /// As it is stored.
+    init(key: String) { self = key == "stack" ? .stack : key == "archive" ? .archive : .folder(key) }
+
+    var key: String {
+        switch self {
+        case .stack: "stack"
+        case .folder(let id): id
+        case .archive: "archive"
+        }
+    }
+}
+
+struct Folder: Hashable, Identifiable {
+    var id: String
+    var name: String
+
+    var place: Place { .folder(id) }
 }
 
 /// Where a title or a text comes from. An edit by the user always wins.
@@ -104,6 +122,7 @@ struct CoreError: LocalizedError, Equatable {
     static let badTime = CoreError(message: "reminder_invalid")
     static let emptyNote = CoreError(message: "empty_note")
     static let badTag = CoreError(message: "tag_invalid")
+    static let badFolder = CoreError(message: "folder_invalid")
 
     var errorDescription: String? {
         switch self {
@@ -112,6 +131,7 @@ struct CoreError: LocalizedError, Equatable {
         case .badTime: String(localized: "This time cannot be used.")
         case .emptyNote: String(localized: "The note is empty.")
         case .badTag: String(localized: "A tag has 1 to 40 characters.")
+        case .badFolder: String(localized: "A folder needs a name of its own, with 1 to 40 characters.")
         default: message
         }
     }

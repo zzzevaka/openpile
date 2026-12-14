@@ -13,36 +13,41 @@ struct StackView: View {
                 .navigationDestination(for: Stack.Screen.self) { screen in
                     switch screen {
                     case .note(let id): NoteView(id: id)
-                    case .place(let place): PlaceView(place: place).navigationTitle(place.name)
+                    case .place(let place): PlaceView(place: place).navigationTitle(stack.name(of: place)).toolbar { tools }
                     }
                 }
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu("Other notes", systemImage: "folder") {
-                            ForEach([Place.permanent, .archive], id: \.self) { place in
-                                Button(place.name, systemImage: place.symbol) { stack.path.append(.place(place)) }
-                            }
-                        }
-                    }
-                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                    ToolbarSpacer(.flexible, placement: .bottomBar)
-                    ToolbarItem(placement: .bottomBar) {
-                        Button("New note", systemImage: "square.and.pencil") { composing = true }
-                    }
-                }
+                .toolbar { tools }
         }
         .onChange(of: launcher.newNote, initial: true) {
             guard launcher.newNote else { return }
             (composing, launcher.newNote) = (true, false)
         }
-        .sheet(isPresented: $composing) { ComposeView() }
+        .sheet(isPresented: $composing) { ComposeView(place: place) }
+        .modifier(FolderNaming())
         .alert("Error", isPresented: .init(get: { stack.error != nil }, set: { if !$0 { stack.error = nil } })) {} message: {
             Text(stack.error ?? "")
         }
     }
+
+    /// The one that is open, also under an open note.
+    private var place: Place {
+        for case .place(let place) in stack.path.reversed() { return place }
+        return .stack
+    }
+
+    @ToolbarContentBuilder private var tools: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            PlacesMenu(current: place) { stack.path = $0 == .stack ? [] : [.place($0)] }
+        }
+        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+            Button("New note", systemImage: "square.and.pencil") { composing = true }
+        }
+    }
 }
 
-/// The stack, the permanent notes or the archive.
+/// The stack, a folder or the archive.
 private struct PlaceView: View {
     @Environment(Stack.self) private var stack
     let place: Place

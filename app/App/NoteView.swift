@@ -8,7 +8,7 @@ struct NoteView: View {
     @State private var reminding = false
 
     var body: some View {
-        if let item = Place.allCases.lazy.flatMap(stack.items).first(where: { $0.id == id }) ?? stack.item(id) {
+        if let item = stack.places.lazy.flatMap(stack.items).first(where: { $0.id == id }) ?? stack.item(id) {
             content(item)
         } else {
             ContentUnavailableView("Deleted", systemImage: "trash")
@@ -62,101 +62,6 @@ struct NoteView: View {
     #else
     private static let margin: CGFloat = 16
     #endif
-}
-
-extension Place {
-    var name: LocalizedStringKey {
-        switch self {
-        case .stack: "Stack"
-        case .permanent: "Permanent"
-        case .archive: "Archive"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .stack: "square.stack.3d.up"
-        case .permanent: "pin"
-        case .archive: "archivebox"
-        }
-    }
-}
-
-struct MoveButton: View {
-    @Environment(Stack.self) private var stack
-    let item: Item
-    let place: Place
-    var done: () -> Void = {}
-
-    var body: some View {
-        Button(label, systemImage: place.symbol) {
-            withAnimation { stack.move(item, to: place) }
-            done()
-        }
-    }
-
-    private var label: LocalizedStringKey {
-        switch place {
-        case .stack: "Move to Stack"
-        case .permanent: "Make permanent"
-        case .archive: "Move to Archive"
-        }
-    }
-}
-
-/// To the places where the note is not.
-struct MoveButtons: View {
-    let item: Item
-    var done: () -> Void = {}
-
-    var body: some View {
-        ForEach(Place.allCases.filter { $0 != item.place }, id: \.self) { MoveButton(item: item, place: $0, done: done) }
-    }
-}
-
-/// Swipe to the left to delete, to the right to archive, or to bring back what is not on the stack.
-struct NoteActions: ViewModifier {
-    @Environment(Stack.self) private var stack
-    let item: Item
-
-    func body(content: Content) -> some View {
-        content
-            .swipeActions(edge: .trailing) { delete }
-            .swipeActions(edge: .leading) { MoveButton(item: item, place: item.place == .stack ? .archive : .stack).tint(.indigo) }
-            .contextMenu {
-                MoveButtons(item: item)
-                Divider()
-                delete
-            }
-    }
-
-    private var delete: some View {
-        Button("Delete", systemImage: "trash", role: .destructive) { stack.delete(item) }
-    }
-}
-
-/// What a list without notes says.
-struct EmptyList: View {
-    @Environment(Stack.self) private var stack
-    let place: Place
-
-    var body: some View {
-        if !stack.items(in: place).isEmpty {
-            EmptyView()
-        } else if !stack.query(in: place).isEmpty {
-            ContentUnavailableView.search
-        } else {
-            ContentUnavailableView("Empty", systemImage: place.symbol, description: hint)
-        }
-    }
-
-    private var hint: Text? {
-        switch place {
-        case .stack: nil
-        case .permanent: Text("Notes to keep for good. Put them here from the menu of a note.")
-        case .archive: Text("Swipe a note to the right to put it here.")
-        }
-    }
 }
 
 extension Item {

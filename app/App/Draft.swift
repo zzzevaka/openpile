@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor @Observable
 final class Draft {
     var text = ""
+    /// Where the note goes.
+    var place = Place.stack
     private(set) var files: [Stack.NewFile] = []
     private(set) var transcribing = false
     private(set) var noMicrophone = false
@@ -118,7 +120,7 @@ final class Draft {
             // Nothing to wait for if the recording is the whole note.
             if words.isEmpty, files.isEmpty, live?.tentative.isEmpty != false { keepRecording() } else { await finishRecording() }
         }
-        if !words.isEmpty || !files.isEmpty { stack.addNote(words, files: files) }
+        if !words.isEmpty || !files.isEmpty { stack.addNote(words, files: files, in: place) }
         clear()
     }
 
@@ -126,6 +128,7 @@ final class Draft {
         generation += 1
         discardRecording()
         for file in files { try? FileManager.default.removeItem(at: file.url) } // those of a saved note have moved
+        place = .stack
         (text, files, transcribing, noMicrophone, error) = ("", [], false, false, nil)
     }
 }
@@ -247,5 +250,24 @@ struct RecordingPill: View {
             Image(systemName: symbol).font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36).background(color, in: .circle)
         }
         .buttonStyle(.plain).accessibilityLabel(label).help(label)
+    }
+}
+
+/// Where the note goes, to choose another folder. Not there without folders.
+struct DraftPlace: View {
+    @Environment(Stack.self) private var stack
+    @Bindable var draft: Draft
+
+    var body: some View {
+        if !stack.folders.isEmpty {
+            Menu(stack.name(of: draft.place), systemImage: draft.place.symbol) {
+                Picker("Folder", selection: $draft.place) {
+                    ForEach(stack.places.filter { $0 != .archive }, id: \.self) { Label(stack.name(of: $0), systemImage: $0.symbol).tag($0) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            }
+            .labelStyle(.titleAndIcon)
+            .font(.subheadline).foregroundStyle(.secondary).buttonStyle(.plain).fixedSize()
+        }
     }
 }

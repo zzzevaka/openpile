@@ -22,13 +22,7 @@ struct StackWindow: View {
             .overlay { EmptyList(place: app.place) }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 460)
             .toolbar {
-                Menu("Other notes", systemImage: app.place == .stack ? "folder" : app.place.symbol) {
-                    Picker("Other notes", selection: $app.place) {
-                        ForEach(Place.allCases, id: \.self) { Label($0.name, systemImage: $0.symbol).tag($0) }
-                    }
-                    .pickerStyle(.inline).labelsHidden()
-                }
-                .help("Stack, permanent notes, archive")
+                PlacesMenu(current: app.place) { app.place = $0 }
                 Button("New note", systemImage: "square.and.pencil") { app.newNote() }.help("New note")
             }
         } detail: {
@@ -38,11 +32,14 @@ struct StackWindow: View {
                 ContentUnavailableView("No note selected", systemImage: "square.stack.3d.up")
             }
         }
-        .navigationTitle(app.place == .stack ? "Put On Stack" : app.place.name)
+        .navigationTitle(app.place == .stack ? "Put On Stack" : stack.name(of: app.place))
         .onChange(of: items.map(\.id), initial: true) { old, new in select(old, new) }
         .alert("Error", isPresented: .init(get: { stack.error != nil }, set: { if !$0 { stack.error = nil } })) {} message: {
             Text(stack.error ?? "")
         }
+        .modifier(FolderNaming())
+        .onAppear { app.windowIsOpen = true }
+        .onDisappear { app.windowIsOpen = false }
         .frame(minWidth: 760, minHeight: 440)
     }
 
