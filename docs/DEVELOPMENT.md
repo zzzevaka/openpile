@@ -24,7 +24,11 @@ attachment of the kind `original`, which is worked out and not stored. An edit b
 It is in one of three places: the stack, the permanent notes or the archive, which does not remind.
 
 Cards (title, text, tags) and reminders come from Apple's model (Foundation Models). Notes in a language that it does not know are
-kept as they are. Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. Text in pictures: Vision.
+kept as they are.
+
+Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. It works while the recording goes on
+(`LiveTranscript`): a phrase is done at a pause in the speech and comes into the text, what follows is shown as it is heard so far where
+the device is fast enough. Text in pictures: Vision.
 
 ## Build
 Needs Xcode 27 and cmake (`brew install cmake`).
@@ -43,7 +47,7 @@ blocks the first start until System Settings > Privacy & Security > Open Anyway.
 
 ## The Mac app
 - In the menu bar, not in the Dock. The notes are in `~/Library/Application Support/Put On Stack`
-- One window for a new note (`ComposeView`). The hotkeys open it empty, with what was said, or with a screenshot; what comes
+- One window for a new note (`ComposeView`). The hotkeys open it empty, with a recording that runs, or with a screenshot; what comes
   while it is open is added to the note in it. Return saves, Option-Return is a new line, Esc throws the note away
 - Screenshots: `screencapture -i`, the system's own tool. Without the permission for screen recording it would show only the wallpaper
 - What is playing is paused before the microphone opens and goes on afterwards (`Playback.swift`, through the private MediaRemote

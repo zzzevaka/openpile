@@ -23,9 +23,10 @@ PosWhisper *pos_whisper_open(const char *path) {
     return context ? new PosWhisper{context} : nullptr;
 }
 
-char *pos_whisper_transcribe(PosWhisper *whisper, const float *samples, int count) {
+char *pos_whisper_transcribe(PosWhisper *whisper, const float *samples, int count, const char *language, const char *before) {
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.language = "auto";
+    params.language = language ? language : "auto";
+    params.initial_prompt = before;
     params.translate = false;
     params.temperature = 0;
     params.print_progress = params.print_realtime = params.print_timestamps = params.print_special = false;
@@ -35,6 +36,10 @@ char *pos_whisper_transcribe(PosWhisper *whisper, const float *samples, int coun
         text += whisper_full_get_segment_text(whisper->context, i);
     }
     return strdup(text.c_str());
+}
+
+const char *pos_whisper_language(PosWhisper *whisper) {
+    return whisper_lang_str(whisper_full_lang_id(whisper->context));
 }
 
 void pos_whisper_close(PosWhisper *whisper) {

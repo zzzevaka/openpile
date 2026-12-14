@@ -20,7 +20,7 @@ macOS asks for access to the microphone, the screen and notifications when you f
 | Hotkey | |
 |---|---|
 | ⌃⌥T | new note |
-| ⌃⌥R | record voice; again to finish |
+| ⌃⌥R | new note with your voice; again to finish |
 | ⌃⌥S | screenshot of a part of the screen |
 | ⌃⌥Space | show the stack |
 

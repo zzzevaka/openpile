@@ -17,7 +17,6 @@ final class AppController {
     /// From the menu bar, which is there as long as the app.
     @ObservationIgnored var openWindow: OpenWindowAction?
     @ObservationIgnored private lazy var composer = FloatingPanel(ComposeView().environment(self)) { [unowned self] in draft.clear() }
-    @ObservationIgnored private lazy var pill = FloatingPanel(PillView().environment(self), glass: false) { [unowned self] in draft.discardRecording() }
     @ObservationIgnored private var version: Int?
 
     func start() {
@@ -54,32 +53,11 @@ final class AppController {
     /// The window for a note, with what is in it already if it is open.
     func newNote() { composer.show() }
 
-    /// Starts a recording, or ends it and opens the window with what was said.
+    /// The same window, with a recording that is running; or ends the recording.
     func record() {
-        if draft.recorder.isRecording { return finishRecording() }
-        if draft.transcribing { return newNote() }
-        draft.record { [unowned self] in finishing() }
-        // In the window if it is open, which has a place for it.
-        if !composer.isVisible { pill.show(key: false) }
-    }
-
-    func finishRecording() {
-        finishing()
-        Task { await draft.finishRecording() }
-    }
-
-    private func finishing() {
-        pill.orderOut(nil)
         newNote()
+        if draft.recorder.isRecording { Task { await draft.finishRecording() } } else { draft.record() }
     }
-
-    func discardRecording() {
-        pill.orderOut(nil)
-        draft.discardRecording()
-    }
-
-    /// The microphone is not there or not allowed: the window says so.
-    func recordingFailed() { finishing() }
 
     /// Lets the user choose a part of the screen and opens the window with it.
     func screenshot() {

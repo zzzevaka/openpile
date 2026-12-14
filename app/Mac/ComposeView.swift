@@ -59,17 +59,3 @@ struct ComposeView: View {
         return (board.data(forType: .png) ?? board.data(forType: .tiff)).flatMap(Pictures.file)
     }
 }
-
-/// While a recording runs that was started without the window.
-struct PillView: View {
-    @Environment(AppController.self) private var app
-
-    var body: some View {
-        let draft = app.draft
-        RecordingPill(recorder: draft.recorder, discard: app.discardRecording, save: app.finishRecording)
-            .frame(width: 320)
-            .padding(6)
-            .onChange(of: draft.noMicrophone) { if draft.noMicrophone { app.recordingFailed() } }
-            .onChange(of: draft.error) { if draft.error != nil { app.recordingFailed() } }
-    }
-}

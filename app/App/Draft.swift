@@ -9,16 +9,14 @@ final class Draft {
     private(set) var noMicrophone = false
     var error: String?
     let recorder = Recorder()
-    @ObservationIgnored private let transcribe: (URL) async throws -> String
+    /// What is being said, while a recording runs.
+    private(set) var live: LiveTranscript?
     @ObservationIgnored private var metering: Task<Void, Never>?
+    @ObservationIgnored private var following: Task<Void, any Error>?
     /// Changes when the draft is thrown away: what is still under way then belongs to nothing.
     @ObservationIgnored private var generation = 0
 
     private static let longestRecording: TimeInterval = 15 * 60
-
-    init(transcribe: @escaping (URL) async throws -> String = { try await Speech.shared.transcribe($0) }) {
-        self.transcribe = transcribe
-    }
 
     var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     var isEmpty: Bool { words.isEmpty && files.isEmpty && !recorder.isRecording && !transcribing }
@@ -32,51 +30,93 @@ final class Draft {
         try? FileManager.default.removeItem(at: file.url)
     }
 
-    /// `finished`: the recording has become too long and has been ended.
-    func record(finished: @escaping () -> Void = {}) {
-        guard !recorder.isRecording, metering == nil else { return }
+    func record() {
+        guard !recorder.isRecording, metering == nil, !transcribing else { return }
         metering = Task {
             defer { metering = nil }
             do { noMicrophone = try await !recorder.start() } catch { self.error = error.localizedDescription }
+            guard recorder.isRecording else { return }
+            follow()
             while !Task.isCancelled, recorder.isRecording {
                 recorder.update()
-                if recorder.seconds > Self.longestRecording {
-                    finished()
-                    return await finishRecording()
-                }
+                if recorder.seconds > Self.longestRecording { return await finishRecording() }
                 try? await Task.sleep(for: .milliseconds(90))
             }
         }
     }
 
-    func discardRecording() {
-        metering?.cancel()
-        recorder.stop(keep: false)
+    /// The phrases come into the text while the recording goes on.
+    private func follow() {
+        guard let microphone = recorder.microphone else { return }
+        let live = LiveTranscript { try await Speech.shared.transcribe($0, language: $1, before: $2) } add: { [unowned self] phrase in append(phrase) }
+        self.live = live
+        following = Task {
+            await Speech.shared.hold()
+            try await live.follow(microphone.samples) { !Task.isCancelled && recorder.isRecording }
+        }
     }
 
-    /// Ends the dictation and adds its words to the text. The recording stays with the note.
+    private func append(_ phrase: String) {
+        let space = text.isEmpty || text.last?.isWhitespace == true ? "" : " "
+        text += space + phrase
+    }
+
+    private func stopFollowing() {
+        guard live != nil else { return }
+        Task { [following] in
+            _ = try? await following?.value // which has taken hold of the model
+            await Speech.shared.release()
+        }
+        (live, following) = (nil, nil)
+    }
+
+    /// Throws away the recording and what has come into the text from it, unless that was edited.
+    func discardRecording() {
+        metering?.cancel()
+        following?.cancel()
+        recorder.stop(keep: false)
+        if let said = live?.text, !said.isEmpty, text.hasSuffix(said) {
+            text = String(text.dropLast(said.count)).trimmingCharacters(in: .whitespaces)
+        }
+        stopFollowing()
+    }
+
+    /// Ends the dictation; only the last phrase is still to come. The recording stays with the note.
     func finishRecording() async {
-        guard let file = recorder.stop(keep: true) else { return }
+        guard let file = recorder.stop(keep: true), let live, let microphone = recorder.microphone else { return }
         let mine = generation
         transcribing = true
-        let said = try? await transcribe(file)
-        guard mine == generation else { return (try? FileManager.default.removeItem(at: file)) ?? () }
+        var said: String?
+        do {
+            try await following?.value
+            try await live.finish(from: microphone.samples)
+            said = live.text
+        } catch { print("dictation: \(error)") }
+        guard mine == generation else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
         transcribing = false
-        if let said { text = words.isEmpty ? said : words + " " + said }
-        // Without its words it is transcribed again as a part of the note.
+        stopFollowing()
+        // Without its words it is transcribed again as a part of the note; those that have come are part of it already.
+        if said == nil, !live.text.isEmpty { said = live.text }
         files.append(.init(kind: .audio, url: file, text: said))
     }
 
     /// Ends a recording without waiting for its words: they follow when the note is there.
     func keepRecording() {
         metering?.cancel()
-        if let file = recorder.stop(keep: true) { files.append(.init(kind: .audio, url: file)) }
+        following?.cancel()
+        // Nil if nothing has come into the text: then the note gets the words of the whole recording.
+        let said = live.flatMap { $0.text.isEmpty ? nil : $0.text }
+        if let file = recorder.stop(keep: true) { files.append(.init(kind: .audio, url: file, text: said)) }
+        stopFollowing()
     }
 
     func save(to stack: Stack) async {
         if recorder.isRecording {
             // Nothing to wait for if the recording is the whole note.
-            if words.isEmpty, files.isEmpty { keepRecording() } else { await finishRecording() }
+            if words.isEmpty, files.isEmpty, live?.tentative.isEmpty != false { keepRecording() } else { await finishRecording() }
         }
         if !words.isEmpty || !files.isEmpty { stack.addNote(words, files: files) }
         clear()
@@ -95,6 +135,8 @@ struct DraftFiles: View {
     let draft: Draft
 
     var body: some View {
+        // What may still change.
+        if let live = draft.live, !live.tentative.isEmpty { Text(live.tentative).foregroundStyle(.secondary) }
         if !draft.pictures.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {

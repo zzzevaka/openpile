@@ -1,32 +1,59 @@
 import AVFoundation
 import PosWhisper
 
-/// Speech recognition with whisper.cpp. The model is in memory only while there is work.
+/// Speech recognition with whisper.cpp. The model is in memory only while somebody needs it.
 actor Speech {
     static let shared = Speech()
     private var whisper: OpaquePointer?
+    private var users = 0
 
-    func transcribe(_ recording: URL) throws -> String {
-        // Put there by scripts/speech-model.sh.
-        guard let model = Bundle.main.url(forResource: "ggml-large-v3-turbo-q5_0", withExtension: "bin") else {
-            throw CoreError(message: "The speech model is not part of this build")
-        }
-        let samples = try Self.samples(of: recording)
-        if whisper == nil { whisper = pos_whisper_open(model.path(percentEncoded: false)) }
-        guard let whisper, let text = pos_whisper_transcribe(whisper, samples, Int32(samples.count)) else {
-            throw CoreError(message: "speech recognition failed")
-        }
-        defer { free(text) }
-        return String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Samples in a second, mono.
+    nonisolated static let rate = 16_000
+
+    /// Loads the model, which takes a moment, and keeps it until `release`.
+    func hold() {
+        users += 1
+        _ = try? model()
     }
 
+    func release() {
+        users -= 1
+        unload()
+    }
+
+    /// Unless somebody holds it.
     func unload() {
+        guard users == 0 else { return }
         pos_whisper_close(whisper)
         whisper = nil
     }
 
-    /// 16 kHz mono, which is what `Recorder` writes.
-    private static func samples(of recording: URL) throws -> [Float] {
+    private func model() throws -> OpaquePointer {
+        if let whisper { return whisper }
+        // Put there by scripts/speech-model.sh.
+        guard let model = Bundle.main.url(forResource: "ggml-large-v3-turbo-q5_0", withExtension: "bin") else {
+            throw CoreError(message: "The speech model is not part of this build")
+        }
+        guard let opened = pos_whisper_open(model.path(percentEncoded: false)) else { throw CoreError(message: "speech recognition failed") }
+        whisper = opened
+        return opened
+    }
+
+    /// A whole recording.
+    func transcribe(_ recording: URL) throws -> String { try transcribe(Self.samples(of: recording)).text }
+
+    /// `language`: "en", or nil to detect it. `before`: what was said just before.
+    func transcribe(_ samples: [Float], language: String? = nil, before: String = "") throws -> (text: String, language: String) {
+        let whisper = try model()
+        guard let text = pos_whisper_transcribe(whisper, samples, Int32(samples.count), language, before.isEmpty ? nil : before) else {
+            throw CoreError(message: "speech recognition failed")
+        }
+        defer { free(text) }
+        return (String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines), String(cString: pos_whisper_language(whisper)))
+    }
+
+    /// Of a file that `Recorder` wrote.
+    static func samples(of recording: URL) throws -> [Float] {
         let file = try AVAudioFile(forReading: recording)
         guard file.length > 0, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))
         else { return [] }

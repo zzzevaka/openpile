@@ -6,7 +6,7 @@ final class FloatingPanel: NSPanel {
     private let cancel: () -> Void
 
     /// `cancel`: the user has closed it with Esc.
-    init(_ content: some View, glass: Bool = true, cancel: @escaping () -> Void) {
+    init(_ content: some View, cancel: @escaping () -> Void) {
         self.cancel = cancel
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: true)
         // The window follows the size of its content.
@@ -22,7 +22,7 @@ final class FloatingPanel: NSPanel {
         isMovableByWindowBackground = true
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = glass
+        hasShadow = true
         animationBehavior = .utilityWindow
     }
 

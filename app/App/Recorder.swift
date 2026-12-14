@@ -7,7 +7,8 @@ final class Recorder {
     private(set) var wave = Recorder.silence
     private static let silence = [Float](repeating: 0, count: 48)
     private(set) var seconds: TimeInterval = 0
-    @ObservationIgnored private var recorder: AVAudioRecorder?
+    /// The one that is open, or was last.
+    @ObservationIgnored private(set) var microphone: Microphone?
     #if os(macOS)
     private let playback = Playback()
     #endif
@@ -18,53 +19,36 @@ final class Recorder {
         #if os(macOS)
         await playback.pause()
         #endif
-        let recorder: AVAudioRecorder
+        let microphone: Microphone
         do {
-            // Off the main thread: the microphone can take a while to open.
-            recorder = try await Task.detached { try Self.record() }.value.recorder
+            microphone = try await Task.detached {
+                #if os(iOS)
+                // Stops what is playing; `goOn` lets it go on.
+                try AVAudioSession.sharedInstance().setCategory(.record)
+                try AVAudioSession.sharedInstance().setActive(true)
+                #endif
+                return try Microphone()
+            }.value
         } catch {
             goOn()
             throw error
         }
         guard !Task.isCancelled else { // closed meanwhile
-            recorder.stop()
-            recorder.deleteRecording()
+            microphone.stop()
+            try? FileManager.default.removeItem(at: microphone.file)
             goOn()
             return true
         }
-        self.recorder = recorder
+        self.microphone = microphone
         (wave, seconds) = (Self.silence, 0)
         isRecording = true
         return true
     }
 
-    private struct Started: @unchecked Sendable { let recorder: AVAudioRecorder }
-
-    nonisolated private static func record() throws -> Started {
-        #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        // Stops what is playing; `goOn` lets it go on.
-        try session.setCategory(.record)
-        try session.setActive(true)
-        #endif
-        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
-        let recorder = try AVAudioRecorder(url: file, settings: [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: 16_000,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16,
-        ])
-        recorder.isMeteringEnabled = true
-        guard recorder.record() else { throw CoreError(message: String(localized: "The recording did not start. Is there a microphone?")) }
-        return Started(recorder: recorder)
-    }
-
     func update() {
-        guard let recorder else { return }
-        recorder.updateMeters()
-        // From decibels to the share of the full scale, as the Mac app has it.
-        wave = wave.dropFirst() + [min(1, pow(10, recorder.peakPower(forChannel: 0) / 20))]
-        seconds = recorder.currentTime
+        guard isRecording, let microphone else { return }
+        wave = wave.dropFirst() + [microphone.takePeak()]
+        seconds = microphone.seconds
     }
 
     /// What was playing before goes on.
@@ -79,12 +63,11 @@ final class Recorder {
     /// The recording, or nil if it is not wanted.
     @discardableResult
     func stop(keep: Bool) -> URL? {
-        guard let recorder else { return nil }
-        recorder.stop()
-        self.recorder = nil
+        guard isRecording, let microphone else { return nil }
+        microphone.stop()
         isRecording = false
         goOn()
-        if !keep { recorder.deleteRecording() }
-        return keep ? recorder.url : nil
+        if !keep { try? FileManager.default.removeItem(at: microphone.file) }
+        return keep ? microphone.file : nil
     }
 }
