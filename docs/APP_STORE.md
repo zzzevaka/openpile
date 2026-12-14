@@ -67,4 +67,21 @@ Titles, suggested tags and reminders in the user's own words are made by Apple's
 ## A new version
 1. `MARKETING_VERSION` in `app/Config/Project.xcconfig`
 2. If `app/Core/Replica.swift` or `app/App/Sync.swift` has a new record type or field: deploy the schema to Production in the CloudKit Console. A new key inside `content` needs nothing
-3. `zsh scripts/store.sh upload`
+3. Publish a release on GitHub with the tag `v<version>`: the TestFlight workflow builds both apps and sends them. Or by hand: `zsh scripts/store.sh upload`
+
+## TestFlight from GitHub
+`.github/workflows/testflight.yml` runs for every published release, with the version of its tag, and from the Actions tab
+(Run workflow) with the version of `Project.xcconfig`. The build number is the time, as with `store.sh`. Its secrets, in
+Settings > Secrets and variables > Actions:
+
+| Secret | What |
+|---|---|
+| `APPLE_TEAM_ID` | The team id, as in `Local.xcconfig` |
+| `ASC_KEY_ID` | The key id of an App Store Connect API key with the role Admin (Users and Access > Integrations > Team Keys) |
+| `ASC_ISSUER_ID` | The issuer id above that list of keys |
+| `ASC_KEY_P8` | The whole text of the key's `AuthKey_<id>.p8`, which can be downloaded only once |
+| `APPLE_DEVELOPMENT_P12` | An Apple Development certificate with its private key, exported from Keychain Access as .p12, in base64: `base64 -i cert.p12 \| pbcopy` |
+| `APPLE_DEVELOPMENT_P12_PASSWORD` | The password given to that export |
+
+The archives are signed with the development certificate and the profiles that Xcode makes with the key; the export signs them again
+with Apple's cloud managed distribution certificates, which is why the key needs Admin.

@@ -11,6 +11,7 @@ struct MenuBar: View {
         item(app.draft.recorder.isRecording ? "Finish recording" : "Record voice", .record, app.record)
         item("Screenshot", .screenshot, app.screenshot)
         Divider()
+        Button("About OpenPile") { About.show() }
         Button("Settings…") {
             openSettings()
             NSApp.activate()
