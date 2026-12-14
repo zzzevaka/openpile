@@ -23,6 +23,7 @@ final class AppController {
     func start() {
         hotkeys.actions = [.stack: showStack, .note: newNote, .record: record, .screenshot: screenshot]
         hotkeys.listen()
+        stack.startSync()
         stack.activate()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Stack.shared.activate() }

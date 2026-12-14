@@ -6,7 +6,11 @@ struct PutOnStackApp: App {
     @Environment(\.scenePhase) private var phase
     private let taps = NotificationTaps { Stack.shared.path = [.note($0)] }
 
-    init() { UNUserNotificationCenter.current().delegate = taps }
+    init() {
+        UNUserNotificationCenter.current().delegate = taps
+        // Not only with the window: iCloud also starts the app in the background.
+        Stack.shared.startSync()
+    }
 
     var body: some Scene {
         WindowGroup {

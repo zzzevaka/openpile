@@ -185,17 +185,6 @@ struct StorageTests {
         #expect(try s.item(id).place == .stack)
     }
 
-    @Test func permanentNotesBecomeAFolder() throws {
-        let id = try s.create("wifi")
-        let old = try Database(file)
-        try old.run("UPDATE items SET place='permanent'")
-        let later = try Storage(file)
-        let folder = try #require(try later.folders().first)
-        #expect(try folder.name == "Permanent" && later.items(in: folder.place).map(\.id) == [id])
-        try later.deleteFolder(folder.id)
-        #expect(try Storage(file).folders().isEmpty)
-    }
-
     @Test func remindersAreSetReplacedAndRemoved() throws {
         let id = try s.create("a")
         #expect(throws: CoreError.passed) { try s.remind(id, at: "2020-01-01T09:00") }

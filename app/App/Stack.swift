@@ -48,6 +48,7 @@ final class Stack {
     let storage: Storage
     let files: URL
     private let services: Services
+    @ObservationIgnored private var sync: Sync?
     @ObservationIgnored private(set) lazy var processor = Processor(stack: self, services: services)
 
     init(data: URL, services: Services = Services()) {
@@ -69,7 +70,19 @@ final class Stack {
         reload()
     }
 
+    /// With the user's other devices, from now on.
+    func startSync() {
+        sync = Sync(storage: storage, files: files) { [weak self] gone in
+            guard let self else { return }
+            removeFiles(gone)
+            reload()
+            // The permission is asked for here too: the reminder was set on another device.
+            remindersChanged(new: (try? !storage.itemsToRemind().isEmpty) ?? false)
+        }
+    }
+
     func reload() {
+        sync?.push()
         do {
             folders = try storage.folders()
             var new: [Place: [Item]] = [:]
@@ -225,5 +238,6 @@ final class Stack {
         reload()
         process()
         remindersChanged()
+        sync?.fetch()
     }
 }

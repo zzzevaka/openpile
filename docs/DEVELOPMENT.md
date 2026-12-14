@@ -4,7 +4,7 @@ One app for the Mac (macOS 26, Apple Silicon) and the iPhone (iOS 26), in Swift 
 
 ## Layout
 `app/` is the Xcode project:
-- `Core/` — no user interface: the notes in SQLite with full-text search (`Storage`, the only code that knows SQL), reminders, reminders
+- `Core/` — no user interface: the notes in SQLite with full-text search (`Storage`, the only code that knows SQL; what other devices get is in `Replica`), reminders, reminders
   in words (`Spoken`), what Apple's model is asked and how its answers are checked (`Prompts`)
 - `App/` — both platforms: the notes on screen and what changes them (`Stack`), making the cards (`Processor`), a note that is being
   written (`Draft`), the open note, attachments, recording, speech, notifications
@@ -29,6 +29,17 @@ kept as they are.
 Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. It works while the recording goes on
 (`LiveTranscript`): a phrase is done at a pause in the speech and comes into the text, what follows is shown as it is heard so far, from
 a quicker pass over half of Whisper's 30 seconds. Text in pictures: Vision.
+
+## Sync
+The notes of the devices with the same Apple Account are kept equal through the user's own iCloud: `Sync` carries the changes with
+`CKSyncEngine`, `Replica` knows what has changed and which version wins. The SQLite file stays what the app works with.
+
+- Triggers note every change in `sync_pending`, also those by the command line. `sync_base` has each record as iCloud had it last, so
+  it is known which side has changed what: changes of different parts are both kept, of the same part the later one, and a deletion wins
+- Notes, folders and attachments are records of one type with one encrypted field, a JSON object of texts; attachments also have a file.
+  A new key needs no change of the schema in iCloud, and older versions of the app keep it
+- The device where a note was made also makes its card
+- Off unless `app/Config/Local.xcconfig` has `ICLOUD = -iCloud` and `ICLOUD_CONTAINER = <container>`, which need a paid account
 
 ## Build
 Needs Xcode 27 and cmake (`brew install cmake`).
@@ -82,6 +93,6 @@ Not covered, check by hand: screenshots, the microphone, the permission prompts,
   permissions again
 
 ## Known limits
-- No sync between the Mac and the iPhone
+- Sync needs a build that is signed with a paid developer account, so the DMG is without it
 - A list shows 500 notes; older ones are found by search
 - No automatic updates; the DMG is not notarized

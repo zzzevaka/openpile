@@ -1,9 +1,9 @@
 import Foundation
 
 /// The notes, their attachments and tags, the search, and the queue of cards to make. The only
-/// code that knows SQL. Safe on any thread.
+/// code that knows SQL, with `Replica`. Safe on any thread.
 final class Storage: @unchecked Sendable {
-    private let db: Database
+    let db: Database
     private let lock = NSLock()
 
     private static let version = 1
@@ -69,16 +69,17 @@ final class Storage: @unchecked Sendable {
             try db.script(Self.schema)
             try db.script("PRAGMA user_version=\(Self.version)")
         }
-        // Permanent notes were a place of their own before there were folders.
-        try db.script("""
-            CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, norm TEXT NOT NULL UNIQUE);
-            INSERT OR IGNORE INTO folders SELECT 'permanent', 'Permanent', 'permanent' WHERE EXISTS (SELECT 1 FROM items WHERE place='permanent');
-            """)
+        try db.transaction {
+            try db.script("CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, norm TEXT NOT NULL UNIQUE);")
+            let first = try db.rows("SELECT 1 FROM sqlite_master WHERE name='sync_pending'", map: { _ in }).isEmpty
+            try db.script(Self.replicaSchema)
+            if first { try queueEverything() }
+        }
     }
 
-    private func read<T>(_ body: () throws -> T) throws -> T { try lock.withLock(body) }
-    private func write<T>(_ body: () throws -> T) throws -> T { try lock.withLock { try db.transaction(body) } }
-    private static func newId() -> String { UUID().uuidString.lowercased() }
+    func read<T>(_ body: () throws -> T) throws -> T { try lock.withLock(body) }
+    func write<T>(_ body: () throws -> T) throws -> T { try lock.withLock { try db.transaction(body) } }
+    static func newId() -> String { UUID().uuidString.lowercased() }
 
     /// Runs a statement about one row; throws if there is none.
     private func change(_ sql: String, _ arguments: Any?...) throws {
@@ -120,6 +121,8 @@ final class Storage: @unchecked Sendable {
     /// and tags, `tag` is a tag name.
     func items(in place: Place, query: String = "", tag: String? = nil, limit: Int = 500) throws -> [Item] {
         var filter = "i.place=?1", arguments: [Any?] = [place.key]
+        // Also what is in a folder that another device has and this one not yet.
+        if place == .stack { filter = "(i.place=?1 OR i.place<>'archive' AND i.place NOT IN (SELECT id FROM folders))" }
         func add(_ condition: String, _ argument: String) {
             arguments.append(argument)
             filter += " AND i.id IN (\(condition.replacing("?", with: "?\(arguments.count)")))"
@@ -398,7 +401,7 @@ final class Storage: @unchecked Sendable {
         try db.run("UPDATE attachments SET in_text=1 WHERE item_id=?1 AND kind='audio' AND text IS NOT NULL", id)
     }
 
-    private func dropUnusedTags() throws { try db.run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM item_tags)") }
+    func dropUnusedTags() throws { try db.run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM item_tags)") }
 
     private func load(_ id: String) throws -> Item {
         guard let item = try load(where: "i.id=?1", [id]).first else { throw CoreError.notFound }
@@ -473,7 +476,7 @@ final class Storage: @unchecked Sendable {
     }
 
     /// Rebuilds the search row of a note from what it shows.
-    private func reindex(_ id: String) throws {
+    func reindex(_ id: String) throws {
         let item = try load(id)
         // With the original text, which is one of the attachments.
         let body = item.attachments.compactMap(\.text).joined(separator: "\n")

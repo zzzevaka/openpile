@@ -1,5 +1,8 @@
 // Settings of all targets. Your team goes to Local.xcconfig, which is not in the repository:
 // DEVELOPMENT_TEAM = ABCDE12345
+// For sync also a container of your team, see docs/DEVELOPMENT.md:
+// ICLOUD = -iCloud
+// ICLOUD_CONTAINER = iCloud.com.example
 #include? "Local.xcconfig"
 
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
