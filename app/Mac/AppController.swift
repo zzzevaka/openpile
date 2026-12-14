@@ -9,6 +9,8 @@ final class AppController {
     let draft = Draft()
     /// The open note in the window of the stack.
     var selected: String?
+    /// The same when the window is narrow and shows either the list or a note.
+    var path: [String] = []
     /// Which notes that window lists.
     var place = Place.stack
     var windowIsOpen = false
@@ -49,6 +51,7 @@ final class AppController {
         place = stack.item(note)?.place ?? .stack
         stack.queries = [:]
         selected = note
+        path = [note]
         showStack()
     }
 
