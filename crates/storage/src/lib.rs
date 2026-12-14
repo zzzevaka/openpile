@@ -86,7 +86,7 @@ impl Storage {
             rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
             |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| s.to_lowercase())),
         )?;
-        // The MCP server is another process that writes: take the write lock at once, since a
+        // The command line is another process that writes: take the write lock at once, since a
         // transaction that starts by reading fails if somebody else writes in between.
         conn.set_transaction_behavior(TransactionBehavior::Immediate);
         let tx = conn.transaction()?;

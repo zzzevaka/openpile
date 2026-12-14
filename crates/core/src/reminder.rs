@@ -19,6 +19,7 @@ pub enum RepeatUnit {
     Day,
     Week,
     Month,
+    Year,
 }
 
 impl RepeatUnit {
@@ -29,6 +30,7 @@ impl RepeatUnit {
             Self::Day => "day",
             Self::Week => "week",
             Self::Month => "month",
+            Self::Year => "year",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -38,6 +40,7 @@ impl RepeatUnit {
             "day" => Some(Self::Day),
             "week" => Some(Self::Week),
             "month" => Some(Self::Month),
+            "year" => Some(Self::Year),
             _ => None,
         }
     }
@@ -50,6 +53,7 @@ impl RepeatUnit {
             Self::Day => 25 * HOUR,
             Self::Week => (7 * 24 + 1) * HOUR,
             Self::Month => (31 * 24 + 1) * HOUR,
+            Self::Year => (366 * 24 + 1) * HOUR,
         }
     }
 }
@@ -117,6 +121,7 @@ fn nth(tz: &TimeZone, start: DateTime, first: Timestamp, repeat: Repeat, k: i64)
             let span = match unit {
                 RepeatUnit::Day => Span::new().try_days(n),
                 RepeatUnit::Week => Span::new().try_weeks(n),
+                RepeatUnit::Year => Span::new().try_years(n),
                 _ => Span::new().try_months(n),
             };
             tz.to_timestamp(start.checked_add(span.ok()?).ok()?).ok()?
@@ -168,6 +173,8 @@ mod tests {
     fn month_end_does_not_drift() {
         let m = next("2027-01-31T09:00", Some((1, RepeatUnit::Month)), "2027-01-31T10:00", 3);
         assert_eq!(m, ["2027-02-28T09:00", "2027-03-31T09:00", "2027-04-30T09:00"]);
+        let y = next("2024-02-29T09:00", Some((1, RepeatUnit::Year)), "2026-12-12T10:00", 2);
+        assert_eq!(y, ["2027-02-28T09:00", "2028-02-29T09:00"], "29 February comes back");
     }
 
     #[test]

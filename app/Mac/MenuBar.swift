@@ -15,8 +15,7 @@ struct MenuBar: View {
             openSettings()
             NSApp.activate()
         }
-        .keyboardShortcut(",")
-        Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button("Quit") { NSApp.terminate(nil) }
     }
 
     /// Shows its hotkey, which works everywhere.

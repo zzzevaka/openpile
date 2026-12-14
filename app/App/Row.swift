@@ -97,6 +97,7 @@ extension Reminder {
         case .day: String(localized: "every \(r.every) days")
         case .week: String(localized: "every \(r.every) weeks")
         case .month: String(localized: "every \(r.every) months")
+        case .year: String(localized: "every \(r.every) years")
         }
         return "\(time) · \(again)"
     }

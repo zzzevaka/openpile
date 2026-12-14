@@ -6,7 +6,7 @@ struct Tag: Codable, Hashable, Identifiable {
 }
 
 struct Repeat: Codable, Hashable {
-    enum Unit: String, Codable, CaseIterable { case minute, hour, day, week, month }
+    enum Unit: String, Codable, CaseIterable { case minute, hour, day, week, month, year }
     var every: Int
     var unit: Unit
 }

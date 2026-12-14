@@ -15,7 +15,8 @@ struct SiriTests {
 
         let weekly = try Repeat(Calendar.RecurrenceRule(calendar: calendar, frequency: .weekly, interval: 2))
         #expect(weekly == Repeat(every: 2, unit: .week))
-        #expect(throws: CoreError.self) { try Repeat(Calendar.RecurrenceRule(calendar: calendar, frequency: .yearly)) }
+        #expect(try Repeat(Calendar.RecurrenceRule(calendar: calendar, frequency: .yearly)) == Repeat(every: 1, unit: .year))
+        #expect(throws: CoreError.self) { try Repeat(Calendar.RecurrenceRule(calendar: calendar, frequency: .weekly, weekdays: [.every(.monday), .every(.friday)])) }
 
         let id = try stack.add(text: "Call Mark", files: [], tags: ["work"], remindAt: .now.addingTimeInterval(7200), repeating: weekly)
         let item = try #require(stack.items(in: .stack).first { $0.id == id })

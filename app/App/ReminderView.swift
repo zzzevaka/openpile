@@ -66,6 +66,7 @@ private extension Repeat.Unit {
         case .day: "days"
         case .week: "weeks"
         case .month: "months"
+        case .year: "years"
         }
     }
 }

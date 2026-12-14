@@ -52,11 +52,11 @@ struct CreateReminderIntent {
 extension Repeat {
     @available(iOS 18.0, *)
     init(_ rule: Calendar.RecurrenceRule) throws {
-        let units: [Calendar.RecurrenceRule.Frequency: Unit] = [.minutely: .minute, .hourly: .hour, .daily: .day, .weekly: .week, .monthly: .month]
-        // One weekday or day of the month is that of the start.
+        let units: [Calendar.RecurrenceRule.Frequency: Unit] = [.minutely: .minute, .hourly: .hour, .daily: .day, .weekly: .week, .monthly: .month, .yearly: .year]
+        // One weekday, day of the month or month is that of the start.
         guard let unit = units[rule.frequency], rule.end == .never, rule.weekdays.count < 2, rule.daysOfTheMonth.count < 2,
-              rule.months.isEmpty, rule.hours.count < 2, rule.minutes.count < 2
-        else { throw CoreError(message: "Put On Stack can only repeat every few minutes, hours, days, weeks or months") }
+              rule.months.count < 2, rule.hours.count < 2, rule.minutes.count < 2
+        else { throw CoreError(message: "Put On Stack can only repeat every few minutes, hours, days, weeks, months or years") }
         self.init(every: rule.interval, unit: unit)
     }
 }

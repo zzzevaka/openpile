@@ -13,7 +13,7 @@ char *pos_call(const PosCore *core, const char *request);
 
 void pos_free(char *answer);
 
-// Only on the Mac: serves an agent on stdin and stdout until it disconnects. The exit status.
-int pos_mcp(const char *path);
+// Only on the Mac: the command line. `args` without the name of the program. The exit status.
+int pos_cli(const char *path, int count, char *const *args);
 
 #endif

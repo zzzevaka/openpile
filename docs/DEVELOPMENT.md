@@ -13,7 +13,7 @@ One app for the Mac (macOS 26, Apple Silicon) and the iPhone (iOS 26): SwiftUI, 
 - `crates/core` — types and rules: tags, whose text wins, reminders, reminders in words
 - `crates/prompts` — what Apple's model is asked and how its answers are checked
 - `crates/storage` — SQLite (WAL) and full-text search, the only code that knows SQL
-- `crates/mcp` — the MCP server for agents
+- `crates/cli` — the command line for agents and scripts
 - `crates/ffi` — the core for Swift: one function with JSON in and out
 
 ## A note
@@ -56,20 +56,10 @@ blocks the first start until System Settings > Privacy & Security > Open Anyway.
 - Siri: "Remind me to call Mark tomorrow" through Apple's schema for reminders (`SiriReminders.swift`, iOS 27). Siri decides which app
   gets it; with the app's name ("… in Put On Stack") there is no doubt. "Save to Put On Stack" asks for a text
 
-## Agents (MCP)
-The app starts as an MCP server on stdin and stdout with the argument `mcp`. It shares only the database with the app: no port,
-works while the app is closed, and cannot edit or delete notes. Tools: `list_notes` (by place, tag, text), `get_note`, `list_tags`,
-`add_tag`, `remove_tag`.
-
-Claude Code and Codex:
-```bash
-claude mcp add --scope user put-on-stack -- "/Applications/Put On Stack.app/Contents/MacOS/putonstack" mcp
-codex mcp add put-on-stack -- "/Applications/Put On Stack.app/Contents/MacOS/putonstack" mcp
-```
-Claude Desktop (Settings > Developer > Edit Config), Cursor and others:
-```json
-{ "mcpServers": { "put-on-stack": { "command": "/Applications/Put On Stack.app/Contents/MacOS/putonstack", "args": ["mcp"] } } }
-```
+## Command line
+Started with a command, the Mac app does not open but answers in JSON: `list` (by place, tag, text), `show`, `tags`, `tag`, `untag`;
+`putonstack help` explains them. It shares only the database with the app, works while the app is closed, and cannot edit or delete
+notes. README.md says how to put it on the path.
 
 ## Tests
 ```bash

@@ -60,7 +60,7 @@ enum Request {
     SetReminder { id: String, start: String, repeat: Option<Repeat> },
     RemoveReminder { id: String },
     Notifications,
-    /// A number that changes when another process, the MCP server, has changed something.
+    /// A number that changes when another process, the command line, has changed something.
     Version,
 
     /// Where the user is, "Europe/Madrid". At the start and whenever it may have changed.

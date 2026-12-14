@@ -218,6 +218,7 @@ impl Spoken {
             "day" => Span::new().days(n),
             "week" => Span::new().weeks(n),
             "month" => Span::new().months(n),
+            "year" => Span::new().years(n),
             _ => return None,
         })
     }
@@ -229,8 +230,9 @@ fn tokens(words: &str) -> Vec<String> {
 
 /// Whether a note asks for anything more than once.
 fn says_again(text: &str) -> bool {
-    const AGAIN: [&str; 29] = [
+    const AGAIN: [&str; 33] = [
         "кажд", "раз в ", "ежечасн", "ежедневн", "еженедельн", "ежемесячн", "every ", "each ", "hourly", "daily", "weekly", "monthly",
+        "ежегодн", "yearly", "annually", "anualmente",
         "cada ", "todos los", "todas las", "diariamente", "semanalmente", "mensualmente", "по утрам", "по вечерам",
         "по понедельникам", "по вторникам", "по средам", "по четвергам", "по пятницам", "по субботам", "по воскресеньям", "по будням",
         "по выходным",
@@ -354,7 +356,7 @@ fn number(word: &str) -> Option<i64> {
 
 /// The unit a word stands for; "every morning" is every day, "every Friday" every week.
 fn unit(word: &str) -> Option<RepeatUnit> {
-    const STEMS: [(RepeatUnit, &[&str]); 5] = [
+    const STEMS: [(RepeatUnit, &[&str]); 6] = [
         (RepeatUnit::Minute, &["минут", "minut"]),
         (RepeatUnit::Hour, &["час", "hour", "hora"]),
         (RepeatUnit::Day, &["день", "дня", "дней", "day", "día", "утр", "вечер", "morning", "evening", "mañana", "tarde", "noche"]),
@@ -367,6 +369,7 @@ fn unit(word: &str) -> Option<RepeatUnit> {
             ],
         ),
         (RepeatUnit::Month, &["месяц", "month", "mes"]),
+        (RepeatUnit::Year, &["год", "year", "año"]),
     ];
     STEMS.iter().find(|(_, stems)| stems.iter().any(|s| word.starts_with(s))).map(|(u, _)| *u)
 }
@@ -382,6 +385,7 @@ fn interval(words: &str) -> Option<(i64, RepeatUnit)> {
             "ежедневно" | "daily" | "diariamente" => return Some((1, RepeatUnit::Day)),
             "еженедельно" | "weekly" | "semanalmente" => return Some((1, RepeatUnit::Week)),
             "ежемесячно" | "monthly" | "mensualmente" => return Some((1, RepeatUnit::Month)),
+            "ежегодно" | "yearly" | "annually" | "anualmente" => return Some((1, RepeatUnit::Year)),
             _ => {}
         }
     }
@@ -522,7 +526,7 @@ mod tests {
         assert_eq!(at(delay(2, "week")), "2026-12-26T21:40:00");
         assert_eq!(at(Spoken { time: "10:00".into(), ..delay(2, "day") }), "2026-12-14T10:00:00");
         let guess = Spoken { time_words: String::new(), ..delay(2, "hour") };
-        for bad in [guess, delay(0, "minute"), delay(5000, "day"), delay(1, "year"), Spoken::default()] {
+        for bad in [guess, delay(0, "minute"), delay(5000, "day"), delay(1, "decade"), Spoken::default()] {
             assert_eq!(spoken(bad), None);
         }
     }
@@ -619,6 +623,10 @@ mod tests {
             ("каждый день в 3 часа", Some((1, Day))),
             ("каждое утро", Some((1, Day))),
             ("каждый месяц", Some((1, Month))),
+            ("каждый год", Some((1, Year))),
+            ("every year on 25 December", Some((1, Year))),
+            ("cada dos años", Some((2, Year))),
+            ("annually", Some((1, Year))),
             ("every half an hour", Some((30, Minute))),
             ("every hour and a half", Some((90, Minute))),
             ("every other day", Some((2, Day))),

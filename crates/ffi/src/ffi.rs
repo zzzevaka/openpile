@@ -42,20 +42,11 @@ pub unsafe extern "C" fn pos_free(answer: *mut c_char) {
 }
 
 /// # Safety
-/// `path` is a C string.
+/// `path` is a C string, `args` are `count` C strings.
 #[cfg(target_os = "macos")]
 #[no_mangle]
-pub unsafe extern "C" fn pos_mcp(path: *const c_char) -> i32 {
-    let path = CStr::from_ptr(path).to_string_lossy();
-    let result = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(rt) => rt.block_on(putonstack_mcp::run(path.as_ref().as_ref())),
-        Err(e) => Err(e.into()),
-    };
-    match result {
-        Ok(()) => 0,
-        Err(e) => {
-            eprintln!("put-on-stack: {e}");
-            1
-        }
-    }
+pub unsafe extern "C" fn pos_cli(path: *const c_char, count: i32, args: *const *const c_char) -> i32 {
+    let text = |s: *const c_char| CStr::from_ptr(s).to_string_lossy().into_owned();
+    let args: Vec<String> = (0..count.max(0) as usize).map(|i| text(*args.add(i))).collect();
+    putonstack_cli::run(text(path).as_ref(), &args)
 }

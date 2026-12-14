@@ -45,7 +45,7 @@ struct AppleModel: CardModel {
     @Generable
     enum Kind: String { case none, delay, clock, before }
     @Generable
-    enum Unit: String { case none, minute, hour, day, week, month }
+    enum Unit: String { case none, minute, hour, day, week, month, year }
     @Generable
     enum Day: String { case none, today, tomorrow, aftertomorrow, monday, tuesday, wednesday, thursday, friday, saturday, sunday, date }
 

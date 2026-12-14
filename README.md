@@ -7,7 +7,7 @@ Minimalistic note picker for the Mac and the iPhone without registrations and su
 - Ask for a reminder in your own words: "remind me tomorrow at 10 to call Mark".
 - Hotkeys on the Mac, the share sheet, a widget and Siri on the iPhone: no need to open the app to put something on the stack.
 - Keep what you always need as a permanent note, archive what is done.
-- MCP for AI agents.
+- A command line for AI agents and scripts.
 
 ## Installation on the Mac
 Needs a Mac with Apple Silicon and macOS 26 or later. Titles, tags and reminders need Apple Intelligence and work in the languages it knows; other notes are kept as they are.
@@ -29,14 +29,15 @@ They can be changed in Settings.
 ## iPhone
 The app has to be built with Xcode, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Needs iOS 26.
 
-## Agents (MCP)
-Agents on the Mac can read the notes and change their tags. Claude Code:
+## Agents and scripts
+The app is also a command-line tool that lists notes, shows one and changes tags:
 
 ```bash
-claude mcp add --scope user put-on-stack -- "/Applications/Put On Stack.app/Contents/MacOS/putonstack" mcp
+ln -s "/Applications/Put On Stack.app/Contents/MacOS/putonstack" /usr/local/bin/putonstack
+putonstack help
 ```
 
-[Other apps](docs/DEVELOPMENT.md#agents-mcp)
+Tell your agent about it, for example in `CLAUDE.md`: "My notes are in Put On Stack, see `putonstack help`."
 
 ---
 Building from source and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)  
