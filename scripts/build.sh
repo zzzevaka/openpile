@@ -1,7 +1,18 @@
 #!/bin/zsh
-# Debug build of the app: target/debug/bundle/macos/Put On Stack.app.
+# Builds the Mac app: target/mac/OpenPile.app. build.sh [version]
+# Signed with the certificate of app/Config/Local.xcconfig, so that macOS keeps the granted
+# permissions between builds. Without one the signature is ad-hoc, as on GitHub.
 set -euo pipefail
-cd "${0:A:h:h}/mac"
-source ../scripts/signing.sh
-export PATH="/usr/bin:$PATH" # a pip-installed xattr breaks bundling
-npx tauri build --debug --bundles app
+ROOT="${0:A:h:h}"
+[[ -d "$ROOT/app/Frameworks/PosWhisper.xcframework/macos-arm64" ]] || zsh "$ROOT/scripts/whisper.sh"
+zsh "$ROOT/scripts/speech-model.sh"
+settings=()
+[[ -n "${1:-}" ]] && settings+=("MARKETING_VERSION=$1")
+# The hardened runtime would not load the app's own framework without a team.
+[[ -f "$ROOT/app/Config/Local.xcconfig" ]] || settings+=(CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO)
+xcodebuild -quiet -project "$ROOT/app/OpenPile.xcodeproj" -scheme OpenPileMac -configuration Release \
+  -destination 'generic/platform=macOS' -derivedDataPath "$ROOT/target/xcode" "${settings[@]}" build
+mkdir -p "$ROOT/target/mac"
+rm -rf "$ROOT/target/mac/OpenPile.app"
+ditto "$ROOT/target/xcode/Build/Products/Release/OpenPile.app" "$ROOT/target/mac/OpenPile.app"
+codesign --verify --deep --strict "$ROOT/target/mac/OpenPile.app"

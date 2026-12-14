@@ -1,105 +1,115 @@
 # Development
 
-Menu-bar app for macOS 14.5 and later (Apple Silicon): capture text, screenshots and voice, process locally
-(llama-server + whisper-server on Metal), triage in one Stack.
+One app for the Mac (macOS 26, Apple Silicon) and the iPhone (iOS 26), in Swift and SwiftUI. Everything runs on the device.
+
+The app was called Put On Stack. The identifiers (`app.putonstack.…`), the container in iCloud and the folder of the notes keep that
+name: with others, the notes and the permissions on the devices and the sync would be lost.
 
 ## Layout
-- `crates/core` — domain types, tag normalization, field priority (user > AI > placeholder)
-- `crates/storage` — SQLite (WAL) + FTS5 trigram, the only DB owner
-- `crates/ai` — supervisor for llama-server / whisper-server, prompts, JSON-schema output
-- `crates/prompts` — what the models are asked and how their answers are checked, shared by both apps
-- `crates/mobile` — the core of the iPhone app behind one C function, see below
-- `crates/mcp` — MCP server for agents (stdio); the app starts as one with the argument `mcp`
-- `crates/macos` — screen capture permission + `screencapture -i`, mic recording (cpal → 16 kHz WAV)
-- Recording uses the default input. What is playing is paused first and goes on afterwards (`crates/macos/src/playback.rs`,
-  through the private MediaRemote framework), because Bluetooth headphones change their volume when their microphone opens
-- Reminders: rules in `crates/core/src/reminder.rs`, scheduling in `mac/src-tauri/src/reminders.rs`; macOS delivers them (`UNUserNotificationCenter`), also while the app is closed
-- `mac/` — the Mac app: Tauri 2 + React UI (Stack, Quick Add), tray menu, global shortcuts
+`app/` is the Xcode project:
+- `Core/` — no user interface: the notes in SQLite with full-text search (`Storage`, the only code that knows SQL; what other devices get is in `Replica`), reminders, reminders
+  in words (`Spoken`), what Apple's model is asked and how its answers are checked (`Prompts`)
+- `App/` — both platforms: the notes on screen and what changes them (`Stack`), making the cards (`Processor`), a note that is being
+  written (`Draft`), the open note, attachments, recording, speech, notifications
+- `Mac/` — windows, menu bar, hotkeys, screenshots, settings, pausing music during a recording, the command line
+- `iPhone/`, `ShareExtension/`, `Widgets/` — navigation, share sheet, Siri and shortcuts, widget
+- `Shared/` — also for the extensions: the folder that the share sheet fills, and the translations (`Localizable.xcstrings`)
+- `Engines/` — whisper.cpp behind three functions, built to a framework by `scripts/whisper.sh`
+- `Tests/` for both, `MacTests/`, `iPhoneTests/`; `Evals/` tries the prompts with the real model
 
-## A note and its attachments
-A note has a title, a text, tags, perhaps a reminder, and attachments: pictures and recordings (table `attachments`, with the
-text read or heard in each). Its text is the user's own, typed or said, until the model writes another one; then the user's
-words are shown as an attachment of the kind `original`, which is worked out from `items.content_text` and the recordings, and not stored.
-An edit by the user always wins. An archived note (`items.archived_at`) is out of the stack, its search and its clearing, and does not remind. Databases from before are converted at the first start, after a copy (`putonstack.bak-…`).
+The only dependency is whisper.cpp. SQLite is the system's.
 
-## Prerequisites
-Xcode, cmake (`brew install cmake`), rustup, Node. The first build also compiles the model servers (a minute or two). Models: download and switch them
-in Settings (Hugging Face repositories), or put files in
-`~/Library/Application Support/app.putonstack.dev/models`. The defaults:
-Qwen3VL-4B-Instruct-Q4_K_M.gguf + mmproj-Qwen3VL-4B-Instruct-F16.gguf (Qwen/Qwen3-VL-4B-Instruct-GGUF),
-ggml-large-v3-turbo-q5_0.bin (ggerganov/whisper.cpp).
+## A note
+A note has a title, a text, tags, perhaps a reminder, and attachments: pictures and recordings, each with the text read or heard
+in it. Its text is the user's own, typed or said, until the model writes another one; then the user's words are shown as an
+attachment of the kind `original`, which is worked out and not stored. An edit by the user always wins.
 
-## Build & run
+It is on the stack, in a folder of the user's or in the archive, which does not remind. A new note goes where the user is looking.
+Notes are in the order of their time until the user drags one: it gets a position between its neighbours (`Storage.rank`), the others stay as they are.
+
+Cards (title, text, tags) and reminders come from Apple's model (Foundation Models). Notes in a language that it does not know are
+kept as they are.
+
+Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. It works while the recording goes on
+(`LiveTranscript`): a phrase is done at a pause in the speech and comes into the text, what follows is shown as it is heard so far, from
+a quicker pass over half of Whisper's 30 seconds. Text in pictures: Vision.
+
+## Sync
+The notes of the devices with the same Apple Account are kept equal through the user's own iCloud: `Sync` carries the changes with
+`CKSyncEngine`, `Replica` knows what has changed and which version wins. The SQLite file stays what the app works with.
+
+- Triggers note every change in `sync_pending`, also those by the command line. `sync_base` has each record as iCloud had it last, so
+  it is known which side has changed what: changes of different parts are both kept, of the same part the later one, and a deletion wins
+- Notes, folders and attachments are records of one type with one encrypted field, a JSON object of texts; attachments also have a file.
+  A new key needs no change of the schema in iCloud, and older versions of the app keep it
+- The device where a note was made also makes its card
+- Off unless `app/Config/Local.xcconfig` has `ICLOUD = -iCloud` and `ICLOUD_CONTAINER = <container>`, which need a paid account
+
+## Command line
+The Mac app is also the command `openpile`, see `openpile --help`. When it starts from Applications, it puts a link into
+`/usr/local/bin`, or else into Homebrew's `/opt/homebrew/bin`, whichever it may write to (`ShellCommand`). Where neither is possible
+without an administrator's password, Settings has a button for it. A link or program of the same name that is not ours is left alone.
+
+## App Store
+Both apps have the bundle id `app.putonstack.ios`, to be one app there. `zsh scripts/store.sh` builds them, `zsh scripts/store.sh upload`
+sends them to App Store Connect; the texts are in [APP_STORE.md](APP_STORE.md). There the Mac app runs in a sandbox (`STORE`): it has a
+folder for the notes of its own, does not pause music during a recording, and does not install the command `openpile`.
+
+A build from Xcode syncs with the Development environment of iCloud, one from TestFlight or the App Store with Production. They do not
+see each other's notes. A device that changes from one to the other sends everything again (`Storage.use(server:)`).
+
+## Build
+Needs Xcode 27 and cmake (`brew install cmake`).
+
 ```bash
-cd mac && npm install
-zsh ../scripts/build.sh
-open "../target/debug/bundle/macos/Put On Stack.app"
+zsh scripts/whisper.sh        # whisper.cpp, once
+zsh scripts/speech-model.sh   # its model, once
+open app/OpenPile.xcodeproj
 ```
-DMG for other Macs: `zsh scripts/release.sh`. It is not notarized, so macOS blocks the first start
-until System Settings > Privacy & Security > Open Anyway.
+The schemes are `OpenPileMac` and `OpenPile` (iPhone). Put `DEVELOPMENT_TEAM = <team id>` into `app/Config/Local.xcconfig`
+(not in the repository): an iPhone needs it, and macOS then keeps the granted permissions between builds. With a free account the
+app on the iPhone stops opening after 7 days and has to be installed again.
 
-Signed with the Apple Development certificate from the keychain, so permissions survive rebuilds
-(another one: `APPLE_SIGNING_IDENTITY`). Without a certificate the signature is ad-hoc.
+`zsh scripts/build.sh` builds the Mac app to `target/mac`, `zsh scripts/release.sh` also the DMG. It is not notarized, so macOS
+blocks the first start until System Settings > Privacy & Security > Open Anyway.
 
-## iPhone app (prototype)
-`ios/` is a SwiftUI app for iOS 26 and later on iPhones with Apple Intelligence. Everything runs on the phone:
-- storage, search, reminders, prompts: the Rust crates `core`, `storage` and `prompts`, through `crates/mobile` (JSON in and out)
-- cards and reminders: Apple's model (Foundation Models). Notes in a language that it does not know are kept as they are
-- text in pictures: Vision. Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app
-- ways in: the share sheet, and the window for a new note (text, dictation, pictures) from the app, its widget or the shortcut
-  New Note, also for the Action button
-- Siri: "Remind me to call Mark tomorrow" through Apple's schema for reminders (`ios/App/SiriReminders.swift`, iOS 27). Siri
-  decides which app gets it; with the app's name ("… in Put On Stack") there is no doubt. "Save to Put On Stack" asks for a text
+## The Mac app
+- In the menu bar, not in the Dock. The notes are in `~/Library/Application Support/Put On Stack`
+- One window for a new note (`ComposeView`). The hotkeys open it empty, with a recording that runs, or with a screenshot; what comes
+  while it is open is added to the note in it. Return saves, Option-Return is a new line, Esc throws the note away
+- Screenshots: `screencapture -i`, the system's own tool. Without the permission for screen recording it would show only the wallpaper
+- What is playing is paused before the microphone opens and goes on afterwards (`Playback.swift`, through the private MediaRemote
+  framework), because Bluetooth headphones change their volume when their microphone opens
+- A change of the language restarts the app, since the system reads it only at the start
 
-```bash
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-zsh scripts/ios-engines.sh        # whisper.cpp, once
-zsh scripts/ios-speech-model.sh   # its model, once
-open ios/PutOnStack.xcodeproj
-```
-For a phone, put `DEVELOPMENT_TEAM = <team id>` into `ios/Config/Local.xcconfig` (not in the repository). With a free
-account the app stops opening after 7 days and has to be installed again.
+## The iPhone app
+- Ways in: the share sheet, and the window for a new note from the app, its widget or the shortcut New Note, also for the Action button
+- Siri: "Remind me to call Mark tomorrow" through Apple's schema for reminders (`SiriReminders.swift`, iOS 27). Siri decides which app
+  gets it; with the app's name ("… in OpenPile") there is no doubt. "Save to OpenPile" asks for a text
 
-`zsh scripts/ios-evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac (macOS 26 with
-Apple Intelligence); `zsh scripts/ios-evals.sh reminders` counts how many of `crates/prompts/evals/reminders.tsv` it gets right.
-The simulator uses the Mac's model: on macOS 26 it does not answer in the iOS 27 simulator.
-
-Not there yet: sync with the Mac, profiles, other interface languages.
-
-## GitHub Actions
-- `test.yml`: clippy, Rust and frontend tests, and the iPhone app with its tests, on every push to `main` and every pull request.
-- `release.yml`: builds the DMG, runs it on macOS 15 and 26, then attaches it. To release, publish a GitHub release with a tag like `v0.2.0`.
-  "Run workflow" builds the DMG without a release and keeps it as an artifact.
-
-These DMGs are signed ad-hoc: after an update macOS asks for the screen recording and microphone permissions again.
-
-## Profiles
-Each profile has its own items, tags and files (`profiles/<id>/attachments`); models and app settings
-are shared. All profiles live in one database: rows carry `profile_id`, UUIDs, `updated_at`, `revision`
-and `deleted_at`, ready for a later sync. The active profile is a setting of this Mac.
-
-## Agents (MCP)
-Turn it on in Settings > Agents: a button installs it in Claude Desktop (an MCPB extension), and there are the commands for
-Claude Code and Codex and the config for opencode and other apps. Tools: `list_notes` (by tag, text,
-profile), `get_note`, `list_tags`, `add_tag`, `remove_tag`. The server shares only the database with the app: no port,
-works while the app is closed, and cannot edit or delete notes.
+## Command line
+Started with a command, the Mac app does not open but answers in JSON: `list` (by place, tag, text), `show`, `tags`, `tag`, `untag`;
+`openpile help` explains them. It shares only the database with the app, works while the app is closed, and cannot edit or delete
+notes. README.md says how to put it on the path.
 
 ## Tests
 ```bash
-cargo test --workspace        # core, storage, ai (fake model server), macos, app pipeline
-cargo clippy --workspace --all-targets
-cd mac && npm test            # Vitest, with mocked Tauri IPC
-xcodebuild test -project ios/PutOnStack.xcodeproj -scheme PutOnStack -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test -project app/OpenPile.xcodeproj -scheme OpenPileMac -destination 'platform=macOS'
+xcodebuild test -project app/OpenPile.xcodeproj -scheme OpenPile -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
-With the real models: `cargo run -p putonstack-ai --example smoke -- <data dir> <text|image.png|audio.wav>`.
+`zsh scripts/evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac;
+`zsh scripts/evals.sh reminders` counts how many of `app/Evals/reminders.tsv` it gets right. In the iOS 27 simulator on
+macOS 26 the model does not answer.
 
-Not covered by automated tests (check by hand): real screen capture and permission prompts,
-microphone recording, global shortcuts, tray menu, multi-monitor Quick Add placement.
+Not covered, check by hand: screenshots, the microphone, the permission prompts, hotkeys, Siri.
+
+## GitHub Actions
+- `test.yml`: all tests, on every push to `main` and every pull request
+- `release.yml`: builds the DMG and attaches it to the release. To release, publish a GitHub release with a tag like `v0.2.0`.
+  "Run workflow" builds the DMG without a release and keeps it as an artifact. Signed ad-hoc: after an update macOS asks for the
+  permissions again
 
 ## Known limits
-- Deleting a note moves its file to the Trash; its text stays in the database, marked as deleted, for a later sync.
-- The list shows the newest 500 notes; older ones are found by search.
-- No automatic updates; the DMG is not notarized.
-- Never run on macOS 14 itself: GitHub has no such machines, releases are checked on macOS 15 and 26 (`scripts/check-dmg.sh`).
-- rusqlite instead of sqlx; captures/attachments folded into `items` (capture columns are immutable).
-- Split GGUFs and gated Hugging Face repositories are not supported; no clipboard paste / drag & drop; no Settings window (a settings view in Stack).
+- Sync needs a build that is signed with a paid developer account, so the DMG is without it
+- A list shows 500 notes; older ones are found by search
+- No automatic updates; the DMG is not notarized

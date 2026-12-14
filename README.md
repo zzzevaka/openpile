@@ -1,31 +1,14 @@
-# Put On Stack
+# OpenPile: Quick Notes
 
-Minimalistic note picker without registrations and subscriptions.
+Minimalistic note taker for the Mac and the iPhone, without registration or subscriptions.
 
-- Create fast notes using text, audio records and screenshots.
-- Transcribe audio and screenshots using offline open-weight models.
-- MCP for AI agents
-- Hot-keys are supported so no need to open the app to put something on the stack.
-- Configure notifications or just ask the AI model to do it on your behalf.
+![The stack of notes on the Mac and on the iPhone](docs/images/openpile.png)
 
-## Text note
-![Typing a note that asks for a reminder](docs/text.gif)
-
-## Audio note
-![Recording a voice note that asks for a reminder](docs/audio.gif)
-
-## Note from screenshot
-![Taking a screenshot and commenting on it](docs/screen.gif)
-
-## Installation
-Needs a Mac with Apple Silicon and macOS 14.5 or later.
-
-1. Download the DMG from the [latest release](https://github.com/zzzevaka/put-on-stack/releases/latest), open it and drag **Put On Stack** to **Applications**.
-2. Open the app. macOS blocks the first start, because the app is not notarized by Apple: go to **System Settings → Privacy & Security**, find the message about Put On Stack and click **Open Anyway**.
-3. Click **download the models** in the app: 3.9 GB, once. After that everything works offline. Without the models it is a plain note-taking app; AI can also be turned off in Settings.
-
-macOS asks for access to the microphone, the screen and notifications when you first use them, and asks again after an update.
-
----
-Building from source and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)  
-License: [MIT](LICENSE)
+- Fast notes using text, voice, pictures and screenshots.
+- Voice becomes text with Whisper, pictures are read, and Apple Intelligence adds titles, tags and reminders. Everything happens on the device, offline.
+- Ask for a reminder in your own words: "remind me tomorrow at 10 to call Mark".
+- Hotkeys on the Mac, the share sheet, a widget and Siri on the iPhone: no need to open the app to put something on the stack.
+- Folders and tags.
+- A command-line tool for AI agents and scripts.
+- Synchronization through iCloud.
+- [MIT licensed](LICENSE).

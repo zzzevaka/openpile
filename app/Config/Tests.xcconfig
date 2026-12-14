@@ -1,0 +1,4 @@
+#include "Project.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = app.putonstack.ios.tests
+TEST_HOST = $(BUILT_PRODUCTS_DIR)/OpenPile.app/OpenPile
+BUNDLE_LOADER = $(TEST_HOST)

@@ -1,0 +1,27 @@
+// Settings of all targets. Your team goes to Local.xcconfig, which is not in the repository:
+// DEVELOPMENT_TEAM = ABCDE12345
+// For sync also a container of your team, see docs/DEVELOPMENT.md:
+// ICLOUD = -iCloud
+// ICLOUD_CONTAINER = iCloud.com.example
+#include? "Local.xcconfig"
+
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+TARGETED_DEVICE_FAMILY = 1
+SDKROOT = iphoneos
+ARCHS = arm64
+SWIFT_VERSION = 5.0
+ALWAYS_SEARCH_USER_PATHS = NO
+CLANG_ENABLE_MODULES = YES
+SWIFT_EMIT_LOC_STRINGS = NO
+CODE_SIGN_STYLE = Automatic
+GENERATE_INFOPLIST_FILE = YES
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+INFOPLIST_KEY_CFBundleDisplayName = OpenPile
+// iCloud is all that is encrypted, by the system.
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
+// Where the records go. scripts/store.sh builds for the other one, Production.
+ICLOUD_ENVIRONMENT = Development
+PRODUCT_NAME = $(TARGET_NAME)
+// The script phase copies the speech model, which is outside the project's inputs.
+ENABLE_USER_SCRIPT_SANDBOXING = NO

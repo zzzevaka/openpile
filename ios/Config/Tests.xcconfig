@@ -1,4 +1,0 @@
-#include "Project.xcconfig"
-PRODUCT_BUNDLE_IDENTIFIER = app.putonstack.ios.tests
-TEST_HOST = $(BUILT_PRODUCTS_DIR)/PutOnStack.app/PutOnStack
-BUNDLE_LOADER = $(TEST_HOST)

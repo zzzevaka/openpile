@@ -1,10 +1,6 @@
 target/
-node_modules/
-mac/dist/
 .DS_Store
-mac/src-tauri/runtime/
-mac/src-tauri/gen/schemas/
-ios/Frameworks/
-ios/Config/Local.xcconfig
+app/Frameworks/
+app/Config/Local.xcconfig
 xcuserdata/
-ios/Models/
+app/Models/

@@ -1,0 +1,102 @@
+import SwiftUI
+
+/// What the hotkeys and the menu do, and the windows for it.
+@MainActor @Observable
+final class AppController {
+    static let shared = AppController()
+
+    let hotkeys = Hotkeys()
+    let draft = Draft()
+    /// The open note in the window of the stack.
+    var selected: String?
+    /// The same when the window is narrow and shows either the list or a note.
+    var path: [String] = []
+    /// Which notes that window lists.
+    var place = Place.stack
+    var windowIsOpen = false
+    private(set) var capturing = false
+
+    @ObservationIgnored private var stack: Stack { .shared }
+    /// From the menu bar, which is there as long as the app.
+    @ObservationIgnored var openWindow: OpenWindowAction?
+    @ObservationIgnored private lazy var composer = FloatingPanel(ComposeView().environment(self).environment(Stack.shared)) { [unowned self] in draft.clear() }
+    @ObservationIgnored private var version: Int?
+
+    func start() {
+        hotkeys.actions = [.stack: showStack, .note: newNote, .record: record, .screenshot: screenshot]
+        hotkeys.listen()
+        ShellCommand.install()
+        stack.startSync()
+        stack.activate()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Stack.shared.activate() }
+        }
+        Task {
+            // Notes change by themselves: an agent has tagged one, or a reminder is over. And only
+            // the next reminders are handed over to the system.
+            for tick in 1... {
+                try? await Task.sleep(for: .seconds(2))
+                let now = try? stack.storage.dataVersion()
+                if tick % 300 == 0 { stack.activate() } else if now != version { stack.reload() }
+                version = now
+            }
+        }
+    }
+
+    func showStack() {
+        openWindow?(id: "stack")
+        NSApp.activate()
+    }
+
+    func show(note: String) {
+        place = stack.item(note)?.place ?? .stack
+        stack.queries = [:]
+        selected = note
+        path = [note]
+        showStack()
+    }
+
+    /// The window for a note, with what is in it already if it is open.
+    func newNote() {
+        // In the folder that is open. The archive takes nothing new.
+        if !composer.isVisible, draft.isEmpty { draft.place = windowIsOpen && place != .archive ? place : .stack }
+        composer.show()
+    }
+
+    /// The same window, with a recording that is running; or ends the recording.
+    func record() {
+        newNote()
+        if draft.recorder.isRecording { Task { await draft.finishRecording() } } else { draft.record() }
+    }
+
+    /// Lets the user choose a part of the screen and opens the window with it.
+    func screenshot() {
+        guard !capturing else { return }
+        capturing = true
+        Task {
+            defer { capturing = false }
+            let open = composer.isVisible
+            composer.orderOut(nil) // it may cover what is wanted
+            let picture = await Screenshot.take()
+            if let picture { draft.add([picture]) }
+            if picture != nil || open { newNote() }
+        }
+    }
+
+    func save() {
+        Task {
+            if await draft.save(to: stack) { composer.orderOut(nil) }
+        }
+    }
+
+    func cancel() {
+        draft.clear()
+        composer.orderOut(nil)
+    }
+
+    /// A recording that is still running is kept, with the rest of the draft.
+    func quit() {
+        draft.keepRecording()
+        if !draft.isEmpty { stack.addNote(draft.words, files: draft.files, in: draft.place) }
+    }
+}

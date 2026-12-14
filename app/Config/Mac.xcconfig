@@ -1,0 +1,18 @@
+#include "Project.xcconfig"
+SDKROOT = macosx
+MACOSX_DEPLOYMENT_TARGET = 26.0
+PRODUCT_NAME = OpenPile
+EXECUTABLE_NAME = openpile
+PRODUCT_MODULE_NAME = OpenPile
+// That of the iPhone app: one app in the App Store.
+PRODUCT_BUNDLE_IDENTIFIER = app.putonstack.ios
+CODE_SIGN_ENTITLEMENTS = Config/Mac$(ICLOUD)$(STORE).entitlements
+INFOPLIST_FILE = Config/Mac-Info.plist
+ENABLE_HARDENED_RUNTIME = YES
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
+// In the menu bar, not in the Dock.
+INFOPLIST_KEY_LSUIElement = YES
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.productivity
+INFOPLIST_KEY_NSMicrophoneUsageDescription = Voice notes are recorded and turned into text on this Mac.
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks
