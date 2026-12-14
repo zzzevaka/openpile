@@ -2,6 +2,8 @@
 
 Minimalistic note picker for the Mac and the iPhone without registrations and subscriptions.
 
+![The stack of notes on the Mac and on the iPhone](docs/images/openpile.png)
+
 - Create fast notes using text, voice and pictures; on the Mac also from a part of the screen.
 - Voice becomes text with Whisper, pictures are read, and Apple Intelligence adds titles, tags and reminders. Everything happens on the device.
 - Ask for a reminder in your own words: "remind me tomorrow at 10 to call Mark".
@@ -27,6 +29,8 @@ macOS asks for access to the microphone, the screen and notifications when you f
 They can be changed in Settings.
 
 ## iPhone
+![A reminder in your own words, a voice note and a photo on the iPhone](docs/images/iphone.png)
+
 The app has to be built with Xcode, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Needs iOS 26.
 
 ## Agents and scripts
