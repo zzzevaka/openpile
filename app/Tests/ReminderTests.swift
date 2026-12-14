@@ -174,6 +174,35 @@ struct SpokenTests {
         #expect(SpokenWords.saysTomorrow("mañana cada dos horas") && !SpokenWords.saysTomorrow("por la mañana") && !SpokenWords.saysTomorrow("послезавтра"))
     }
 
+    @Test func daysInFigures() {
+        for (words, day) in [
+            ("birthday on 04.10. remind me every year", "10-04"), ("4.10", "10-04"), ("день рождения 04.10.1990", "10-04"), ("напомни 20.12 в 12:00", "12-20"),
+            ("on 12.25 at 9", "12-25"), ("4/10", "10-04"), ("12/25", "12-25"), ("04/10/26", "10-04"),
+            ("at 10.30", nil), ("в 9.05", nil), ("в 23.30", nil), ("1.5 hours", nil), ("version 2.10.3", nil), ("$4.10", nil), ("за 12.10 руб", nil), ("24/7", nil),
+            ("04.10 or 05.10", nil), ("10:04", nil), ("31.02", nil), ("http://x.com/4/10", nil),
+        ] as [(String, String?)] { #expect(SpokenWords.date(words, dayFirst: true) == day, "\(words)") }
+        #expect(SpokenWords.date("4/10", dayFirst: false) == "04-10" && SpokenWords.date("04.10", dayFirst: false) == "10-04")
+    }
+
+    /// The day is in the note, not in the words that ask to be reminded.
+    @Test func whatComesBackEveryYearHasItsDay() {
+        let note = "Anya’s birthday on 04.10. Remind me every year at 10", yearly = Repeat(every: 1, unit: .year)
+        let when = "every year at 10", again = "every year"
+        for a in [
+            answer(when, .clock, "none", again: again, hour: 10, every: 1, everyUnit: "year"), // the model has missed it
+            answer(when, .clock, "today", again: again, hour: 10, every: 1, everyUnit: "year"),
+            answer(when, .clock, "date", again: again, month: 4, dayOfMonth: 10, hour: 10, every: 1, everyUnit: "year"), // turned round
+            answer(when, .delay, "none", again: again, hour: 10, every: 1, everyUnit: "year"),
+            answer("", .none, "none", again: again, hour: 10, every: 1, everyUnit: "year"),
+        ] {
+            let found = resolve(Spoken(a, in: note))
+            #expect(found?.at == "2027-10-04T10:00:00" && found?.again == yearly, "\(a)")
+        }
+        // A day that is not that of the reminder.
+        #expect(resolve(Spoken(answer("tomorrow at 9", .clock, "tomorrow", hour: 9), in: "Invoice of 04.10, remind me tomorrow at 9"))?.at == "2026-12-13T09:00:00")
+        #expect(resolve(Spoken(answer("at 23", .clock, "none", hour: 23), in: "Invoice of 04.10, remind me at 23"))?.at == "2026-12-12T23:00:00")
+    }
+
     @Test func oneNamedHour() {
         #expect(SpokenWords.hour("dentista a las 9:30, recuérdamelo una hora antes") == "09:30")
         #expect(SpokenWords.hour("train at 8pm.") == "20:00")
