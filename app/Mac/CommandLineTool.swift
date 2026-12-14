@@ -10,7 +10,7 @@ struct CommandLineTool {
         Reads the notes of OpenPile and changes their tags. Answers are JSON.
 
           openpile list [--folder NAME] [--tag TAG] [--query TEXT] [--limit N]
-              Notes, newest first, at most 50. Without a folder those on the stack, which are to be
+              Notes in the user's order, at most 50. Without a folder those on the stack, which are to be
               dealt with. "archive" has what is done with.
           openpile folders
               The folders of the user.
