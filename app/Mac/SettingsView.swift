@@ -53,6 +53,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
+        .background(OnThisDesktop())
         .onAppear { NSApp.activate() }
         .onDisappear { stop() }
         // Nobody chooses a hotkey from another app.

@@ -14,10 +14,21 @@ struct LockedWindow: View {
                 StackWindow()
             }
         }
+        .background(OnThisDesktop())
         .onDisappear { lock.lock() }
         .onReceive(DistributedNotificationCenter.default().publisher(for: .init("com.apple.screenIsLocked"))) { _ in lock.lock() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in lock.lock() }
     }
+}
+
+/// The window comes to the desktop where the user is, instead of taking the user to the one where it was left.
+struct OnThisDesktop: NSViewRepresentable {
+    final class Marker: NSView {
+        override func viewDidMoveToWindow() { window?.collectionBehavior.insert(.moveToActiveSpace) }
+    }
+
+    func makeNSView(context _: Context) -> Marker { Marker() }
+    func updateNSView(_: Marker, context _: Context) {}
 }
 
 /// The notes on the left, the open one on the right. In a narrow window the open one takes the place of

@@ -37,6 +37,13 @@ struct MacTests {
         #expect(Hotkey(kVK_ANSI_T).shortcut?.key == "t")
     }
 
+    @Test func theWindowComesToTheUser() {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: Text("x").background(OnThisDesktop())))
+        window.isReleasedWhenClosed = false
+        window.layoutIfNeeded()
+        #expect(window.collectionBehavior.contains(.moveToActiveSpace))
+    }
+
     @Test func theCommandIsLinkedWhereItIsAllowed() throws {
         let files = FileManager.default, base = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let closed = base.appending(path: "closed"), open = base.appending(path: "it's open")
