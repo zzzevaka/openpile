@@ -62,8 +62,29 @@ final class Lock {
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             return (error as? LAError)?.code == .passcodeNotSet ? .impossible : .no
         }
-        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true ? .yes : .no
+        #if os(macOS)
+        let window = NSApp.keyWindow
+        #endif
+        guard (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true else { return .no }
+        #if os(macOS)
+        Task { await comeBack(to: window) }
+        #endif
+        return .yes
     }
+
+    #if os(macOS)
+    /// The question is a window of the system. When it closes, the system puts the app in front that was there before
+    /// this one, a moment later: this one has no icon in the Dock and does not count.
+    private static func comeBack(to window: NSWindow?) async {
+        for wait in [0, 150, 350, 500] {
+            try? await Task.sleep(for: .milliseconds(wait))
+            if NSApp.isActive, window?.isKeyWindow != false { continue }
+            NSApp.activate()
+            window?.orderFrontRegardless()
+            window?.makeKey()
+        }
+    }
+    #endif
 
     /// What the device asks for first.
     static var name: LocalizedStringKey {
