@@ -80,11 +80,16 @@ struct Spoken: Equatable {
             when = .clock
         }
         if when == .delay || when == .before, let (n, u) = SpokenWords.length(said) { (amount, unit) = (n, u) }
+        // "Birthday on 04.10. Remind me every year at 10": what comes back every year has its day elsewhere in the note.
+        let yearly = repeatUnit == .year ? SpokenWords.date(note) : nil
+        if yearly != nil, when == .delay, SpokenWords.length(said) == nil { when = .clock }
         // "Tomorrow every two hours" reported as a delay of two hours.
         if when == .delay || when == .clock, SpokenWords.saysTomorrow(said) { (when, day) = (.clock, "tomorrow") }
         // The day and hour of an event are elsewhere in the note, those of the reminder itself in its words.
         let place = when == .before ? note : said
-        if when != .delay { day = SpokenWords.day(place) ?? day }
+        if when != .delay { day = SpokenWords.day(place) ?? yearly ?? day }
+        // A day and month in figures that the model has turned round.
+        if day.first?.isNumber == true, let date = SpokenWords.date(note), date.split(separator: "-").reversed().joined(separator: "-") == day { day = date }
         if let named = SpokenWords.hour(place) {
             time = named
         } else if !SpokenWords.namesHour(note) {
@@ -253,12 +258,41 @@ enum SpokenWords {
             ["monday", "lunes", "понедельник"], ["tuesday", "martes", "вторник"], ["wednesday", "miércoles", "сред"], ["thursday", "jueves", "четверг"],
             ["friday", "viernes", "пятниц"], ["saturday", "sábado", "суббот"], ["sunday", "domingo", "воскресень"],
         ]
+        if ["послезавтра", "day after tomorrow", "pasado mañana"].contains(where: { words.contains($0) }) { return "aftertomorrow" }
+        if let date = date(words) { return date }
+        let rest = Words.split(words).filter { !$0.hasPrefix("средн") && !$0.hasPrefix("средс") } // not a Wednesday
+        let named = days.indices.filter { i in rest.contains { word in days[i].contains { word.hasPrefix($0) } } }
+        return named.count == 1 ? weekdays[named[0]] : nil
+    }
+
+    /// "04.10" as the model writes it, "10-04". With a point the day comes first, with a slash as in the user's region.
+    /// Nil for what looks like an hour, a number or a price, and if there are several.
+    private static func figures(_ words: String, dayFirst: Bool) -> String? {
+        let dates = words.matches(of: #/(?:^|[^\d.,/$€£:-])(\d{1,2})([./])(\d{1,2})(?:[./](?:\d{4}|\d{2}))?(?![\d/:%]|[.,]\d|\s*(?:am|pm|a\.m|p\.m|[$€£₽]|eur|usd|руб))/#).compactMap { match -> String? in
+            let before = words[..<match.1.startIndex].split(whereSeparator: \.isWhitespace).last
+            let point = match.2 == "."
+            // "At 9.05", and "1.5 hours".
+            if point, match.3.count == 1 || before.map({ ["at", "в", "las", "la", "к", "до", "после"].contains($0) }) == true { return nil }
+            guard let a = Int(match.1), let b = Int(match.3), !(a == 24 && b == 7 && !point) else { return nil } // not "24/7"
+            func date(_ day: Int, _ month: Int) -> String? { LocalTime(year: 2024, month: month, day: day).map { _ in String(format: "%02d-%02d", month, day) } }
+            return point || dayFirst ? date(a, b) ?? date(b, a) : date(b, a) ?? date(a, b)
+        }
+        return Set(dates).count == 1 ? dates[0] : nil
+    }
+
+    /// Whether 4/10 is in October where the user lives.
+    static let dayFirst: Bool = {
+        let order = DateFormatter.dateFormat(fromTemplate: "Md", options: 0, locale: .current) ?? "d/M"
+        return (order.firstIndex(of: "d") ?? order.startIndex) < (order.firstIndex(of: "M") ?? order.endIndex)
+    }()
+
+    /// A day of a month, in words or figures.
+    static func date(_ words: String, dayFirst: Bool = dayFirst) -> String? {
         let months = [
             ["january", "enero", "январ"], ["february", "febrero", "феврал"], ["march", "marzo", "март"], ["april", "abril", "апрел"],
             ["may", "mayo", "мая"], ["june", "junio", "июн"], ["july", "julio", "июл"], ["august", "agosto", "август"],
             ["september", "septiembre", "сентябр"], ["october", "octubre", "октябр"], ["november", "noviembre", "ноябр"], ["december", "diciembre", "декабр"],
         ]
-        if ["послезавтра", "day after tomorrow", "pasado mañana"].contains(where: { words.contains($0) }) { return "aftertomorrow" }
         let said = Words.split(words)
         for (i, word) in said.enumerated() {
             // A word of its own in English and Spanish ("may", "march"), a stem in Russian.
@@ -272,9 +306,7 @@ enum SpokenWords {
             }.first { 1...31 ~= $0 }
             if let day { return String(format: "%02d-%02d", month + 1, day) }
         }
-        let rest = said.filter { !$0.hasPrefix("средн") && !$0.hasPrefix("средс") } // not a Wednesday
-        let named = days.indices.filter { i in rest.contains { word in days[i].contains { word.hasPrefix($0) } } }
-        return named.count == 1 ? weekdays[named[0]] : nil
+        return figures(words, dayFirst: dayFirst)
     }
 
     static func partOfDay(_ words: String) -> String? {

@@ -16,6 +16,7 @@ struct OpenPileApp: App {
         WindowGroup {
             StackView()
                 .environment(Stack.shared)
+                .environment(Lock.shared)
                 // Downloaded while the app was open.
                 .onChange(of: AppleModel.isReady) { if AppleModel.isReady { Stack.shared.activate() } }
                 .onOpenURL { if $0 == Launcher.newNoteURL { Launcher.shared.newNote = true } }

@@ -1,5 +1,25 @@
 import SwiftUI
 
+/// The window of the stack, if need be behind a lock. It locks when it is closed and when the Mac is left alone.
+struct LockedWindow: View {
+    @Environment(Lock.self) private var lock
+    @Environment(\.controlActiveState) private var active
+
+    var body: some View {
+        Group {
+            if lock.isLocked {
+                LockView().navigationTitle("OpenPile").frame(minWidth: 400, minHeight: 440)
+                    .onChange(of: active, initial: true) { if active == .key { Task { await lock.unlock(byItself: true) } } }
+            } else {
+                StackWindow()
+            }
+        }
+        .onDisappear { lock.lock() }
+        .onReceive(DistributedNotificationCenter.default().publisher(for: .init("com.apple.screenIsLocked"))) { _ in lock.lock() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in lock.lock() }
+    }
+}
+
 /// The notes on the left, the open one on the right. In a narrow window the open one takes the place of
 /// the list, as on the iPhone.
 struct StackWindow: View {

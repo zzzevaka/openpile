@@ -34,6 +34,11 @@ Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. It work
 (`LiveTranscript`): a phrase is done at a pause in the speech and comes into the text, what follows is shown as it is heard so far, from
 a quicker pass over half of Whisper's 30 seconds. Text in pictures: Vision.
 
+## Lock
+`Lock` shows the notes only after Face ID, Touch ID or the password, if the user wants it. It locks on the iPhone when the app goes to the
+background, on the Mac when the window is closed or the Mac is locked or sleeps. New notes do not need it: hotkeys, the widget, the share sheet
+and Siri go on adding them. It hides and does not encrypt: the command `openpile` and the SQLite file are as open as before.
+
 ## Sync
 The notes of the devices with the same Apple Account are kept equal through the user's own iCloud: `Sync` carries the changes with
 `CKSyncEngine`, `Replica` knows what has changed and which version wins. The SQLite file stays what the app works with.
