@@ -22,7 +22,10 @@ struct MacApp: App {
         }
         .defaultSize(width: 980, height: 680)
         .defaultLaunchBehavior(AppDelegate.isTesting ? .suppressed : .presented)
-        .commands { CommandGroup(replacing: .newItem) { Button("New note") { app.newNote() }.keyboardShortcut("n") } }
+        .commands {
+            CommandGroup(replacing: .newItem) { Button("New note") { app.newNote() }.keyboardShortcut("n") }
+            CommandGroup(replacing: .appInfo) { Button("About OpenPile") { About.show() } }
+        }
         MenuBarExtra {
             MenuBar().environment(app)
         } label: {
