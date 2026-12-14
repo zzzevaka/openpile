@@ -22,6 +22,12 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return nil }
         (self.storage, self.files, self.changed) = (storage, files, changed)
         database = CKContainer(identifier: container).privateCloudDatabase
+        // The version of a record on one server says nothing on another: it would look as if all notes had been deleted there.
+        let environment = Bundle.main.object(forInfoDictionaryKey: "ICloudEnvironment") as? String ?? ""
+        do { try storage.use(server: "\(container) \(environment)") } catch {
+            Self.log.error("\(error, privacy: .public)")
+            return nil
+        }
         let state = try? storage.state("engine").map { try JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: Data($0.utf8)) }
         engine = CKSyncEngine(.init(database: database, stateSerialization: state, delegate: self))
         push()

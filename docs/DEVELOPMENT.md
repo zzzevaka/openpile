@@ -50,6 +50,14 @@ The Mac app is also the command `openpile`, see `openpile --help`. When it start
 `/usr/local/bin`, or else into Homebrew's `/opt/homebrew/bin`, whichever it may write to (`ShellCommand`). Where neither is possible
 without an administrator's password, Settings has a button for it. A link or program of the same name that is not ours is left alone.
 
+## App Store
+Both apps have the bundle id `app.putonstack.ios`, to be one app there. `zsh scripts/store.sh` builds them, `zsh scripts/store.sh upload`
+sends them to App Store Connect; the texts are in [APP_STORE.md](APP_STORE.md). There the Mac app runs in a sandbox (`STORE`): it has a
+folder for the notes of its own, does not pause music during a recording, and does not install the command `openpile`.
+
+A build from Xcode syncs with the Development environment of iCloud, one from TestFlight or the App Store with Production. They do not
+see each other's notes. A device that changes from one to the other sends everything again (`Storage.use(server:)`).
+
 ## Build
 Needs Xcode 27 and cmake (`brew install cmake`).
 

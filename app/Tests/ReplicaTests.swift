@@ -260,6 +260,23 @@ struct ReplicaTests {
         #expect(try b.items(in: .stack).map(\.title) == ["newer"])
     }
 
+    /// The app from the App Store has another server than the one from Xcode.
+    @Test func anotherServerGetsEverythingAndDeletesNothing() throws {
+        for s in [a, b] { try s.use(server: "one") }
+        try a.create("x", files: [.init(kind: .image, path: "1.png")], in: try a.setFolder(name: "Home").place)
+        try sync()
+        let before = try all(a)
+        try a.use(server: "one")
+        #expect(try a.unsent().isEmpty && a.state("seen") != nil)
+        let other = Server()
+        for s in [a, b, a] {
+            try s.use(server: "two")
+            try other.sync(s)
+        }
+        try same()
+        #expect(try all(a) == before && other.records.count == 3)
+    }
+
     @Test func whatANewerVersionAddsIsKept() throws {
         let id = try a.create("x"), name = "note-\(id)"
         try sync()

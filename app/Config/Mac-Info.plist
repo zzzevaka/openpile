@@ -3,5 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>ICloudContainer</key><string>$(ICLOUD_CONTAINER)</string>
+	<key>ICloudEnvironment</key><string>$(ICLOUD_ENVIRONMENT)</string>
 </dict>
 </plist>

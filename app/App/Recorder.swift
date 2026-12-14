@@ -12,14 +12,14 @@ final class Recorder {
     private(set) var seconds: TimeInterval = 0
     /// The one that is open, or was last.
     @ObservationIgnored private(set) var microphone: Microphone?
-    #if os(macOS)
+    #if os(macOS) && !STORE
     private let playback = Playback()
     #endif
 
     /// False if there is no access to the microphone.
     func start() async throws -> Bool {
         guard await AVAudioApplication.requestRecordPermission() else { return false }
-        #if os(macOS)
+        #if os(macOS) && !STORE
         await playback.pause()
         #endif
         let microphone: Microphone
@@ -65,7 +65,9 @@ final class Recorder {
     /// What was playing before goes on.
     private func goOn() {
         #if os(macOS)
+        #if !STORE
         Task { await playback.resume() }
+        #endif
         #else
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif

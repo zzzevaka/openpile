@@ -106,6 +106,17 @@ extension Storage {
             """)
     }
 
+    /// Before anything is sent or received. If it is another one than before, it gets everything, and nothing that the
+    /// old one has said counts.
+    func use(server: String) throws {
+        guard try state("server") != server else { return }
+        try write {
+            try db.script("DELETE FROM sync_state")
+            try queueEverything()
+        }
+        try setState("server", server)
+    }
+
     /// The server's copy is gone, with everybody's consent: only new changes are sent.
     func forgetServer() throws { try write { try db.script("DELETE FROM sync_base; DELETE FROM sync_pending;") } }
 

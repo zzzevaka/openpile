@@ -1,3 +1,4 @@
+#if !STORE // the App Store takes no private frameworks
 import CoreAudio
 import Foundation
 
@@ -110,3 +111,4 @@ actor Playback {
         return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : nil
     }
 }
+#endif

@@ -15,7 +15,13 @@ enum ShellCommand {
 
     /// Whether there is nothing left to do.
     @discardableResult
-    static func install() -> Bool { !isInstalled || link(to: program, in: folders) }
+    static func install() -> Bool {
+        #if STORE
+        true // in its sandbox the app cannot
+        #else
+        !isInstalled || link(to: program, in: folders)
+        #endif
+    }
 
     /// Puts the link into the first folder that allows it, unless one of them has it already.
     static func link(to program: URL, in folders: [URL]) -> Bool {
