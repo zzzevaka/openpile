@@ -37,6 +37,7 @@ IT SORTS ITSELF
 YOURS
 • Folders, tags and an archive, in the order you want
 • Your devices stay in sync through your own iCloud
+• Lock your notes with Face ID or Touch ID if you want
 • No account, no ads, no tracking. The app is open source
 
 Titles, suggested tags and reminders in your own words need a device with Apple Intelligence turned on, and work in the languages it supports. Everything else works without it.

@@ -31,6 +31,11 @@ struct PlacesMenu: View {
                 Button("Rename folder…", systemImage: "pencil") { stack.naming = .init(folder: folder) }
                 Button("Delete folder…", systemImage: "trash", role: .destructive) { deleting = folder }
             }
+            #if os(iOS)
+            // The Mac has settings.
+            Divider()
+            LockToggle()
+            #endif
         }
         .help("Folders")
         .confirmationDialog("Delete the folder?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { folder in

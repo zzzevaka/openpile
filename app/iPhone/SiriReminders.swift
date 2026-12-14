@@ -101,7 +101,9 @@ struct ReminderQuery: EntityStringQuery {
     }
 
     @MainActor func entities(matching string: String) async throws -> [ReminderEntity] {
-        Stack.shared.find(string).filter { $0.reminder != nil }.map(ReminderEntity.init)
+        // Siri would read them out.
+        if Lock.shared.isOn { return [] }
+        return Stack.shared.find(string).filter { $0.reminder != nil }.map(ReminderEntity.init)
     }
 }
 

@@ -19,7 +19,7 @@ final class AppController {
     @ObservationIgnored private var stack: Stack { .shared }
     /// From the menu bar, which is there as long as the app.
     @ObservationIgnored var openWindow: OpenWindowAction?
-    @ObservationIgnored private lazy var composer = FloatingPanel(ComposeView().environment(self).environment(Stack.shared)) { [unowned self] in draft.clear() }
+    @ObservationIgnored private lazy var composer = FloatingPanel(ComposeView().environment(self).environment(Stack.shared).environment(Lock.shared)) { [unowned self] in draft.clear() }
     @ObservationIgnored private var version: Int?
 
     func start() {
