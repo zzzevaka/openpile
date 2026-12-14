@@ -235,8 +235,14 @@ struct StorageTests {
         let reminder = try #require(try s.item(id).reminder)
         #expect(reminder.start == "2020-01-01T09:00" && reminder.repeat == daily && reminder.nextAt! > .now)
         let planned = Planned.all(for: try s.itemsToRemind())
-        #expect(planned.count == 8 && planned.allSatisfy { $0.key.hasPrefix(id) && $0.value.title == "a" })
+        #expect(planned.count == 60 && planned.allSatisfy { $0.key.hasPrefix(id) && $0.value.title == "a" })
         #expect(try s.remind(id, as: Spoken(words: "x", when: .delay, amount: 1, unit: .hour)) == false, "there is one already")
+        // A frequent one does not crowd out the others.
+        try s.remind(id, at: "2020-01-01T09:00", repeating: Repeat(every: 1, unit: .minute))
+        let far = try s.create("far")
+        try s.remind(far, at: "2099-01-01T09:00")
+        let mixed = Planned.all(for: try s.itemsToRemind())
+        #expect(mixed.count == 60 && mixed.count { $0.value.title == "far" } == 1)
         try s.removeReminder(of: id)
         #expect(try s.item(id).reminder == nil)
 

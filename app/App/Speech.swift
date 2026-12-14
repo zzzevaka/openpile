@@ -40,7 +40,11 @@ actor Speech {
     }
 
     /// A whole recording.
-    func transcribe(_ recording: URL) throws -> String { try transcribe(Self.samples(of: recording)).text }
+    func transcribe(_ recording: URL) throws -> String {
+        let samples = try Self.samples(of: recording)
+        // Whisper makes up words for silence, and without samples repeats those of the last recording.
+        return Phrase.hasSpeech(samples) ? try transcribe(samples).text : ""
+    }
 
     /// `language`: "en", or nil to detect it. `before`: what was said just before.
     /// `quick`: for text that is only shown for a moment.

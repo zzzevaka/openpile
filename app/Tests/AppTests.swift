@@ -44,7 +44,19 @@ struct AppTests {
         stack.queries[.stack] = "mil"
         #expect(stack.items(in: .stack).count == 1)
         stack.delete(item)
+        // The editing of a field ends only when the note is gone.
+        stack.set(.text, of: item, to: "typed last")
         #expect(stack.items(in: .stack).isEmpty && stack.error == nil)
+    }
+
+    @Test func picturesAreNamedByWhatIsInThem() throws {
+        let png = try picture()
+        let image = try #require(CGImageSourceCreateWithURL(png.url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        let jpeg = NSMutableData()
+        let to = try #require(CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(to, image, nil)
+        #expect(CGImageDestinationFinalize(to) && png.url.pathExtension == "png")
+        #expect(Pictures.file(of: jpeg as Data)?.url.pathExtension == "jpeg")
     }
 
     /// A small picture that can be read.
@@ -95,7 +107,7 @@ struct AppTests {
         draft.add([.init(kind: .audio, url: try recording(), text: "call Tom"), try picture()])
         draft.remove(try #require(draft.pictures.first))
         #expect(draft.files.count == 1 && !draft.isEmpty)
-        await draft.save(to: stack)
+        #expect(await draft.save(to: stack))
         #expect(draft.isEmpty)
         let item = try #require(stack.items(in: .stack).first)
         #expect(item.text == "call Tom" && item.attachments.map(\.kind) == [.audio])
@@ -104,8 +116,16 @@ struct AppTests {
         draft.add([file])
         draft.clear()
         #expect(!FileManager.default.fileExists(atPath: file.url.path(percentEncoded: false)))
-        await draft.save(to: stack)
+        #expect(await draft.save(to: stack))
         #expect(stack.items(in: .stack).count == 1, "nothing to save")
+
+        // It cannot be saved: nothing is thrown away.
+        let lost = try picture()
+        try FileManager.default.removeItem(at: lost.url)
+        (draft.text, draft.place) = ("important", .stack)
+        draft.add([lost])
+        #expect(await draft.save(to: stack) == false)
+        #expect(draft.text == "important" && draft.error != nil)
     }
 
     @Test func everyPictureHasAPlaceInTheAlbum() {

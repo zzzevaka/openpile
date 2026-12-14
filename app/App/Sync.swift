@@ -8,6 +8,7 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
     private let files: URL
     /// Something has come in. Files to remove.
     private let changed: @MainActor ([String]) -> Void
+    private let database: CKDatabase
     private var engine: CKSyncEngine!
 
     private static let zone = CKRecordZone.ID(zoneName: "Notes")
@@ -20,8 +21,9 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
         guard let container = Bundle.main.object(forInfoDictionaryKey: "ICloudContainer") as? String, !container.isEmpty,
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return nil }
         (self.storage, self.files, self.changed) = (storage, files, changed)
+        database = CKContainer(identifier: container).privateCloudDatabase
         let state = try? storage.state("engine").map { try JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: Data($0.utf8)) }
-        engine = CKSyncEngine(.init(database: CKContainer(identifier: container).privateCloudDatabase, stateSerialization: state, delegate: self))
+        engine = CKSyncEngine(.init(database: database, stateSerialization: state, delegate: self))
         push()
     }
 
@@ -38,7 +40,10 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
     /// Asks now, without waiting for a word from the server.
     func fetch() {
         Task {
-            do { try await engine.fetchChanges() } catch { Self.log.error("fetch: \(error, privacy: .public)") }
+            do {
+                try await engine.fetchChanges()
+                try await fetchMissed()
+            } catch { Self.log.error("fetch: \(error, privacy: .public)") }
         }
     }
 
@@ -92,11 +97,42 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
     }
 
     private func take(_ changes: CKSyncEngine.Event.FetchedRecordZoneChanges) async throws {
-        for change in changes.modifications { try receive(change.record) }
+        // One that fails must not take the others with it: the engine does not bring them again.
+        var missed = try self.missed()
+        for change in changes.modifications {
+            let name = change.record.recordID.recordName
+            do {
+                try receive(change.record)
+                missed.remove(name)
+            } catch {
+                Self.log.error("\(name, privacy: .public): \(error, privacy: .public)")
+                missed.insert(name)
+            }
+        }
+        try setMissed(missed)
         var gone: [String] = []
         for deletion in changes.deletions { gone += try storage.receiveDeletion(of: deletion.recordID.recordName) }
         await changed(gone)
     }
+
+    /// Asks for what could not be taken over when it came, for example because the disk was full.
+    private func fetchMissed() async throws {
+        var missed = try self.missed()
+        if missed.isEmpty { return }
+        for (id, result) in try await database.records(for: missed.map { CKRecord.ID(recordName: $0, zoneID: Self.zone) }) {
+            do {
+                try receive(try result.get())
+                missed.remove(id.recordName)
+            } catch let error as CKError where error.code == .unknownItem {
+                missed.remove(id.recordName) // deleted meanwhile
+            } catch { Self.log.error("\(id.recordName, privacy: .public): \(error, privacy: .public)") }
+        }
+        try setMissed(missed)
+        await changed([])
+    }
+
+    private func missed() throws -> Set<String> { Set(try storage.state("missed")?.split(separator: " ").map(String.init) ?? []) }
+    private func setMissed(_ names: Set<String>) throws { try storage.setState("missed", names.isEmpty ? nil : names.sorted().joined(separator: " ")) }
 
     private func finish(_ sent: CKSyncEngine.Event.SentRecordZoneChanges) async throws {
         for record in sent.savedRecords {

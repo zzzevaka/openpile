@@ -32,6 +32,17 @@ struct ShareView: View {
         let id = UUID()
         var data: Data
         var fileExtension: String
+        /// What is shown. Ten photos in full size are more than the memory that an extension gets.
+        let small: UIImage?
+
+        init(data: Data, fileExtension: String) {
+            (self.data, self.fileExtension) = (data, fileExtension)
+            small = CGImageSourceCreateWithData(data as CFData, nil).flatMap {
+                CGImageSourceCreateThumbnailAtIndex($0, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1200,
+                ] as CFDictionary)
+            }.map { UIImage(cgImage: $0) }
+        }
     }
 
     var body: some View {
@@ -41,7 +52,7 @@ struct ShareView: View {
                     TextField("Comment", text: $comment, axis: .vertical).font(.title3)
                     if !text.isEmpty { Text(text).foregroundStyle(.secondary) }
                     ForEach(pictures) { picture in
-                        if let image = UIImage(data: picture.data) {
+                        if let image = picture.small {
                             Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
                         }
                     }

@@ -54,8 +54,10 @@ extension Storage {
     func unsent() throws -> [(name: String, exists: Bool)] {
         try read {
             try db.rows("""
-                SELECT name, EXISTS (SELECT 1 FROM items WHERE 'note-' || id = p.name) OR EXISTS (SELECT 1 FROM folders WHERE 'folder-' || id = p.name)
-                  OR EXISTS (SELECT 1 FROM attachments WHERE 'attachment-' || id = p.name)
+                SELECT name, CASE substr(name, 1, instr(name, '-') - 1)
+                  WHEN 'note' THEN EXISTS (SELECT 1 FROM items WHERE id = substr(p.name, 6))
+                  WHEN 'folder' THEN EXISTS (SELECT 1 FROM folders WHERE id = substr(p.name, 8))
+                  ELSE EXISTS (SELECT 1 FROM attachments WHERE id = substr(p.name, 12)) END
                 FROM sync_pending p ORDER BY p.rowid
                 """) { ($0.text(0)!, $0.int(1) == 1) }
         }
@@ -94,12 +96,13 @@ extension Storage {
     /// The server has nothing of what is here: everything is to be sent.
     func sendEverything() throws { try write { try queueEverything() } }
 
+    /// What has been changed or deleted here and not been sent yet keeps its time.
     func queueEverything() throws {
         try db.script("""
-            DELETE FROM sync_base; DELETE FROM sync_pending;
-            INSERT INTO sync_pending SELECT 'folder-' || id, 0 FROM folders;
-            INSERT INTO sync_pending SELECT 'note-' || id, created_at FROM items;
-            INSERT INTO sync_pending SELECT 'attachment-' || id, 0 FROM attachments;
+            DELETE FROM sync_base;
+            INSERT OR IGNORE INTO sync_pending SELECT 'folder-' || id, 0 FROM folders;
+            INSERT OR IGNORE INTO sync_pending SELECT 'note-' || id, created_at FROM items;
+            INSERT OR IGNORE INTO sync_pending SELECT 'attachment-' || id, 0 FROM attachments;
             """)
     }
 

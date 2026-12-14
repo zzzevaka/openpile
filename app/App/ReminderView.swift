@@ -4,7 +4,8 @@ struct ReminderView: View {
     @Environment(Stack.self) private var stack
     @Environment(\.dismiss) private var dismiss
     let item: Item
-    @State private var date = Date.now.addingTimeInterval(3600)
+    /// On the full minute: the picker does not show the seconds and keeps them.
+    @State private var date = Calendar.current.dateInterval(of: .minute, for: .now.addingTimeInterval(3600))?.start ?? .now
     @State private var repeats = false
     @State private var every = 1
     @State private var unit = Repeat.Unit.day

@@ -87,6 +87,7 @@ struct EditableField: View {
             .onChange(of: saved, initial: true) { if !focused { text = saved } }
             .onChange(of: focused) { commit() }
             .onDisappear { commit() }
+            .onReceive(leaving) { _ in commit() }
     }
 
     @ViewBuilder private var field: some View {

@@ -1,4 +1,7 @@
 import AVFoundation
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor @Observable
 final class Recorder {
@@ -42,6 +45,7 @@ final class Recorder {
         self.microphone = microphone
         (wave, seconds) = (Self.silence, 0)
         isRecording = true
+        stayAwake(true)
         return true
     }
 
@@ -49,6 +53,13 @@ final class Recorder {
         guard isRecording, let microphone else { return }
         wave = wave.dropFirst() + [microphone.takePeak()]
         seconds = microphone.seconds
+    }
+
+    /// The iPhone would lock itself while the user speaks, which ends the recording.
+    private func stayAwake(_ yes: Bool) {
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = yes
+        #endif
     }
 
     /// What was playing before goes on.
@@ -66,6 +77,7 @@ final class Recorder {
         guard isRecording, let microphone else { return nil }
         microphone.stop()
         isRecording = false
+        stayAwake(false)
         goOn()
         if !keep { try? FileManager.default.removeItem(at: microphone.file) }
         return keep ? microphone.file : nil

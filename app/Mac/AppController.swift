@@ -85,8 +85,7 @@ final class AppController {
 
     func save() {
         Task {
-            await draft.save(to: stack)
-            composer.orderOut(nil)
+            if await draft.save(to: stack) { composer.orderOut(nil) }
         }
     }
 

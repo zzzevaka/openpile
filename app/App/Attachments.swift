@@ -104,28 +104,26 @@ struct VoiceBubble: View {
     let file: URL
     var delete: (() -> Void)?
     @State private var player: AVAudioPlayer?
+    @State private var playing = false
+    /// Seconds.
+    @State private var time = 0.0
     @State private var wave = [Float](repeating: 0, count: Self.bars)
 
     private nonisolated static let bars = 44
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                let playing = player?.isPlaying == true
-                HStack(spacing: 12) {
-                    Button { toggle() } label: {
-                        Image(systemName: playing ? "pause.fill" : "play.fill").foregroundStyle(.white)
-                            .frame(width: 42, height: 42).background(Color.accentColor, in: .circle)
-                    }
-                    .accessibilityLabel(playing ? "Pause" : "Play")
-                    waveform(at: position)
-                    // The time that has passed, or the length.
-                    Text(Duration.seconds(position > 0 ? player?.currentTime ?? 0 : player?.duration ?? 0), format: .time(pattern: .minuteSecond))
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
+        HStack(spacing: 12) {
+            Button { toggle() } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill").foregroundStyle(.white)
+                    .frame(width: 42, height: 42).background(Color.accentColor, in: .circle)
             }
+            .accessibilityLabel(playing ? "Pause" : "Play")
+            waveform
+            // The time that has passed, or the length.
+            Text(Duration.seconds(time > 0 ? time : player?.duration ?? 0), format: .time(pattern: .minuteSecond))
+                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
         }
+        .buttonStyle(.borderless)
         .padding(10)
         .background(Color.secondary.opacity(0.1), in: .rect(cornerRadius: 18))
         #if os(iOS)
@@ -140,13 +138,22 @@ struct VoiceBubble: View {
             let file = file
             wave = await Task.detached { Self.wave(of: file) }.value
         }
-        .onDisappear { player?.stop() }
+        .task(id: playing) {
+            while playing, !Task.isCancelled {
+                // At the end the player goes back to the start by itself.
+                (playing, time) = (player?.isPlaying == true, player?.currentTime ?? 0)
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        .onDisappear {
+            player?.stop()
+            playing = false
+        }
     }
 
-    private var position: Double { player.map { $0.currentTime / max($0.duration, 0.1) } ?? 0 }
+    private var position: Double { time / max(player?.duration ?? 0, 0.1) }
 
-    /// `position` is an argument so that SwiftUI sees it change.
-    private func waveform(at position: Double) -> some View {
+    private var waveform: some View {
         GeometryReader { space in
             HStack(spacing: 2) {
                 ForEach(wave.indices, id: \.self) { i in
@@ -171,15 +178,20 @@ struct VoiceBubble: View {
     private func seek(_ to: Double) {
         guard let player else { return }
         player.currentTime = min(max(to, 0), 0.999) * player.duration
+        time = player.currentTime
     }
 
     private func toggle() {
         guard let player else { return }
-        if player.isPlaying { return player.pause() }
+        if player.isPlaying {
+            player.pause()
+            playing = false
+            return
+        }
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         #endif
-        player.play()
+        playing = player.play()
     }
 
     /// The loudest moment of each part, the loudest of all is 1.

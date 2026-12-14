@@ -144,7 +144,8 @@ final class Hotkeys {
                 var id = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
                 let hotkeys = Unmanaged<Hotkeys>.fromOpaque(hotkeys!).takeUnretainedValue()
-                MainActor.assumeIsolated { hotkeys.actions[Action.allCases[Int(id.id)]]?() }
+                // The one that `set` tries out is none of them.
+                if let action = Action.allCases.dropFirst(Int(id.id)).first { MainActor.assumeIsolated { hotkeys.actions[action]?() } }
                 return noErr
             }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handler)
         }

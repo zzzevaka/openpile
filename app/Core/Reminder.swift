@@ -141,10 +141,11 @@ struct Planned: Equatable {
     var title: String
     var body: String
 
-    /// The earliest of all reminders, by an id of the note and the time. The system keeps 64.
+    /// By an id of the note and the time. The system keeps 64, also while the app is not opened for days: first
+    /// the next one of every note, so that a frequent one does not crowd out the others, then the earliest.
     static func all(for items: [Item], now: Date = .now) -> [String: Planned] {
-        let times = items.flatMap { item in (item.reminder?.occurrences(after: now, count: 8) ?? []).map { (item, $0) } }
-        let next = times.sorted { $0.1 < $1.1 }.prefix(60).map { item, at in
+        let times = items.flatMap { item in (item.reminder?.occurrences(after: now, count: 60) ?? []).enumerated().map { ($0 > 0 ? 1 : 0, item, $1) } }
+        let next = times.sorted { ($0.0, $0.2) < ($1.0, $1.2) }.prefix(60).map { _, item, at in
             ("\(item.id):\(Int(at.timeIntervalSince1970))",
              Planned(at: at, title: item.title.isEmpty ? "OpenPile" : item.title, body: String(item.preview.prefix(200))))
         }

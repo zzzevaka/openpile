@@ -245,6 +245,21 @@ struct ReplicaTests {
         #expect(try all(a) == before && again.records.count == 3)
     }
 
+    /// Signed in again: what was done without the server still counts.
+    @Test func whatWasDoneBeforeEverythingIsSentAgainCounts() throws {
+        let gone = try a.create("gone"), edited = try a.create("x")
+        try sync()
+        _ = try a.delete(gone)
+        try b.set(.title, of: edited, to: "older")
+        Thread.sleep(forTimeInterval: 0.01)
+        try a.set(.title, of: edited, to: "newer")
+        try a.sendEverything()
+        try server.sync(b)
+        try sync()
+        try same()
+        #expect(try b.items(in: .stack).map(\.title) == ["newer"])
+    }
+
     @Test func whatANewerVersionAddsIsKept() throws {
         let id = try a.create("x"), name = "note-\(id)"
         try sync()

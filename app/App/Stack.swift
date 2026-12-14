@@ -200,6 +200,7 @@ final class Stack {
             let folder = try storage.setFolder(naming.folder?.id, name: name)
             if let item = naming.item { try storage.move(item.id, to: folder.place) }
         }
+        if naming.item != nil { remindersChanged() } // it may come from the archive
     }
 
     /// Its notes go back to the stack.
@@ -209,6 +210,8 @@ final class Stack {
     }
 
     func set(_ field: Storage.Field, of item: Item, to value: String) {
+        // Deleted while it was being edited: the end of the editing comes after that.
+        guard self.item(item.id) != nil else { return }
         change { try storage.set(field, of: item.id, to: value) }
         remindersChanged()
     }

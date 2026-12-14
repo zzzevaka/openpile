@@ -115,13 +115,20 @@ final class Draft {
         stopFollowing()
     }
 
-    func save(to stack: Stack) async {
+    /// False if it could not be saved: then all of it is still here.
+    func save(to stack: Stack) async -> Bool {
         if recorder.isRecording {
             // Nothing to wait for if the recording is the whole note.
             if words.isEmpty, files.isEmpty, live?.tentative.isEmpty != false { keepRecording() } else { await finishRecording() }
         }
-        if !words.isEmpty || !files.isEmpty { stack.addNote(words, files: files, in: place) }
+        do {
+            if !words.isEmpty || !files.isEmpty { try stack.add(text: words, files: files, in: place) }
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
         clear()
+        return true
     }
 
     func clear() {

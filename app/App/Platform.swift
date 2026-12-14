@@ -40,9 +40,10 @@ enum Pictures {
         return turned ? height / width : width / height
     }
 
-    /// As a temporary file. Its type is read from the content, whatever the name says.
+    /// As a temporary file, named by what is in it: other apps that get the picture go by the name.
     static func file(of data: Data) -> Stack.NewFile? {
-        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+        let type = CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String) }
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).\(type?.preferredFilenameExtension ?? "png")")
         guard (try? data.write(to: file)) != nil, proportions(of: file) != nil else { return nil }
         return .init(kind: .image, url: file)
     }
@@ -79,6 +80,15 @@ struct PicturePicker<Label: View>: View {
                 }
             }
     }
+    #endif
+}
+
+/// The user leaves the app, and it may be ended without another word.
+var leaving: NotificationCenter.Publisher {
+    #if os(macOS)
+    NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+    #else
+    NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
     #endif
 }
 

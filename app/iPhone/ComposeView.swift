@@ -28,8 +28,7 @@ struct ComposeView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") {
                         Task {
-                            await draft.save(to: stack)
-                            dismiss()
+                            if await draft.save(to: stack) { dismiss() }
                         }
                     }
                     .disabled(draft.isEmpty || draft.transcribing)

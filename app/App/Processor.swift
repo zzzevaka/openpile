@@ -26,6 +26,9 @@ final class Processor {
     private let services: Services
     private var storage: Storage { stack.storage }
     private var running: Task<Void, Never>?
+    #if os(iOS)
+    private var background = UIBackgroundTaskIdentifier.invalid
+    #endif
 
     init(stack: Stack, services: Services) {
         self.stack = stack
@@ -36,7 +39,10 @@ final class Processor {
         guard running == nil else { return }
         // Some more seconds if the user leaves right after a capture.
         #if os(iOS)
-        let background = UIApplication.shared.beginBackgroundTask()
+        background = UIApplication.shared.beginBackgroundTask { [weak self] in
+            // The app pauses now and goes on when it is opened. Without a word it would be ended.
+            MainActor.assumeIsolated { self?.endBackground() }
+        }
         #endif
         running = Task { [stack] in
             defer { withExtendedLifetime(stack) {} }
@@ -44,7 +50,7 @@ final class Processor {
             await Speech.shared.unload()
             running = nil
             #if os(iOS)
-            UIApplication.shared.endBackgroundTask(background)
+            endBackground()
             #endif
             if let retry = try? storage.nextRetry() {
                 try? await Task.sleep(for: .seconds(max(0, retry.timeIntervalSinceNow) + 0.5))
@@ -52,6 +58,13 @@ final class Processor {
             }
         }
     }
+
+    #if os(iOS)
+    private func endBackground() {
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+    }
+    #endif
 
     /// Until no note is waiting.
     func runAll() async {
