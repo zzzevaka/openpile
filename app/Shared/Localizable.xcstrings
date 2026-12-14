@@ -1497,6 +1497,23 @@
         }
       }
     },
+    "Take a photo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer una foto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сделать фото"
+          }
+        }
+      }
+    },
     "Take a screenshot": {
       "extractionState": "manual",
       "localizations": {
@@ -1544,6 +1561,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Текст с картинки"
+          }
+        }
+      }
+    },
+    "The camera is not allowed": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cámara no está permitida"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет доступа к камере"
           }
         }
       }
