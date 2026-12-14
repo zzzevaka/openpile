@@ -41,17 +41,17 @@ struct StackView: View {
             switch phase {
             case .active:
                 cover.hide()
-                Task {
-                    // A widget opens a new note a moment later, which needs none of the others.
-                    try? await Task.sleep(for: .milliseconds(300))
-                    if !composing, phase == .active { await lock.unlock(byItself: true) }
-                }
+                // Not over a new note, which needs none of the others. A widget has opened it by now.
+                if !composing { Task { await lock.unlock(byItself: true) } }
             case .background: lock.lock()
             default: break
             }
             if phase != .active, lock.isOn { cover.show() }
         }
-        .onChange(of: composing) { if !composing { Task { await lock.unlock(byItself: true) } } }
+        .onChange(of: composing) {
+            // The Action button opens it only after the question.
+            if composing { lock.stopAsking() } else { Task { await lock.unlock(byItself: true) } }
+        }
     }
 
     /// The one that is open, also under an open note.

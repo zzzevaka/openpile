@@ -50,14 +50,25 @@ final class Lock {
         if await question(String(localized: "show your notes")) != .no { isLocked = false }
     }
 
+    /// The user wants something else. The next time it asks by itself again.
+    func stopAsking() {
+        guard isLocked, asking else { return }
+        asked = false
+        Self.context?.invalidate()
+    }
+
     private func question(_ reason: String) async -> Answer {
         asking = true
         defer { asking = false }
         return await authenticate(reason)
     }
 
+    private static var context: LAContext?
+
     private static func ask(_ reason: String) async -> Answer {
         let context = LAContext()
+        Self.context = context
+        defer { Self.context = nil }
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             return (error as? LAError)?.code == .passcodeNotSet ? .impossible : .no
@@ -87,7 +98,7 @@ final class Lock {
     #endif
 
     /// What the device asks for first.
-    static var name: LocalizedStringKey {
+    static let name: LocalizedStringKey = {
         let context = LAContext()
         _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
         return switch context.biometryType {
@@ -95,7 +106,7 @@ final class Lock {
         case .touchID: "Require Touch ID"
         default: "Require password"
         }
-    }
+    }()
 }
 
 struct LockToggle: View {

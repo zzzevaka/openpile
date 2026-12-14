@@ -19,6 +19,8 @@ name: with others, the notes and the permissions on the devices and the sync wou
 
 The only dependency is whisper.cpp. SQLite is the system's.
 
+Do not import PhotosUI on the iPhone: linked, it took more than a second of every start in the simulator. `PhotoPicker` loads it when needed.
+
 ## A note
 A note has a title, a text, tags, perhaps a reminder, and attachments: pictures and recordings, each with the text read or heard
 in it. Its text is the user's own, typed or said, until the model writes another one; then the user's words are shown as an
