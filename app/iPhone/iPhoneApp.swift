@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct PutOnStackApp: App {
+struct OpenPileApp: App {
     @Environment(\.scenePhase) private var phase
     private let taps = NotificationTaps { Stack.shared.path = [.note($0)] }
 

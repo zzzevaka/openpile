@@ -5,6 +5,7 @@ import SwiftUI
 final class Stack {
     static let shared = Stack(data: folder)
 
+    /// The name that the app once had: the notes are there. The identifiers have it, too, see docs/DEVELOPMENT.md.
     nonisolated static let folder = URL.applicationSupportDirectory.appending(path: "Put On Stack", directoryHint: .isDirectory)
     nonisolated static let database = folder.appending(path: "putonstack.sqlite")
 

@@ -3,25 +3,25 @@
    <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
       <BuildActionEntries>
          <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
-            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000A" BuildableName="Put On Stack.app" BlueprintName="PutOnStackMac" ReferencedContainer="container:PutOnStack.xcodeproj"/>
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000A" BuildableName="OpenPile.app" BlueprintName="OpenPileMac" ReferencedContainer="container:OpenPile.xcodeproj"/>
          </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
       <Testables>
          <TestableReference skipped="NO">
-            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000B" BuildableName="MacTests.xctest" BlueprintName="MacTests" ReferencedContainer="container:PutOnStack.xcodeproj"/>
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000B" BuildableName="MacTests.xctest" BlueprintName="MacTests" ReferencedContainer="container:OpenPile.xcodeproj"/>
          </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" allowLocationSimulation="YES">
       <BuildableProductRunnable runnableDebuggingMode="0">
-         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000A" BuildableName="Put On Stack.app" BlueprintName="PutOnStackMac" ReferencedContainer="container:PutOnStack.xcodeproj"/>
+         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000A" BuildableName="OpenPile.app" BlueprintName="OpenPileMac" ReferencedContainer="container:OpenPile.xcodeproj"/>
       </BuildableProductRunnable>
    </LaunchAction>
    <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" useCustomWorkingDirectory="NO">
       <BuildableProductRunnable runnableDebuggingMode="0">
-         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000A" BuildableName="Put On Stack.app" BlueprintName="PutOnStackMac" ReferencedContainer="container:PutOnStack.xcodeproj"/>
+         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="4D414300000000000000000A" BuildableName="OpenPile.app" BlueprintName="OpenPileMac" ReferencedContainer="container:OpenPile.xcodeproj"/>
       </BuildableProductRunnable>
    </ProfileAction>
    <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>

@@ -7,21 +7,21 @@ import Foundation
 /// app is closed. Notes cannot be edited or deleted here.
 struct CommandLineTool {
     private static let help = """
-        Reads the notes of Put On Stack and changes their tags. Answers are JSON.
+        Reads the notes of OpenPile and changes their tags. Answers are JSON.
 
-          putonstack list [--folder NAME] [--tag TAG] [--query TEXT] [--limit N]
+          openpile list [--folder NAME] [--tag TAG] [--query TEXT] [--limit N]
               Notes, newest first, at most 50. Without a folder those on the stack, which are to be
               dealt with. "archive" has what is done with.
-          putonstack folders
+          openpile folders
               The folders of the user.
-          putonstack show ID
+          openpile show ID
               A whole note: its text and its attachments (images, recordings, the original text), each
               with its text and its file.
-          putonstack tags
+          openpile tags
               The tags in use and how many notes have each.
-          putonstack tag ID TAG
+          openpile tag ID TAG
               Adds a tag, for example to mark a task as done. Creates it if it is new.
-          putonstack untag ID TAG
+          openpile untag ID TAG
               Removes a tag from a note.
 
         To work through tasks, list the notes with the tag that the user names, show one, do it, then
@@ -36,14 +36,14 @@ struct CommandLineTool {
             return 0
         }
         do {
-            guard FileManager.default.fileExists(atPath: Stack.database.path(percentEncoded: false)) else { throw Mistake("no notes yet: start Put On Stack once") }
+            guard FileManager.default.fileExists(atPath: Stack.database.path(percentEncoded: false)) else { throw Mistake("no notes yet: start OpenPile once") }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             let tool = CommandLineTool(storage: try Storage(Stack.database), files: Stack.folder.appending(path: "attachments"))
             print(String(decoding: try encoder.encode(try tool.answer(arguments)), as: UTF8.self))
             return 0
         } catch {
-            FileHandle.standardError.write(Data("putonstack: \(error.localizedDescription)\n".utf8))
+            FileHandle.standardError.write(Data("openpile: \(error.localizedDescription)\n".utf8))
             return 1
         }
     }
@@ -100,14 +100,14 @@ struct CommandLineTool {
             else { throw Mistake("the note does not have this tag") }
             try storage.removeTag(tag.id, from: rest[0])
             return try note(try storage.item(rest[0]))
-        default: throw Mistake("cannot do \"\(arguments.joined(separator: " "))\"; see: putonstack help")
+        default: throw Mistake("cannot do \"\(arguments.joined(separator: " "))\"; see: openpile help")
         }
     }
 
     private func list(_ options: [String]) throws -> List {
         var place = Place.stack, tag: String?, query = "", limit = 50
         for i in stride(from: 0, to: options.count, by: 2) {
-            guard i + 1 < options.count else { throw Mistake("\(options[i]) needs a value; see: putonstack help") }
+            guard i + 1 < options.count else { throw Mistake("\(options[i]) needs a value; see: openpile help") }
             let value = options[i + 1]
             switch options[i] {
             case "--folder":
@@ -115,7 +115,7 @@ struct CommandLineTool {
                 case "stack": place = .stack
                 case "archive": place = .archive
                 case let key:
-                    guard let folder = try storage.folders().first(where: { TagName.key($0.name) == key }) else { throw Mistake("no such folder; see: putonstack folders") }
+                    guard let folder = try storage.folders().first(where: { TagName.key($0.name) == key }) else { throw Mistake("no such folder; see: openpile folders") }
                     place = folder.place
                 }
             case "--tag": tag = value
@@ -123,7 +123,7 @@ struct CommandLineTool {
             case "--limit":
                 guard let number = Int(value) else { throw Mistake("the limit is a number") }
                 limit = min(max(number, 1), 500)
-            default: throw Mistake("there is no \(options[i]); see: putonstack help")
+            default: throw Mistake("there is no \(options[i]); see: openpile help")
             }
         }
         // One more than asked, to tell whether there are others.

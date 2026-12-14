@@ -2,6 +2,9 @@
 
 One app for the Mac (macOS 26, Apple Silicon) and the iPhone (iOS 26), in Swift and SwiftUI. Everything runs on the device.
 
+The app was called Put On Stack. The identifiers (`app.putonstack.…`), the container in iCloud and the folder of the notes keep that
+name: with others, the notes and the permissions on the devices and the sync would be lost.
+
 ## Layout
 `app/` is the Xcode project:
 - `Core/` — no user interface: the notes in SQLite with full-text search (`Storage`, the only code that knows SQL; what other devices get is in `Replica`), reminders, reminders
@@ -47,9 +50,9 @@ Needs Xcode 27 and cmake (`brew install cmake`).
 ```bash
 zsh scripts/whisper.sh        # whisper.cpp, once
 zsh scripts/speech-model.sh   # its model, once
-open app/PutOnStack.xcodeproj
+open app/OpenPile.xcodeproj
 ```
-The schemes are `PutOnStackMac` and `PutOnStack` (iPhone). Put `DEVELOPMENT_TEAM = <team id>` into `app/Config/Local.xcconfig`
+The schemes are `OpenPileMac` and `OpenPile` (iPhone). Put `DEVELOPMENT_TEAM = <team id>` into `app/Config/Local.xcconfig`
 (not in the repository): an iPhone needs it, and macOS then keeps the granted permissions between builds. With a free account the
 app on the iPhone stops opening after 7 days and has to be installed again.
 
@@ -68,17 +71,17 @@ blocks the first start until System Settings > Privacy & Security > Open Anyway.
 ## The iPhone app
 - Ways in: the share sheet, and the window for a new note from the app, its widget or the shortcut New Note, also for the Action button
 - Siri: "Remind me to call Mark tomorrow" through Apple's schema for reminders (`SiriReminders.swift`, iOS 27). Siri decides which app
-  gets it; with the app's name ("… in Put On Stack") there is no doubt. "Save to Put On Stack" asks for a text
+  gets it; with the app's name ("… in OpenPile") there is no doubt. "Save to OpenPile" asks for a text
 
 ## Command line
 Started with a command, the Mac app does not open but answers in JSON: `list` (by place, tag, text), `show`, `tags`, `tag`, `untag`;
-`putonstack help` explains them. It shares only the database with the app, works while the app is closed, and cannot edit or delete
+`openpile help` explains them. It shares only the database with the app, works while the app is closed, and cannot edit or delete
 notes. README.md says how to put it on the path.
 
 ## Tests
 ```bash
-xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStackMac -destination 'platform=macOS'
-xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStack -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test -project app/OpenPile.xcodeproj -scheme OpenPileMac -destination 'platform=macOS'
+xcodebuild test -project app/OpenPile.xcodeproj -scheme OpenPile -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 `zsh scripts/evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac;
 `zsh scripts/evals.sh reminders` counts how many of `app/Evals/reminders.tsv` it gets right. In the iOS 27 simulator on

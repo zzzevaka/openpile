@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PutOnStack
+@testable import OpenPile
 
 /// Several devices and a server between them that behaves as iCloud does.
 struct ReplicaTests {

@@ -1,9 +1,9 @@
 #include "Project.xcconfig"
 SDKROOT = macosx
 MACOSX_DEPLOYMENT_TARGET = 26.0
-PRODUCT_NAME = Put On Stack
-EXECUTABLE_NAME = putonstack
-PRODUCT_MODULE_NAME = PutOnStack
+PRODUCT_NAME = OpenPile
+EXECUTABLE_NAME = openpile
+PRODUCT_MODULE_NAME = OpenPile
 PRODUCT_BUNDLE_IDENTIFIER = app.putonstack.mac
 CODE_SIGN_ENTITLEMENTS = Config/Mac$(ICLOUD).entitlements
 INFOPLIST_FILE = Config/Mac-Info.plist

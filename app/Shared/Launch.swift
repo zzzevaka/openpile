@@ -8,5 +8,5 @@ final class Launcher {
     var newNote = false
 
     /// For the widgets, which are links.
-    nonisolated static let newNoteURL = URL(string: "putonstack://note")!
+    nonisolated static let newNoteURL = URL(string: "openpile://note")!
 }

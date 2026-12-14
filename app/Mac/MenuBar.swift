@@ -34,7 +34,7 @@ struct MenuBarIcon: View {
             Image("MenuBar")
             if recorder.isRecording { Text("● \(Duration.seconds(recorder.seconds.rounded(.down)).formatted(.time(pattern: .minuteSecond)))").monospacedDigit() }
         }
-        .accessibilityLabel("Put On Stack")
+        .accessibilityLabel("OpenPile")
         .onAppear { app.openWindow = openWindow }
     }
 }

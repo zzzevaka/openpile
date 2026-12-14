@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PutOnStack
+@testable import OpenPile
 
 struct PromptTests {
     func job(_ text: String?, seen: String? = nil) -> Job {

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PutOnStack
+@testable import OpenPile
 
 struct StorageTests {
     let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite")

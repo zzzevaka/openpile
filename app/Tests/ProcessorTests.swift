@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PutOnStack
+@testable import OpenPile
 
 /// Answers from a script, and keeps what it has been asked.
 @MainActor

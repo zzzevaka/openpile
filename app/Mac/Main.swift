@@ -17,7 +17,7 @@ struct MacApp: App {
     private let app = AppController.shared
 
     var body: some Scene {
-        Window("Put On Stack", id: "stack") {
+        Window("OpenPile", id: "stack") {
             if !AppDelegate.isTesting { StackWindow().environment(Stack.shared).environment(app) }
         }
         .defaultSize(width: 980, height: 680)

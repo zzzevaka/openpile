@@ -24,7 +24,7 @@ struct CreateReminderIntent {
 
     @MainActor func perform() async throws -> some ReturnsValue<ReminderEntity> {
         // Refused, not left out: the user would wait for a reminder that never comes.
-        if locationTrigger != nil { throw CoreError(message: "Put On Stack cannot remind at a place") }
+        if locationTrigger != nil { throw CoreError(message: "OpenPile cannot remind at a place") }
         let repeating = try recurrence.map(Repeat.init)
         if repeating != nil, dueDate == nil { throw $dueDate.needsValueError("When should it start?") }
         let start = try dueDate.map { try Self.start($0, now: .now) }
@@ -56,7 +56,7 @@ extension Repeat {
         // One weekday, day of the month or month is that of the start.
         guard let unit = units[rule.frequency], rule.end == .never, rule.weekdays.count < 2, rule.daysOfTheMonth.count < 2,
               rule.months.count < 2, rule.hours.count < 2, rule.minutes.count < 2
-        else { throw CoreError(message: "Put On Stack can only repeat every few minutes, hours, days, weeks, months or years") }
+        else { throw CoreError(message: "OpenPile can only repeat every few minutes, hours, days, weeks, months or years") }
         self.init(every: rule.interval, unit: unit)
     }
 }

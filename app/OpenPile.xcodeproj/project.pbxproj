@@ -35,14 +35,14 @@
 			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 39313B1B624714B434808F38;
-			remoteInfo = PutOnStack;
+			remoteInfo = OpenPile;
 		};
 		4D4143000000000000000003 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 4D414300000000000000000A;
-			remoteInfo = PutOnStackMac;
+			remoteInfo = OpenPileMac;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -91,9 +91,9 @@
 		58325EA22F7BC96A028A2C2F /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		888EED25976616BED07461A2 /* Config/Share.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Share.xcconfig; sourceTree = "<group>"; };
 		969FF417E627E2ED77BFEFBC /* Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		CF139F3CF63BD1B97D41538C /* PutOnStack.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PutOnStack.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CF139F3CF63BD1B97D41538C /* OpenPile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenPile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F7C1F2D0720351645280B8CE /* Config/Tests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Tests.xcconfig; sourceTree = "<group>"; };
-		4D4143000000000000000005 /* Put On Stack.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Put On Stack.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D4143000000000000000005 /* OpenPile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "OpenPile.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D4143000000000000000006 /* MacTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D4143000000000000000007 /* Config/Mac.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Mac.xcconfig; sourceTree = "<group>"; };
 		4D4143000000000000000008 /* Config/MacTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/MacTests.xcconfig; sourceTree = "<group>"; };
@@ -150,11 +150,11 @@
 		86024CAD1E83101D97359D73 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				CF139F3CF63BD1B97D41538C /* PutOnStack.app */,
+				CF139F3CF63BD1B97D41538C /* OpenPile.app */,
 				58325EA22F7BC96A028A2C2F /* ShareExtension.appex */,
 				22682DC4F0CB388D6858B006 /* WidgetsExtension.appex */,
 				969FF417E627E2ED77BFEFBC /* Tests.xctest */,
-				4D4143000000000000000005 /* Put On Stack.app */,
+				4D4143000000000000000005 /* OpenPile.app */,
 				4D4143000000000000000006 /* MacTests.xctest */,
 			);
 			name = Products;
@@ -196,9 +196,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		39313B1B624714B434808F38 /* PutOnStack */ = {
+		39313B1B624714B434808F38 /* OpenPile */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = D150DD613F2FBE3A36E1264E /* Build configuration list for PBXNativeTarget "PutOnStack" */;
+			buildConfigurationList = D150DD613F2FBE3A36E1264E /* Build configuration list for PBXNativeTarget "OpenPile" */;
 			buildPhases = (
 				A7FF201874A9933111C45D9F /* Sources */,
 				CBECB506B43895A1CBB4F40C /* Frameworks */,
@@ -219,9 +219,9 @@
 				4D4143000000000000000018 /* Core */,
 				4D4143000000000000000014 /* iPhone */,
 			);
-			name = PutOnStack;
-			productName = PutOnStack;
-			productReference = CF139F3CF63BD1B97D41538C /* PutOnStack.app */;
+			name = OpenPile;
+			productName = OpenPile;
+			productReference = CF139F3CF63BD1B97D41538C /* OpenPile.app */;
 			productType = "com.apple.product-type.application";
 		};
 		40B250BD2093AC8286CCE7FB /* Tests */ = {
@@ -286,9 +286,9 @@
 			productReference = 58325EA22F7BC96A028A2C2F /* ShareExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		4D414300000000000000000A /* PutOnStackMac */ = {
+		4D414300000000000000000A /* OpenPileMac */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 4D4143000000000000000028 /* Build configuration list for PBXNativeTarget "PutOnStackMac" */;
+			buildConfigurationList = 4D4143000000000000000028 /* Build configuration list for PBXNativeTarget "OpenPileMac" */;
 			buildPhases = (
 				4D4143000000000000000020 /* Sources */,
 				4D414300000000000000001E /* Frameworks */,
@@ -306,9 +306,9 @@
 				4D4143000000000000000018 /* Core */,
 				4D4143000000000000000015 /* Mac */,
 			);
-			name = PutOnStackMac;
-			productName = PutOnStackMac;
-			productReference = 4D4143000000000000000005 /* Put On Stack.app */;
+			name = OpenPileMac;
+			productName = OpenPileMac;
+			productReference = 4D4143000000000000000005 /* OpenPile.app */;
 			productType = "com.apple.product-type.application";
 		};
 		4D414300000000000000000B /* MacTests */ = {
@@ -340,7 +340,7 @@
 				BuildIndependentTargetsInParallel = 1;
 				LastUpgradeCheck = 2720;
 			};
-			buildConfigurationList = 288404204E3D452229308317 /* Build configuration list for PBXProject "PutOnStack" */;
+			buildConfigurationList = 288404204E3D452229308317 /* Build configuration list for PBXProject "OpenPile" */;
 			compatibilityVersion = "Xcode 16.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -355,11 +355,11 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				39313B1B624714B434808F38 /* PutOnStack */,
+				39313B1B624714B434808F38 /* OpenPile */,
 				94FCC020FDAD23F4A5248A28 /* ShareExtension */,
 				930E6EE66F79E3BFED75EF60 /* WidgetsExtension */,
 				40B250BD2093AC8286CCE7FB /* Tests */,
-				4D414300000000000000000A /* PutOnStackMac */,
+				4D414300000000000000000A /* OpenPileMac */,
 				4D414300000000000000000B /* MacTests */,
 			);
 		};
@@ -479,7 +479,7 @@
 /* Begin PBXTargetDependency section */
 		0DAB9CC2D27298F678DFDAE5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 39313B1B624714B434808F38 /* PutOnStack */;
+			target = 39313B1B624714B434808F38 /* OpenPile */;
 			targetProxy = F4E3C760E96C229DF952886F /* PBXContainerItemProxy */;
 		};
 		AF20972D49DD78CAB8D7FEBC /* PBXTargetDependency */ = {
@@ -494,7 +494,7 @@
 		};
 		4D414300000000000000000C /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 4D414300000000000000000A /* PutOnStackMac */;
+			target = 4D414300000000000000000A /* OpenPileMac */;
 			targetProxy = 4D4143000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -633,7 +633,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		288404204E3D452229308317 /* Build configuration list for PBXProject "PutOnStack" */ = {
+		288404204E3D452229308317 /* Build configuration list for PBXProject "OpenPile" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				F76F2F5070883F96D43CA7E8 /* Debug */,
@@ -651,7 +651,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		D150DD613F2FBE3A36E1264E /* Build configuration list for PBXNativeTarget "PutOnStack" */ = {
+		D150DD613F2FBE3A36E1264E /* Build configuration list for PBXNativeTarget "OpenPile" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				EB4A36BFB77B5B651003B233 /* Debug */,
@@ -669,7 +669,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		4D4143000000000000000028 /* Build configuration list for PBXNativeTarget "PutOnStackMac" */ = {
+		4D4143000000000000000028 /* Build configuration list for PBXNativeTarget "OpenPileMac" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				4D4143000000000000000032 /* Debug */,

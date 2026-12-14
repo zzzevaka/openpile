@@ -31,7 +31,7 @@ jobs:
         run: zsh scripts/whisper.sh mac
       # Apple's model and the microphone are not there; the tests put their own answers in place.
       - run: >
-          xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStackMac
+          xcodebuild test -project app/OpenPile.xcodeproj -scheme OpenPileMac
           -destination 'platform=macOS' CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO
 
   iphone:
@@ -52,5 +52,5 @@ jobs:
         run: zsh scripts/whisper.sh simulator
       # Apple's model and the microphone are not there; the tests put their own answers in place.
       - run: >
-          xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStack
+          xcodebuild test -project app/OpenPile.xcodeproj -scheme OpenPile
           -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' -parallel-testing-enabled NO

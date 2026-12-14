@@ -32,7 +32,7 @@ struct StackWindow: View {
                 ContentUnavailableView("No note selected", systemImage: "square.stack.3d.up")
             }
         }
-        .navigationTitle(app.place == .stack ? "Put On Stack" : stack.name(of: app.place))
+        .navigationTitle(app.place == .stack ? "OpenPile" : stack.name(of: app.place))
         .onChange(of: items.map(\.id), initial: true) { old, new in select(old, new) }
         .alert("Error", isPresented: .init(get: { stack.error != nil }, set: { if !$0 { stack.error = nil } })) {} message: {
             Text(stack.error ?? "")

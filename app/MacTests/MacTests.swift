@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import Testing
-@testable import PutOnStack
+@testable import OpenPile
 
 @MainActor
 struct MacTests {

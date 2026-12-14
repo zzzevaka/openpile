@@ -146,7 +146,7 @@ struct Planned: Equatable {
         let times = items.flatMap { item in (item.reminder?.occurrences(after: now, count: 8) ?? []).map { (item, $0) } }
         let next = times.sorted { $0.1 < $1.1 }.prefix(60).map { item, at in
             ("\(item.id):\(Int(at.timeIntervalSince1970))",
-             Planned(at: at, title: item.title.isEmpty ? "Put On Stack" : item.title, body: String(item.preview.prefix(200))))
+             Planned(at: at, title: item.title.isEmpty ? "OpenPile" : item.title, body: String(item.preview.prefix(200))))
         }
         return Dictionary(next) { first, _ in first }
     }

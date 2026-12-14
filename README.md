@@ -1,4 +1,4 @@
-# Put On Stack
+# OpenPile: Quick Notes
 
 Minimalistic note picker for the Mac and the iPhone without registrations and subscriptions.
 
@@ -12,8 +12,8 @@ Minimalistic note picker for the Mac and the iPhone without registrations and su
 ## Installation on the Mac
 Needs a Mac with Apple Silicon and macOS 26 or later. Titles, tags and reminders need Apple Intelligence and work in the languages it knows; other notes are kept as they are.
 
-1. Download the DMG from the [latest release](https://github.com/zzzevaka/put-on-stack/releases/latest), open it and drag **Put On Stack** to **Applications**.
-2. Open the app. macOS blocks the first start, because the app is not notarized by Apple: go to **System Settings → Privacy & Security**, find the message about Put On Stack and click **Open Anyway**.
+1. Download the DMG from the [latest release](https://github.com/zzzevaka/openpile/releases/latest), open it and drag **OpenPile** to **Applications**.
+2. Open the app. macOS blocks the first start, because the app is not notarized by Apple: go to **System Settings → Privacy & Security**, find the message about OpenPile and click **Open Anyway**.
 
 macOS asks for access to the microphone, the screen and notifications when you first use them, and asks again after an update.
 
@@ -33,11 +33,11 @@ The app has to be built with Xcode, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.m
 The app is also a command-line tool that lists notes, shows one and changes tags:
 
 ```bash
-ln -s "/Applications/Put On Stack.app/Contents/MacOS/putonstack" /usr/local/bin/putonstack
-putonstack help
+ln -s "/Applications/OpenPile.app/Contents/MacOS/openpile" /usr/local/bin/openpile
+openpile help
 ```
 
-Tell your agent about it, for example in `CLAUDE.md`: "My notes are in Put On Stack, see `putonstack help`."
+Tell your agent about it, for example in `CLAUDE.md`: "My notes are in OpenPile, see `openpile help`."
 
 ---
 Building from source and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)  

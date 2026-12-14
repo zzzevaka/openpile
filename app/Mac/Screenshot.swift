@@ -26,7 +26,7 @@ enum Screenshot {
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = String(localized: "Screenshots need your permission")
-        alert.informativeText = String(localized: "Turn on Put On Stack in System Settings → Privacy & Security → Screen & System Audio Recording, then restart the app.")
+        alert.informativeText = String(localized: "Turn on OpenPile in System Settings → Privacy & Security → Screen & System Audio Recording, then restart the app.")
         alert.addButton(withTitle: String(localized: "Open Settings"))
         alert.addButton(withTitle: String(localized: "Restart"))
         alert.addButton(withTitle: String(localized: "Cancel"))

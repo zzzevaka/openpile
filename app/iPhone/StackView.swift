@@ -9,7 +9,7 @@ struct StackView: View {
         @Bindable var stack = stack
         NavigationStack(path: $stack.path) {
             PlaceView(place: .stack)
-                .navigationTitle("Put On Stack")
+                .navigationTitle("OpenPile")
                 .navigationDestination(for: Stack.Screen.self) { screen in
                     switch screen {
                     case .note(let id): NoteView(id: id)

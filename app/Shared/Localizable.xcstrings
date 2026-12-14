@@ -1803,19 +1803,19 @@
         }
       }
     },
-    "Turn on Put On Stack in System Settings → Privacy & Security → Screen & System Audio Recording, then restart the app.": {
+    "Turn on OpenPile in System Settings → Privacy & Security → Screen & System Audio Recording, then restart the app.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activa Put On Stack en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema y reinicia la app."
+            "value": "Activa OpenPile en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema y reinicia la app."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Включи Put On Stack: Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного аудио. Затем перезапусти приложение."
+            "value": "Включи OpenPile: Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного аудио. Затем перезапусти приложение."
           }
         }
       }

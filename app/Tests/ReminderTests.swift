@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PutOnStack
+@testable import OpenPile
 
 struct ReminderTests {
     let madrid = TimeZone(identifier: "Europe/Madrid")!

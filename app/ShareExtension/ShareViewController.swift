@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// "Put On Stack" in the share sheet: shows what is shared and takes a comment.
+/// "OpenPile" in the share sheet: shows what is shared and takes a comment.
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {

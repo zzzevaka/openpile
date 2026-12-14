@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 import Testing
-@testable import PutOnStack
+@testable import OpenPile
 
 @MainActor
 struct AppTests {
