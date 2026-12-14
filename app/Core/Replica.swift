@@ -29,7 +29,7 @@ extension Storage {
         """ + [
             ("items", "INSERT", "", "note", "new.id"),
             ("items", "DELETE", "", "note", "old.id"),
-            ("items", "UPDATE", "OF place, moved_at, own_text, title_user, text_user, title_ai, text_ai, suggested_tags, remind_start, repeat_every, repeat_unit", "note", "new.id"),
+            ("items", "UPDATE", "OF place, moved_at, position, own_text, title_user, text_user, title_ai, text_ai, suggested_tags, remind_start, repeat_every, repeat_unit", "note", "new.id"),
             ("item_tags", "INSERT", "", "note", "new.item_id"),
             ("item_tags", "DELETE", "", "note", "old.item_id"),
             ("attachments", "INSERT", "", "attachment", "new.id"),
@@ -223,7 +223,7 @@ extension Storage {
         let columns = switch record.kind {
         case .note: """
             created_at, place, moved_at, own_text, title_user, text_user, title_ai, text_ai, NULLIF(suggested_tags, '[]'),
-            remind_start || '|' || COALESCE(repeat_every, '') || '|' || COALESCE(repeat_unit, '') FROM items
+            remind_start || '|' || COALESCE(repeat_every, '') || '|' || COALESCE(repeat_unit, ''), position FROM items
             """
         case .folder: "name FROM folders"
         case .attachment: "item_id, kind, text, NULLIF(in_text, 0), path FROM attachments"
@@ -252,9 +252,10 @@ extension Storage {
                 """, id, content["created"].flatMap { Int($0) } ?? 0, Self.newId())
             try db.run("""
                 UPDATE items SET place=?2, moved_at=?3, own_text=?4, title_user=?5, text_user=?6, title_ai=?7, text_ai=?8, suggested_tags=?9,
-                  remind_start=?10, repeat_every=?11, repeat_unit=?12 WHERE id=?1
+                  remind_start=?10, repeat_every=?11, repeat_unit=?12, position=?13 WHERE id=?1
                 """, id, content["place"] ?? "stack", content["moved"].flatMap { Int($0) }, content["words"], content["title"], content["text"], content["titleAI"],
-                content["textAI"], content["suggested"] ?? "[]", reminder?[0], repeating ? Int(reminder![1]) : nil, repeating ? reminder![2] : nil)
+                content["textAI"], content["suggested"] ?? "[]", reminder?[0], repeating ? Int(reminder![1]) : nil, repeating ? reminder![2] : nil,
+                content["position"].flatMap { Int($0) })
             try db.run("DELETE FROM item_tags WHERE item_id=?1", id)
             for tag in Self.decodeList(content["tags"]) {
                 guard let key = TagName.key(tag) else { continue }
@@ -303,7 +304,7 @@ private struct RecordName {
         /// What the columns in `Storage.content` are called.
         var columns: [String] {
             switch self {
-            case .note: ["created", "place", "moved", "words", "title", "text", "titleAI", "textAI", "suggested", "reminder"]
+            case .note: ["created", "place", "moved", "words", "title", "text", "titleAI", "textAI", "suggested", "reminder", "position"]
             case .folder: ["name"]
             case .attachment: ["note", "kind", "text", "inText", "type"]
             }

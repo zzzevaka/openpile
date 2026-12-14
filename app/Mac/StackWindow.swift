@@ -13,6 +13,7 @@ struct StackWindow: View {
             List(selection: $app.selected) {
                 if app.place == .stack { Missing() }
                 ForEach(items) { item in Row(item: item).modifier(NoteActions(item: item)) }
+                    .onMove(perform: stack.reorder(in: app.place))
             }
             // Not the title of the open note, which a key would replace.
             .focused($listed)

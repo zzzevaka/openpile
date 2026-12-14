@@ -43,6 +43,46 @@ struct StorageTests {
         #expect(TagName.clean("  ##  Мой   тег ") == "Мой тег")
     }
 
+    @Test func notesAreWhereTheyHaveBeenDragged() throws {
+        func titles(_ place: Place = .stack) throws -> String { try s.items(in: place).map(\.title).joined() }
+        let a = try s.create("a"), b = try s.create("b"), c = try s.create("c")
+        #expect(try titles() == "cba")
+        try s.move(a, below: c)
+        #expect(try titles() == "cab")
+        try s.move(c, below: b)
+        #expect(try titles() == "abc")
+        try s.move(b, below: nil)
+        #expect(try titles() == "bac")
+        try s.move(b, below: nil)
+        #expect(try titles() == "bac")
+        let d = try s.create("d")
+        #expect(try titles() == "dbac", "a new note is on top")
+        // Always into the same gap, until there is no room in it.
+        for i in 0..<100 { try s.move(i.isMultiple(of: 2) ? a : c, below: b) }
+        #expect(try titles() == "dbca")
+        try s.create("e")
+        #expect(try titles() == "edbca")
+        try s.move(d, to: .archive)
+        try s.move(d, below: nil)
+        #expect(throws: CoreError.notFound) { try s.move(a, below: d) }
+        #expect(throws: CoreError.notFound) { try s.move("gone", below: nil) }
+        #expect(try titles() == "ebca" && titles(.archive) == "d")
+    }
+
+    /// As it was before notes could be dragged.
+    @Test func theNotesOfAnOlderVersionAreKept() throws {
+        let a = try s.create("a"), b = try s.create("b")
+        try s.db.script("""
+            DROP TRIGGER sync_items_update; ALTER TABLE items DROP COLUMN position; PRAGMA user_version=1; DELETE FROM sync_pending;
+            CREATE TRIGGER sync_items_update AFTER UPDATE OF place ON items BEGIN SELECT 1; END;
+            """)
+        let new = try Storage(file)
+        #expect(try new.items(in: .stack).map(\.id) == [b, a])
+        try new.move(a, below: nil)
+        #expect(try new.items(in: .stack).map(\.id) == [a, b])
+        #expect(try new.unsent().map(\.name) == ["note-\(a)"])
+    }
+
     @Test func searchFindsWordsPartsAndSigns() throws {
         let bank = try s.create("Позвонить в банк насчёт карты")
         try s.create("скидка 50% на всё")

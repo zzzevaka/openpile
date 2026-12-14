@@ -6,7 +6,7 @@ final class Storage: @unchecked Sendable {
     let db: Database
     private let lock = NSLock()
 
-    private static let version = 1
+    private static let version = 2
     private static let schema = """
         -- Time: ms UTC. Files: names in the app's folder for attachments.
         CREATE TABLE items (
@@ -14,6 +14,7 @@ final class Storage: @unchecked Sendable {
           created_at     INTEGER NOT NULL,
           place          TEXT NOT NULL DEFAULT 'stack', -- stack, archive or the id of a folder
           moved_at       INTEGER,            -- there
+          position       INTEGER,            -- set by dragging, see `rank`; NULL: where its time puts it
           own_text       TEXT,               -- typed or dictated by the user
           title_user     TEXT,               -- edits by the user, never written by the model
           text_user      TEXT,
@@ -65,8 +66,12 @@ final class Storage: @unchecked Sendable {
     init(_ file: URL) throws {
         db = try Database(file)
         try db.transaction {
-            guard try db.rows("PRAGMA user_version", map: { $0.int(0) })[0] == 0 else { return }
-            try db.script(Self.schema)
+            switch try db.rows("PRAGMA user_version", map: { $0.int(0) ?? 0 })[0] {
+            case 0: try db.script(Self.schema)
+            // The trigger is made again below, for the new column too.
+            case 1: try db.script("ALTER TABLE items ADD COLUMN position INTEGER; DROP TRIGGER IF EXISTS sync_items_update;")
+            default: return
+            }
             try db.script("PRAGMA user_version=\(Self.version)")
         }
         try db.transaction {
@@ -106,10 +111,12 @@ final class Storage: @unchecked Sendable {
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if text.isEmpty, files.isEmpty { throw CoreError.emptyNote }
         return try write {
-            let id = Self.newId()
+            let id = Self.newId(), place = try existing(place)
             try db.run("INSERT INTO items(id, created_at, place, own_text, job, job_status, queued_at) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
-                       id, at, try existing(place).key, text.isEmpty ? nil : text, Self.newId(), Date.now)
+                       id, at, place.key, text.isEmpty ? nil : text, Self.newId(), Date.now)
             for file in files { try insert(file, into: id) }
+            // A new note is on top, also of one that has just been dragged there.
+            if let top = try ranks(in: place).first, top.id != id { try setPosition(id, top.rank + Self.step) }
             try reindex(id)
             return id
         }
@@ -117,12 +124,10 @@ final class Storage: @unchecked Sendable {
 
     func item(_ id: String) throws -> Item { try read { try load(id) } }
 
-    /// Newest first, in the archive what has been put there last. `query` searches titles, texts
+    /// Newest first, unless the user has put them in another order; in the archive what has been put there last. `query` searches titles, texts
     /// and tags, `tag` is a tag name.
     func items(in place: Place, query: String = "", tag: String? = nil, limit: Int = 500) throws -> [Item] {
-        var filter = "i.place=?1", arguments: [Any?] = [place.key]
-        // Also what is in a folder that another device has and this one not yet.
-        if place == .stack { filter = "(i.place=?1 OR i.place<>'archive' AND i.place NOT IN (SELECT id FROM folders))" }
+        var filter = Self.isIn(place), arguments: [Any?] = [place.key]
         func add(_ condition: String, _ argument: String) {
             arguments.append(argument)
             filter += " AND i.id IN (\(condition.replacing("?", with: "?\(arguments.count)")))"
@@ -138,12 +143,59 @@ final class Storage: @unchecked Sendable {
         } else if !query.isEmpty {
             add("SELECT item_id FROM items_fts WHERE instr(lower_u(title || ' ' || text || ' ' || body || ' ' || tags), ?) > 0", query.lowercased())
         }
-        let order = place == .archive ? "i.moved_at" : "i.created_at"
-        return try read { try load(where: "\(filter) ORDER BY \(order) DESC, i.rowid DESC LIMIT \(limit)", arguments) }
+        let order = place == .archive ? "i.moved_at DESC, i.rowid DESC" : Self.order
+        return try read { try load(where: "\(filter) ORDER BY \(order) LIMIT \(limit)", arguments) }
+    }
+
+    private static func isIn(_ place: Place) -> String {
+        // On the stack also what is in a folder that another device has and this one not yet.
+        place == .stack ? "(i.place=?1 OR i.place<>'archive' AND i.place NOT IN (SELECT id FROM folders))" : "i.place=?1"
     }
 
     func move(_ id: String, to place: Place) throws {
         try write { try change("UPDATE items SET place=?1, moved_at=?2 WHERE id=?3", try existing(place).key, Date.now, id) }
+    }
+
+    // MARK: The order
+
+    /// The higher, the nearer to the top: the time when the note was made, or the position between two
+    /// others that the user has given it. Only the dragged note changes, so devices do not get in each
+    /// other's way. In ms / 2^20, which leaves room between two notes, and whole, to be the same everywhere.
+    private static let rank = "COALESCE(i.position, i.created_at << 20)"
+    /// The same position on two devices at once: the newer note is above on both.
+    private static let order = "\(rank) DESC, i.created_at DESC, i.rowid DESC"
+    /// One second.
+    private static let step = 1000 << 20
+
+    private func ranks(in place: Place) throws -> [(id: String, rank: Int)] {
+        try db.rows("SELECT i.id, \(Self.rank) FROM items i WHERE \(Self.isIn(place)) ORDER BY \(Self.order)", place.key) { ($0.text(0)!, $0.int(1)!) }
+    }
+
+    private func setPosition(_ id: String, _ position: Int) throws { try db.run("UPDATE items SET position=?1 WHERE id=?2", position, id) }
+
+    /// Puts a note right below another one of the same place; nil: on top.
+    func move(_ id: String, below upper: String?) throws {
+        try write {
+            let place = try load(id).place
+            guard place != .archive, id != upper else { return }
+            var notes = try ranks(in: try existing(place)).filter { $0.id != id }
+            let index = try upper.map { upper in
+                guard let found = notes.firstIndex(where: { $0.id == upper }) else { throw CoreError.notFound }
+                return found + 1
+            } ?? 0
+            guard !notes.isEmpty else { return }
+            if index > 0, index < notes.count, notes[index - 1].rank - notes[index].rank < 2 {
+                // No room between them any more: all of them anew, a second apart.
+                for i in notes.indices {
+                    notes[i].rank = notes[0].rank - i * Self.step
+                    try setPosition(notes[i].id, notes[i].rank)
+                }
+            }
+            let position = if index == 0 { notes[0].rank + Self.step }
+                else if index == notes.count { notes[index - 1].rank - Self.step }
+                else { notes[index].rank + (notes[index - 1].rank - notes[index].rank) / 2 }
+            try setPosition(id, position)
+        }
     }
 
     /// Returns the files of the note, for the caller to remove.

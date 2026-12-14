@@ -136,6 +136,37 @@ struct ReplicaTests {
         #expect(item.title == "Tom" && item.place == home.place && item.reminder != nil && Set(item.tags.map(\.name)) == ["two", "three"])
     }
 
+    @Test func notesDraggedOnBothDevicesAreInTheSameOrder() throws {
+        func titles(_ s: Storage) throws -> String { try s.items(in: .stack).map(\.title).joined() }
+        let n = try "abcde".map { letter in
+            Thread.sleep(forTimeInterval: 0.002)
+            return try a.create("\(letter)")
+        }
+        try sync()
+        #expect(try titles(b) == "edcba")
+        // Different notes, and the title of one that is dragged on the other device.
+        try a.move(n[0], below: nil)
+        try b.move(n[4], below: n[1])
+        try b.set(.title, of: n[0], to: "A")
+        try sync()
+        #expect(try titles(a) == "Adcbe" && titles(b) == "Adcbe")
+        // Two into the same gap: exactly the same position.
+        try a.move(n[1], below: n[0])
+        try b.move(n[4], below: n[0])
+        try sync()
+        #expect(try titles(a) == "Aebdc" && titles(b) == "Aebdc")
+        // The same note: the later one.
+        try a.move(n[2], below: nil)
+        Thread.sleep(forTimeInterval: 0.01)
+        try b.move(n[2], below: n[1])
+        try sync()
+        #expect(try titles(a) == "Aebcd" && titles(b) == "Aebcd")
+        try b.create("f")
+        try sync()
+        #expect(try titles(a) == "fAebcd")
+        try same()
+    }
+
     @Test func theLaterChangeOfTheSameTextWins() throws {
         let id = try a.create("first")
         try sync()

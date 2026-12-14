@@ -183,6 +183,17 @@ final class Stack {
         remindersChanged()
     }
 
+    /// Nil where the order is not the user's to change: the archive has its own, and a search shows only some of the notes.
+    func reorder(in place: Place) -> ((IndexSet, Int) -> Void)? {
+        guard place != .archive, query(in: place).isEmpty else { return nil }
+        return { [self] from, to in
+            let items = items(in: place)
+            guard let dragged = from.first.map({ items[$0] }) else { return }
+            let upper = items[..<to].last { $0.id != dragged.id }
+            change { try storage.move(dragged.id, below: upper?.id) }
+        }
+    }
+
     /// Creates the folder or gives it another name.
     func setFolder(_ naming: Naming, name: String) {
         change {

@@ -58,6 +58,7 @@ private struct PlaceView: View {
             ForEach(stack.items(in: place)) { item in
                 NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }.modifier(NoteActions(item: item))
             }
+            .onMove(perform: stack.reorder(in: place))
         }
         .listStyle(.plain)
         .overlay { EmptyList(place: place) }

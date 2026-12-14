@@ -25,6 +25,7 @@ in it. Its text is the user's own, typed or said, until the model writes another
 attachment of the kind `original`, which is worked out and not stored. An edit by the user always wins.
 
 It is on the stack, in a folder of the user's or in the archive, which does not remind. A new note goes where the user is looking.
+Notes are in the order of their time until the user drags one: it gets a position between its neighbours (`Storage.rank`), the others stay as they are.
 
 Cards (title, text, tags) and reminders come from Apple's model (Foundation Models). Notes in a language that it does not know are
 kept as they are.
