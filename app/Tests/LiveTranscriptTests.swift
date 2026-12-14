@@ -32,7 +32,7 @@ struct LiveTranscriptTests {
     @Test func everythingIsHeardOnce() async throws {
         let all = sound((5, true), (1, false), (6, true), (1, false), (2, true))
         var recorded = 0, heard: [Int] = [], phrases: [String] = [], before: [String] = [], languages: [String?] = []
-        let live = LiveTranscript { samples, language, context in
+        let live = LiveTranscript { samples, language, context, _ in
             heard.append(samples.count)
             before.append(context)
             languages.append(language)

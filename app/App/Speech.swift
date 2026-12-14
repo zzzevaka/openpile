@@ -43,9 +43,10 @@ actor Speech {
     func transcribe(_ recording: URL) throws -> String { try transcribe(Self.samples(of: recording)).text }
 
     /// `language`: "en", or nil to detect it. `before`: what was said just before.
-    func transcribe(_ samples: [Float], language: String? = nil, before: String = "") throws -> (text: String, language: String) {
+    /// `quick`: for text that is only shown for a moment.
+    func transcribe(_ samples: [Float], language: String? = nil, before: String = "", quick: Bool = false) throws -> (text: String, language: String) {
         let whisper = try model()
-        guard let text = pos_whisper_transcribe(whisper, samples, Int32(samples.count), language, before.isEmpty ? nil : before) else {
+        guard let text = pos_whisper_transcribe(whisper, samples, Int32(samples.count), language, before.isEmpty ? nil : before, quick) else {
             throw CoreError(message: "speech recognition failed")
         }
         defer { free(text) }

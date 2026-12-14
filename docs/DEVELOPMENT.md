@@ -27,8 +27,8 @@ Cards (title, text, tags) and reminders come from Apple's model (Foundation Mode
 kept as they are.
 
 Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. It works while the recording goes on
-(`LiveTranscript`): a phrase is done at a pause in the speech and comes into the text, what follows is shown as it is heard so far where
-the device is fast enough. Text in pictures: Vision.
+(`LiveTranscript`): a phrase is done at a pause in the speech and comes into the text, what follows is shown as it is heard so far, from
+a quicker pass over half of Whisper's 30 seconds. Text in pictures: Vision.
 
 ## Build
 Needs Xcode 27 and cmake (`brew install cmake`).

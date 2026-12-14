@@ -11,7 +11,7 @@ final class LiveTranscript {
     @ObservationIgnored private var done = 0
     @ObservationIgnored private var language: String?
 
-    typealias Recognize = (_ samples: [Float], _ language: String?, _ before: String) async throws -> (text: String, language: String)
+    typealias Recognize = (_ samples: [Float], _ language: String?, _ before: String, _ quick: Bool) async throws -> (text: String, language: String)
     @ObservationIgnored private let recognize: Recognize
     /// Gets every phrase when it is done.
     @ObservationIgnored private let add: (String) -> Void
@@ -30,10 +30,11 @@ final class LiveTranscript {
             if let end = Phrase.end(new) {
                 try await finish(Array(new[..<end]))
                 seen = 0
-            } else if cost < 2.5, Double(new.count - seen) > Double(Speech.rate) * max(1, 2 * cost), Phrase.hasSpeech(new) {
-                // As often as the device can; where it is slow, not at all: it would hold up the phrases.
+            } else if Double(new.count - seen) > Double(Speech.rate) * max(1, 1.5 * cost), Phrase.hasSpeech(new) {
+                // Less often where it is slow: it holds up the phrases.
                 let started = ContinuousClock.now
-                let heard = try await recognize(new, language, context)
+                let heard = try await recognize(new, language, context, true)
+                learn(heard.language, from: new)
                 cost = (ContinuousClock.now - started) / .seconds(1)
                 if isRunning() { tentative = heard.text }
                 seen = new.count
@@ -51,16 +52,20 @@ final class LiveTranscript {
 
     private func finish(_ phrase: [Float]) async throws {
         if Phrase.hasSpeech(phrase) {
-            let heard = try await recognize(phrase, language, context)
+            let heard = try await recognize(phrase, language, context, false)
             if !heard.text.isEmpty {
                 text += (text.isEmpty ? "" : " ") + heard.text
                 add(heard.text)
-                // A word or two can be taken for another language.
-                if phrase.count > 3 * Speech.rate { language = heard.language }
+                learn(heard.language, from: phrase)
             }
         }
         done += phrase.count
         tentative = ""
+    }
+
+    /// To find it out takes as long as the recognition. A word or two can be taken for another language.
+    private func learn(_ heard: String, from samples: [Float]) {
+        if samples.count > 3 * Speech.rate { language = heard }
     }
 
     /// The end of what is there, for names and for where sentences begin.

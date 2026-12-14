@@ -50,7 +50,7 @@ final class Draft {
     /// The phrases come into the text while the recording goes on.
     private func follow() {
         guard let microphone = recorder.microphone else { return }
-        let live = LiveTranscript { try await Speech.shared.transcribe($0, language: $1, before: $2) } add: { [unowned self] phrase in append(phrase) }
+        let live = LiveTranscript { try await Speech.shared.transcribe($0, language: $1, before: $2, quick: $3) } add: { [unowned self] phrase in append(phrase) }
         self.live = live
         following = Task {
             await Speech.shared.hold()
