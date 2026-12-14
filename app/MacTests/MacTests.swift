@@ -37,6 +37,29 @@ struct MacTests {
         #expect(Hotkey(kVK_ANSI_T).shortcut?.key == "t")
     }
 
+    @Test func theCommandIsLinkedWhereItIsAllowed() throws {
+        let files = FileManager.default, base = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let closed = base.appending(path: "closed"), open = base.appending(path: "it's open")
+        for folder in [closed, open] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: closed.path)
+        let app = URL(filePath: "/Applications/OpenPile.app/Contents/MacOS/openpile"), old = URL(filePath: "/Applications/Old.app/Contents/MacOS/openpile")
+        let link = open.appending(path: "openpile")
+        func target() throws -> String { try files.destinationOfSymbolicLink(atPath: link.path) }
+        #expect(!ShellCommand.link(to: app, in: [closed, base.appending(path: "none")]))
+        #expect(try ShellCommand.link(to: old, in: [closed, open]) && target() == old.path)
+        #expect(try ShellCommand.link(to: app, in: [closed, open]) && target() == app.path, "the app has moved")
+        #expect(ShellCommand.link(to: app, in: [closed, open]), "it is there already")
+        // What belongs to others stays.
+        try files.removeItem(at: link)
+        try Data("other".utf8).write(to: link)
+        #expect(try !ShellCommand.link(to: app, in: [open]) && String(contentsOf: link, encoding: .utf8) == "other")
+        // What an administrator runs.
+        let new = open.appending(path: "new")
+        let shell = try Process.run(URL(filePath: "/bin/sh"), arguments: ["-c", ShellCommand.script(for: app, in: new)])
+        shell.waitUntilExit()
+        #expect(try files.destinationOfSymbolicLink(atPath: new.appending(path: "openpile").path) == app.path)
+    }
+
     @Test func anAgentTakesATaskByTagAndMarksIt() throws {
         let storage = try Storage(URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
         let tool = CommandLineTool(storage: storage, files: URL(filePath: "/files"))

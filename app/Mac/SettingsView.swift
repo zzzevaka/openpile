@@ -6,6 +6,8 @@ struct SettingsView: View {
     @State private var problem: String?
     @State private var keyboard: Any?
     @State private var language = Language.chosen
+    @State private var hasCommand = ShellCommand.install()
+    @State private var commandProblem: String?
 
     var body: some View {
         Form {
@@ -32,6 +34,19 @@ struct SettingsView: View {
                     if !app.hotkeys.areStandard, choosing == nil { Button("Reset to defaults") { app.hotkeys.reset() } }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // Only where it could not be done without a password.
+            if !hasCommand {
+                Section {
+                    LabeledContent("Command openpile in the Terminal") {
+                        Button("Install…") {
+                            commandProblem = ShellCommand.installAsAdministrator()
+                            hasCommand = ShellCommand.install()
+                        }
+                    }
+                } footer: {
+                    if let commandProblem { Text(commandProblem).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+                }
             }
         }
         .formStyle(.grouped)

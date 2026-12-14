@@ -45,6 +45,11 @@ The notes of the devices with the same Apple Account are kept equal through the 
 - The device where a note was made also makes its card
 - Off unless `app/Config/Local.xcconfig` has `ICLOUD = -iCloud` and `ICLOUD_CONTAINER = <container>`, which need a paid account
 
+## Command line
+The Mac app is also the command `openpile`, see `openpile --help`. When it starts from Applications, it puts a link into
+`/usr/local/bin`, or else into Homebrew's `/opt/homebrew/bin`, whichever it may write to (`ShellCommand`). Where neither is possible
+without an administrator's password, Settings has a button for it. A link or program of the same name that is not ours is left alone.
+
 ## Build
 Needs Xcode 27 and cmake (`brew install cmake`).
 
