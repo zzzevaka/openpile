@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #else
-import PhotosUI
+import UIKit
 #endif
 
 enum Pasteboard {
@@ -63,21 +63,24 @@ struct PicturePicker<Label: View>: View {
             }
     }
     #else
-    @State private var picked: [PhotosPickerItem] = []
+    @State private var choosing = false
 
     var body: some View {
-        PhotosPicker(selection: $picked, matching: .images) { label }
-            .onChange(of: picked) {
-                guard !picked.isEmpty else { return }
-                let new = picked
-                picked = []
-                Task {
-                    var files: [Stack.NewFile] = []
-                    for item in new {
-                        if let data = try? await item.loadTransferable(type: Data.self), let file = Pictures.file(of: data) { files.append(file) }
+        Button { choosing = true } label: { label }
+            .onAppear { PhotoPicker.prepare() }
+            .sheet(isPresented: $choosing) {
+                PhotoPickerView { photos in
+                    choosing = false
+                    guard !photos.isEmpty else { return }
+                    Task {
+                        var files: [Stack.NewFile] = []
+                        for photo in photos {
+                            if let data = await photo.image(), let file = Pictures.file(of: data) { files.append(file) }
+                        }
+                        add(files)
                     }
-                    add(files)
                 }
+                .ignoresSafeArea()
             }
     }
     #endif
@@ -91,6 +94,17 @@ var leaving: NotificationCenter.Publisher {
     NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
     #endif
 }
+
+#if os(iOS)
+private extension NSItemProvider {
+    func image() async -> Data? {
+        guard let type = registeredContentTypes.first(where: { $0.conforms(to: .image) }) else { return nil }
+        return await withCheckedContinuation { done in
+            _ = loadDataRepresentation(for: type) { data, _ in done.resume(returning: data) }
+        }
+    }
+}
+#endif
 
 extension View {
     func inlineTitle() -> some View {
