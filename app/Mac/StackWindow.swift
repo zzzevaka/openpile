@@ -3,6 +3,7 @@ import SwiftUI
 /// The window of the stack, if need be behind a lock. It locks when it is closed and when the Mac is left alone.
 struct LockedWindow: View {
     @Environment(Lock.self) private var lock
+    @Environment(AppController.self) private var app
     @Environment(\.controlActiveState) private var active
 
     var body: some View {
@@ -14,7 +15,7 @@ struct LockedWindow: View {
                 StackWindow()
             }
         }
-        .background(OnThisDesktop())
+        .background(OnThisDesktop { app.window = $0 })
         .onDisappear { lock.lock() }
         .onReceive(DistributedNotificationCenter.default().publisher(for: .init("com.apple.screenIsLocked"))) { _ in lock.lock() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in lock.lock() }
@@ -23,11 +24,24 @@ struct LockedWindow: View {
 
 /// The window comes to the desktop where the user is, instead of taking the user to the one where it was left.
 struct OnThisDesktop: NSViewRepresentable {
+    var found: (NSWindow) -> Void = { _ in }
+
     final class Marker: NSView {
-        override func viewDidMoveToWindow() { window?.collectionBehavior.insert(.moveToActiveSpace) }
+        var found: (NSWindow) -> Void = { _ in }
+
+        override func viewDidMoveToWindow() {
+            guard let window else { return }
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            found(window)
+        }
     }
 
-    func makeNSView(context _: Context) -> Marker { Marker() }
+    func makeNSView(context _: Context) -> Marker {
+        let marker = Marker()
+        marker.found = found
+        return marker
+    }
+
     func updateNSView(_: Marker, context _: Context) {}
 }
 

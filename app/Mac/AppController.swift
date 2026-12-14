@@ -14,6 +14,10 @@ final class AppController {
     /// Which notes that window lists.
     var place = Place.stack
     var windowIsOpen = false
+    /// The one of the stack.
+    @ObservationIgnored weak var window: NSWindow?
+    /// What was in front when the stack was shown.
+    @ObservationIgnored private var before: NSRunningApplication?
     private(set) var capturing = false
 
     @ObservationIgnored private var stack: Stack { .shared }
@@ -23,7 +27,7 @@ final class AppController {
     @ObservationIgnored private var version: Int?
 
     func start() {
-        hotkeys.actions = [.stack: showStack, .note: newNote, .record: record, .screenshot: screenshot]
+        hotkeys.actions = [.stack: toggleStack, .note: toggleNote, .record: record, .screenshot: screenshot]
         hotkeys.listen()
         ShellCommand.install()
         stack.startSync()
@@ -43,7 +47,25 @@ final class AppController {
         }
     }
 
+    /// The hotkey also puts the window away again, if it is the one that the user is in.
+    private func toggleStack() {
+        guard NSApp.isActive, let window, window.isOnActiveSpace, let key = NSApp.keyWindow, key === window || key.sheetParent === window else {
+            return showStack()
+        }
+        window.close()
+        // An app without an icon in the Dock stays in front without a window.
+        guard let before, !before.isTerminated else { return }
+        NSApp.yieldActivation(to: before)
+        before.activate()
+    }
+
+    /// What is written stays until the window is shown again. A recording is not hidden.
+    private func toggleNote() {
+        if composer.isVisible, composer.isKeyWindow, !draft.recorder.isRecording { composer.orderOut(nil) } else { newNote() }
+    }
+
     func showStack() {
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current { before = front }
         openWindow?(id: "stack")
         NSApp.activate()
     }
