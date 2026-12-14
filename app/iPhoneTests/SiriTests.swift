@@ -8,7 +8,7 @@ struct SiriTests {
         let stack = Stack(data: URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory), services: Services(modelReady: { false }, remindersChanged: { _, _ in }))
         let calendar = Calendar.current
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 10)))
-        func start(_ due: DateComponents) throws -> String { Stack.local.string(from: try CreateReminderIntent.start(due, now: now)) }
+        func start(_ due: DateComponents) throws -> String { LocalTime(try CreateReminderIntent.start(due, now: now), in: .current).text }
         #expect(try start(DateComponents(year: 2026, month: 12, day: 14)) == "2026-12-14T09:00:00")
         #expect(try start(DateComponents(year: 2026, month: 12, day: 13)) == "2026-12-13T11:00:00")
         #expect(try start(DateComponents(year: 2026, month: 12, day: 14, hour: 17, minute: 30)) == "2026-12-14T17:30:00")

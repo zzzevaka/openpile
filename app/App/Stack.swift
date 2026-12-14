@@ -23,7 +23,7 @@ final class Stack {
     func query(in place: Place) -> String { queries[place] ?? "" }
     func search(in place: Place) -> Binding<String> { Binding { self.query(in: place) } set: { self.queries[place] = $0 } }
 
-    let core: Core
+    let storage: Storage
     let files: URL
     private let services: Services
     @ObservationIgnored private(set) lazy var processor = Processor(stack: self, services: services)
@@ -33,8 +33,8 @@ final class Stack {
         files = data.appending(path: "attachments", directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-            core = try Core(database: data.appending(path: "putonstack.sqlite"))
-            try core.run("recover")
+            storage = try Storage(data.appending(path: "putonstack.sqlite"))
+            try storage.recover()
         } catch {
             fatalError("storage: \(error)")
         }
@@ -49,19 +49,16 @@ final class Stack {
 
     func reload() {
         do {
-            for place in Place.allCases {
-                let query = query(in: place)
-                lists[place] = try core.ask("list", ["query": query.isEmpty ? nil : query, "place": place])
-            }
+            for place in Place.allCases { lists[place] = try storage.items(in: place, query: query(in: place)) }
         } catch {
             self.error = error.localizedDescription
         }
     }
 
     /// Any note, also one that a search has filtered out.
-    func item(_ id: String) -> Item? { (try? core.ask("get", ["id": id], as: Item.self)) ?? nil }
+    func item(_ id: String) -> Item? { try? storage.item(id) }
 
-    func find(_ query: String) -> [Item] { (try? core.ask("list", ["query": query], as: [Item].self)) ?? [] }
+    func find(_ query: String) -> [Item] { (try? storage.items(in: .stack, query: query)) ?? [] }
 
     /// Attachments are kept by name: the app's folder moves with every update.
     func url(of attachment: Attachment) -> URL? { attachment.path.map { files.appending(path: $0) } }
@@ -73,24 +70,17 @@ final class Stack {
         var text: String?
     }
 
-    private struct Kept: Encodable {
-        var kind: AttachmentKind
-        var path: String
-        var text: String?
-    }
-
-    func add(text: String? = nil, files new: [NewFile] = [], at: Int64? = nil) throws {
-        try keeping(new) { try core.run("create", ["text": text, "files": $0, "at": at]) }
+    func add(text: String? = nil, files new: [NewFile] = [], at: Date = .now) throws {
+        _ = try keeping(new) { try storage.create(text, files: $0, at: at) }
         reload()
         process()
     }
 
     /// A note that Siri has taken apart already. Returns its id.
     func add(text: String, files new: [NewFile], tags: [String], remindAt start: Date?, repeating: Repeat?) throws -> String {
-        var id = ""
-        try keeping(new) { id = try core.ask("create", ["text": text, "files": $0], as: String.self) ?? "" }
-        for tag in tags { try core.run("add_tag", ["id": id, "name": tag]) }
-        if let start { try core.run("set_reminder", ["id": id, "start": Self.local.string(from: start), "repeat": repeating]) }
+        let id = try keeping(new) { try storage.create(text, files: $0) }
+        for tag in tags { try storage.addTag(tag, to: id) }
+        if let start { try storage.remind(id, at: LocalTime(start, in: .current).text, repeating: repeating) }
         reload()
         process()
         if start != nil { remindersChanged(new: true) }
@@ -98,7 +88,7 @@ final class Stack {
     }
 
     /// Moves the files to the attachments, each under a name of its own; back if `body` fails.
-    private func keeping(_ new: [NewFile], _ body: ([Kept]) throws -> Void) throws {
+    private func keeping<T>(_ new: [NewFile], _ body: ([Storage.NewFile]) throws -> T) throws -> T {
         var moved: [(from: URL, to: URL)] = []
         do {
             let kept = try new.map { file in
@@ -106,9 +96,9 @@ final class Stack {
                 let to = files.appending(path: name)
                 try FileManager.default.moveItem(at: file.url, to: to)
                 moved.append((file.url, to))
-                return Kept(kind: file.kind, path: name, text: file.text)
+                return Storage.NewFile(kind: file.kind, path: name, text: file.text)
             }
-            try body(kept)
+            return try body(kept)
         } catch {
             for (from, to) in moved { try? FileManager.default.moveItem(at: to, to: from) }
             throw error
@@ -122,16 +112,14 @@ final class Stack {
     func addPictures(_ pictures: [NewFile], to item: Item) {
         change {
             for picture in pictures {
-                try keeping([picture]) { try core.run("attach", ["id": item.id, "file": $0[0]]) }
+                _ = try keeping([picture]) { try storage.attach($0[0], to: item.id) }
             }
         }
         process()
     }
 
     func remove(_ attachment: Attachment) {
-        change {
-            if let file = try core.ask("detach", ["id": attachment.id], as: String.self) { removeFiles([file]) }
-        }
+        change { removeFiles([try storage.detach(attachment.id)]) }
     }
 
     private func removeFiles(_ names: [String]) {
@@ -141,68 +129,59 @@ final class Stack {
     #if os(iOS)
     private func takeInbox() {
         Inbox.takeAll { capture, files in
-            try add(text: capture.text, files: files.map { NewFile(kind: .image, url: $0) }, at: capture.at)
+            try add(text: capture.text, files: files.map { NewFile(kind: .image, url: $0) }, at: Date(timeIntervalSince1970: Double(capture.at) / 1000))
         }
     }
     #endif
 
     func delete(_ item: Item) {
-        change { removeFiles(try core.ask("delete", ["id": item.id]) ?? []) }
+        change { removeFiles(try storage.delete(item.id)) }
         remindersChanged()
     }
 
     func move(_ item: Item, to place: Place) {
-        change { try core.run("move", ["id": item.id, "place": place]) }
+        change { try storage.move(item.id, to: place) }
         remindersChanged()
     }
 
-    /// nil: back to the version of the AI.
-    func set(_ field: String, of item: Item, to value: String?) {
-        change { try core.run("set_field", ["id": item.id, "field": field, "value": value]) }
+    func set(_ field: Storage.Field, of item: Item, to value: String) {
+        change { try storage.set(field, of: item.id, to: value) }
         remindersChanged()
     }
 
     func processAgain(_ item: Item) {
-        change { try core.run("redo_note", ["id": item.id]) }
+        change { try storage.redo(item.id) }
         process()
     }
 
-    func addTag(_ name: String, to item: Item) { change { try core.run("add_tag", ["id": item.id, "name": name]) } }
-    func removeTag(_ tag: Tag, from item: Item) { change { try core.run("remove_tag", ["id": item.id, "tag": tag.id]) } }
+    func addTag(_ name: String, to item: Item) { change { try storage.addTag(name, to: item.id) } }
+    func removeTag(_ tag: Tag, from item: Item) { change { try storage.removeTag(tag.id, from: item.id) } }
 
     func remind(_ item: Item, at start: Date, repeating: Repeat?) throws {
-        try core.run("set_reminder", ["id": item.id, "start": Self.local.string(from: start), "repeat": repeating])
+        try storage.remind(item.id, at: LocalTime(start, in: .current).text, repeating: repeating)
         reload()
         remindersChanged(new: true)
     }
 
     func removeReminder(of item: Item) {
-        change { try core.run("remove_reminder", ["id": item.id]) }
+        change { try storage.removeReminder(of: item.id) }
         remindersChanged()
     }
 
-    /// The format of `Reminder.start`.
-    nonisolated static let local: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return f
-    }()
-
     private func remindersChanged(new: Bool = false) {
-        Task { [services, core] in await services.remindersChanged(core, new) }
+        Task { [services, storage] in await services.remindersChanged(storage, new) }
     }
 
     func process() { processor.wake() }
 
     /// The app has come to the front; on the Mac also now and then.
     func activate() {
-        core.updateTimeZone()
+        NSTimeZone.resetSystemTimeZone() // it may have changed since the app was last in front
         #if os(iOS)
         takeInbox()
         #endif
         if services.modelReady() {
-            try? core.run("requeue", ["error": Processor.modelMissing])
+            try? storage.requeue(Processor.modelMissing)
         }
         reload()
         process()

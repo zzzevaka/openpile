@@ -1,20 +1,20 @@
 # Development
 
-One app for the Mac (macOS 26, Apple Silicon) and the iPhone (iOS 26): SwiftUI, with a core in Rust. Everything runs on the device.
+One app for the Mac (macOS 26, Apple Silicon) and the iPhone (iOS 26), in Swift and SwiftUI. Everything runs on the device.
 
 ## Layout
-- `app/` — the Xcode project
-  - `App/` — both platforms: the notes and what changes them (`Stack`), making the cards (`Processor`), a note that is being
-    written (`Draft`), the open note, attachments, recording, speech, Apple's model, notifications
-  - `Mac/` — windows, menu bar, hotkeys, screenshots, settings, pausing music during a recording
-  - `iPhone/`, `ShareExtension/`, `Widgets/` — navigation, share sheet, Siri and shortcuts, widget
-  - `Shared/` — also for the extensions: the folder that the share sheet fills, and the translations (`Localizable.xcstrings`)
-  - `Engines/` — whisper.cpp behind three functions
-- `crates/core` — types and rules: tags, whose text wins, reminders, reminders in words
-- `crates/prompts` — what Apple's model is asked and how its answers are checked
-- `crates/storage` — SQLite (WAL) and full-text search, the only code that knows SQL
-- `crates/cli` — the command line for agents and scripts
-- `crates/ffi` — the core for Swift: one function with JSON in and out
+`app/` is the Xcode project:
+- `Core/` — no user interface: the notes in SQLite with full-text search (`Storage`, the only code that knows SQL), reminders, reminders
+  in words (`Spoken`), what Apple's model is asked and how its answers are checked (`Prompts`)
+- `App/` — both platforms: the notes on screen and what changes them (`Stack`), making the cards (`Processor`), a note that is being
+  written (`Draft`), the open note, attachments, recording, speech, notifications
+- `Mac/` — windows, menu bar, hotkeys, screenshots, settings, pausing music during a recording, the command line
+- `iPhone/`, `ShareExtension/`, `Widgets/` — navigation, share sheet, Siri and shortcuts, widget
+- `Shared/` — also for the extensions: the folder that the share sheet fills, and the translations (`Localizable.xcstrings`)
+- `Engines/` — whisper.cpp behind three functions, built to a framework by `scripts/whisper.sh`
+- `Tests/` for both, `MacTests/`, `iPhoneTests/`; `Evals/` tries the prompts with the real model
+
+The only dependency is whisper.cpp. SQLite is the system's.
 
 ## A note
 A note has a title, a text, tags, perhaps a reminder, and attachments: pictures and recordings, each with the text read or heard
@@ -27,10 +27,9 @@ Cards (title, text, tags) and reminders come from Apple's model (Foundation Mode
 kept as they are. Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. Text in pictures: Vision.
 
 ## Build
-Needs Xcode 27, cmake (`brew install cmake`) and rustup.
+Needs Xcode 27 and cmake (`brew install cmake`).
 
 ```bash
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 zsh scripts/whisper.sh        # whisper.cpp, once
 zsh scripts/speech-model.sh   # its model, once
 open app/PutOnStack.xcodeproj
@@ -63,19 +62,17 @@ notes. README.md says how to put it on the path.
 
 ## Tests
 ```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets
 xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStackMac -destination 'platform=macOS'
 xcodebuild test -project app/PutOnStack.xcodeproj -scheme PutOnStack -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 `zsh scripts/evals.sh` prints the cards and reminders that Apple's model makes of sample notes on this Mac;
-`zsh scripts/evals.sh reminders` counts how many of `crates/prompts/evals/reminders.tsv` it gets right. In the iOS 27 simulator on
+`zsh scripts/evals.sh reminders` counts how many of `app/Evals/reminders.tsv` it gets right. In the iOS 27 simulator on
 macOS 26 the model does not answer.
 
 Not covered, check by hand: screenshots, the microphone, the permission prompts, hotkeys, Siri.
 
 ## GitHub Actions
-- `test.yml`: clippy and all tests, on every push to `main` and every pull request
+- `test.yml`: all tests, on every push to `main` and every pull request
 - `release.yml`: builds the DMG and attaches it to the release. To release, publish a GitHub release with a tag like `v0.2.0`.
   "Run workflow" builds the DMG without a release and keeps it as an artifact. Signed ad-hoc: after an update macOS asks for the
   permissions again

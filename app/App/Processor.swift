@@ -4,15 +4,15 @@ import UIKit
 import Foundation
 #endif
 
-/// What runs outside the core; tests put their own in place.
+/// What the tests put their own in place of.
 struct Services {
     var modelReady: () -> Bool = { AppleModel.isReady }
     var model: (_ instructions: String) -> any CardModel = { AppleModel(instructions: $0) }
     var transcribe: (URL) async throws -> String = { try await Speech.shared.transcribe($0) }
     var readPicture: (URL) async throws -> String = { try await ScreenText.read($0) }
     /// `new`: one has been set, which needs the permission to notify.
-    var remindersChanged: @MainActor (_ core: Core, _ new: Bool) async -> Void = { core, new in
-        if new { await Notifications.allow(core) } else { Notifications.update(core) }
+    var remindersChanged: @MainActor (_ storage: Storage, _ new: Bool) async -> Void = { storage, new in
+        if new { await Notifications.allow(storage) } else { Notifications.update(storage) }
     }
 }
 
@@ -24,7 +24,7 @@ final class Processor {
 
     private unowned let stack: Stack
     private let services: Services
-    private var core: Core { stack.core }
+    private var storage: Storage { stack.storage }
     private var running: Task<Void, Never>?
 
     init(stack: Stack, services: Services) {
@@ -46,8 +46,8 @@ final class Processor {
             #if os(iOS)
             UIApplication.shared.endBackgroundTask(background)
             #endif
-            if let wait = try? core.ask("next_retry", as: Double.self) {
-                try? await Task.sleep(for: .seconds(wait + 0.5))
+            if let retry = try? storage.nextRetry() {
+                try? await Task.sleep(for: .seconds(max(0, retry.timeIntervalSinceNow) + 0.5))
                 wake()
             }
         }
@@ -55,7 +55,7 @@ final class Processor {
 
     /// Until no note is waiting.
     func runAll() async {
-        while let job = try? core.ask("claim", as: Job.self) {
+        while let job = try? storage.claim() {
             stack.reload()
             await run(job)
             stack.reload()
@@ -70,45 +70,34 @@ final class Processor {
                 let text = try await a.kind == .audio ? services.transcribe(file) : services.readPicture(file)
                 job.attachments[i].text = text
                 // At once: worth keeping even if no card can be made.
-                try core.run("recognized", ["id": a.id, "text": text])
+                try storage.setText(of: a.id, to: text)
                 if a.kind == .audio { stack.reload() }
             }
-            let words = try core.ask("words", ["job": job], as: Words.self) ?? Words(own: "", pictures: "")
             // The text in a picture is not the user's, it asks for no reminder.
-            await remind(job, words.own)
-            try core.run("complete", ["job": job, "card": try await card(for: job, words)])
+            await remind(job)
+            try storage.complete(job, try await card(for: job))
         } catch {
             let retry = !(error is MissingModel)
             print("job \(job.id): \(error)")
-            try? core.run("fail", ["job": job, "error": error.localizedDescription, "retry": retry])
+            try? storage.fail(job, error.localizedDescription, retry: retry)
         }
-        await services.remindersChanged(core, false)
-    }
-
-    private struct Words: Decodable {
-        var own: String
-        var pictures: String
+        await services.remindersChanged(storage, false)
     }
 
     /// An empty card leaves the note as it is.
-    private func card(for job: Job, _ found: Words) async throws -> Card {
-        let words = found.own.isEmpty ? found.pictures : found.own
-        guard !words.isEmpty, AppleModel.knowsLanguage(of: words),
-              let question = try core.ask("ask_card", ["job": job, "fallback_lang": "English", "language": AppleModel.language(of: words)], as: Question.self)
-        else { return Card() }
+    private func card(for job: Job) async throws -> Card {
+        let words = job.ownWords.isEmpty ? job.pictureText : job.ownWords
+        guard !words.isEmpty, NoteLanguage.isKnown(words) else { return Card() }
         guard services.modelReady() else { throw MissingModel(Self.modelMissing) }
-
-        struct Checked: Decodable {
-            var card: Card?
-            var again: String?
-        }
         do {
+            let question = Prompts.card(for: job, tags: try storage.tags().map(\.name))
             let model = services.model(question.system)
-            var answer = try await model.card(question.user)
+            var message = question.user
             for retried in [false, true] {
-                let checked = try core.ask("check_card", ["job": job, "answer": answer, "retried": retried], as: Checked.self)
-                if let card = checked?.card { return card }
-                answer = try await model.card(checked?.again ?? "")
+                switch try Prompts.check(try await model.card(message), for: job, retried: retried) {
+                case .keep(let card): return card
+                case .askAgain(let again): message = again
+                }
             }
             return Card()
         } catch {
@@ -119,17 +108,15 @@ final class Processor {
     }
 
     /// A failure here only costs the reminder, not the card.
-    private func remind(_ job: Job, _ words: String) async {
+    private func remind(_ job: Job) async {
         do {
-            guard services.modelReady(), AppleModel.knowsLanguage(of: words),
-                  let question = try core.ask("ask_reminder", ["text": words], as: Question.self)
-            else { return }
+            let words = job.ownWords
+            guard services.modelReady(), NoteLanguage.isKnown(words), let question = Prompts.reminder(words) else { return }
             let answer = try await services.model(question.system).reminder(question.user)
-            let set = try core.ask("check_reminder", ["id": job.itemId, "text": words, "answer": answer], as: Bool.self)
-            if set == true {
+            if try storage.remind(job.item, as: Spoken(try Prompts.parse(answer, as: Spoken.Answer.self), in: words)) {
                 stack.reload()
                 // Not waited for: the question about notifications must not hold up the card.
-                Task { [services, core] in await services.remindersChanged(core, true) }
+                Task { [services, storage] in await services.remindersChanged(storage, true) }
             }
         } catch {
             print("no reminder: \(error)")

@@ -15,14 +15,14 @@ struct Row: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else if let missing = item.missing {
                     Text("\(Image(systemName: "exclamationmark.circle")) \(missing)").font(.subheadline).foregroundStyle(.orange)
-                } else if item.jobStatus == "failed" {
+                } else if item.jobStatus == .failed {
                     Text(item.failure).font(.subheadline).foregroundStyle(.red).lineLimit(2)
                 }
                 HStack(spacing: 6) {
                     ForEach(item.tags) { tag in
                         Text(tag.name).padding(.horizontal, 7).padding(.vertical, 2).background(.quaternary, in: .capsule)
                     }
-                    Text(item.date, format: .dateTime.month(.abbreviated).day().hour().minute())
+                    Text(item.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
                     if let reminder = item.reminder, reminder.nextAt != nil, item.place != .archive {
                         Image(systemName: "bell").accessibilityLabel(reminder.label)
                     }
@@ -70,7 +70,7 @@ extension Item {
     func has(_ kind: AttachmentKind) -> Bool { attachments.contains { $0.kind == kind } }
 
     var work: LocalizedStringKey {
-        if jobStatus == "pending" { return "Queued…" }
+        if jobStatus == .pending { return "Queued…" }
         return attachments.contains { $0.kind == .audio && $0.text == nil } ? "Transcribing…" : "Processing…"
     }
 
@@ -82,14 +82,14 @@ extension Item {
 
     /// What the note is waiting for. `Missing` says what to do about it.
     var missing: String? {
-        jobStatus == "failed" && jobError == Processor.modelMissing ? String(localized: "No card yet: Apple Intelligence is not available") : nil
+        jobStatus == .failed && jobError == Processor.modelMissing ? String(localized: "No card yet: Apple Intelligence is not available") : nil
     }
 }
 
 extension Reminder {
     var label: String {
-        guard let nextAt else { return String(localized: "Reminded \(Self.text(Stack.local.date(from: start) ?? .now))") }
-        let time = Self.text(Date(ms: nextAt))
+        guard let nextAt else { return String(localized: "Reminded \(Self.text(LocalTime(start)?.moment(in: .current) ?? .now))") }
+        let time = Self.text(nextAt)
         guard let r = `repeat` else { return time }
         let again = switch r.unit {
         case .minute: String(localized: "every \(r.every) minutes")

@@ -6,7 +6,7 @@ enum Main {
     static func main() {
         // The command line for agents and scripts. The system's own arguments begin with a dash.
         if let command = CommandLine.arguments.dropFirst().first, !command.hasPrefix("-") || command == "--help" {
-            exit(pos_cli(Stack.database.path(percentEncoded: false), CommandLine.argc - 1, CommandLine.unsafeArgv + 1))
+            exit(CommandLineTool.run(Array(CommandLine.arguments.dropFirst())))
         }
         MacApp.main()
     }

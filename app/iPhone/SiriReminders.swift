@@ -87,9 +87,9 @@ struct ReminderEntity {
         note = item.preview.isEmpty ? nil : AttributedString(item.preview)
         tags = Set(item.tags.map(\.name))
         urls = []
-        dueDate = item.reminder?.nextAt.map { Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: Date(ms: $0)) }
+        dueDate = item.reminder?.nextAt.map { Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: $0) }
         isCompleted = false
-        creationDate = item.date
+        creationDate = item.createdAt
         list = .stack
     }
 }

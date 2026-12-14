@@ -110,6 +110,7 @@
 		4D4143000000000000000015 /* Mac */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Mac; sourceTree = "<group>"; };
 		4D4143000000000000000016 /* MacTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = MacTests; sourceTree = "<group>"; };
 		4D4143000000000000000017 /* iPhoneTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = iPhoneTests; sourceTree = "<group>"; };
+		4D4143000000000000000018 /* Core */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Core; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -176,6 +177,7 @@
 			isa = PBXGroup;
 			children = (
 				9BD698DDA1A3A1AF1B165AA6 /* App */,
+				4D4143000000000000000018 /* Core */,
 				4D4143000000000000000014 /* iPhone */,
 				4D4143000000000000000015 /* Mac */,
 				4D4143000000000000000016 /* MacTests */,
@@ -198,7 +200,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = D150DD613F2FBE3A36E1264E /* Build configuration list for PBXNativeTarget "PutOnStack" */;
 			buildPhases = (
-				72812E30873455DCEE2CE2D1 /* Rust core */,
 				A7FF201874A9933111C45D9F /* Sources */,
 				CBECB506B43895A1CBB4F40C /* Frameworks */,
 				1F1A6285D416D2002257E229 /* Resources */,
@@ -215,6 +216,7 @@
 			fileSystemSynchronizedGroups = (
 				824A61B7A4B88C7148F60661 /* Shared */,
 				9BD698DDA1A3A1AF1B165AA6 /* App */,
+				4D4143000000000000000018 /* Core */,
 				4D4143000000000000000014 /* iPhone */,
 			);
 			name = PutOnStack;
@@ -288,7 +290,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4D4143000000000000000028 /* Build configuration list for PBXNativeTarget "PutOnStackMac" */;
 			buildPhases = (
-				4D4143000000000000000022 /* Rust core */,
 				4D4143000000000000000020 /* Sources */,
 				4D414300000000000000001E /* Frameworks */,
 				4D414300000000000000001F /* Resources */,
@@ -302,6 +303,7 @@
 			fileSystemSynchronizedGroups = (
 				824A61B7A4B88C7148F60661 /* Shared */,
 				9BD698DDA1A3A1AF1B165AA6 /* App */,
+				4D4143000000000000000018 /* Core */,
 				4D4143000000000000000015 /* Mac */,
 			);
 			name = PutOnStackMac;
@@ -395,22 +397,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		72812E30873455DCEE2CE2D1 /* Rust core */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Rust core";
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/libputonstack_ffi.a",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/zsh;
-			shellScript = "/bin/zsh \"$SRCROOT/../scripts/core.sh\"\n";
-		};
+
 		72812E30873455DCEE2CE2D2 /* Speech model */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -426,22 +413,7 @@
 			shellPath = /bin/zsh;
 			shellScript = "/bin/zsh \"$SRCROOT/../scripts/speech-model.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
 		};
-		4D4143000000000000000022 /* Rust core */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Rust core";
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/libputonstack_ffi.a",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/zsh;
-			shellScript = "/bin/zsh \"$SRCROOT/../scripts/core.sh\"\n";
-		};
+
 		4D4143000000000000000023 /* Speech model */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;

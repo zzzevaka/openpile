@@ -1,9 +1,0 @@
-[package]
-name = "putonstack-prompts"
-edition.workspace = true
-version.workspace = true
-license.workspace = true
-
-[dependencies]
-putonstack-core.workspace = true
-whatlang = "0.18"

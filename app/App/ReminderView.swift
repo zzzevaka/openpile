@@ -43,7 +43,7 @@ struct ReminderView: View {
         .onAppear {
             guard let reminder = item.reminder else { return }
             // One that is over is no starting point.
-            if reminder.nextAt != nil, let start = Stack.local.date(from: reminder.start) { date = start }
+            if reminder.nextAt != nil, let start = LocalTime(reminder.start) { date = start.moment(in: .current) }
             if let r = reminder.repeat { (repeats, every, unit) = (true, r.every, r.unit) }
         }
     }

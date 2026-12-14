@@ -13,8 +13,6 @@ enum Inbox {
         var text: String?
         /// Pictures, next to the JSON.
         var files: [String]?
-        /// As captures were until a note could have several pictures.
-        var file: String?
         /// UTC ms. "In an hour" counts from here.
         var at: Int64
     }
@@ -56,7 +54,7 @@ enum Inbox {
         }
         for (url, capture) in captures.sorted(by: { $0.1.at < $1.1.at }) {
             do {
-                try take(capture, (capture.files ?? [capture.file].compactMap { $0 }).map { dir.appending(path: $0) })
+                try take(capture, (capture.files ?? []).map { dir.appending(path: $0) })
                 try FileManager.default.removeItem(at: url)
             } catch {
                 print("inbox: \(error)")

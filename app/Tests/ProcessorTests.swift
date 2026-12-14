@@ -35,8 +35,7 @@ struct ProcessorTests {
 
     /// Not through `Stack.add`, which starts the work by itself.
     func put(_ text: String? = nil, _ files: AttachmentKind..., in stack: Stack) async throws -> Item {
-        let files = files.map { ["kind": $0.rawValue, "path": "\($0).file"] }
-        try stack.core.run("create", ["text": text, "files": files])
+        try stack.storage.create(text, files: files.map { .init(kind: $0, path: "\($0).file") })
         await stack.processor.runAll()
         return try #require(stack.items(in: .stack).first)
     }
@@ -48,7 +47,7 @@ struct ProcessorTests {
         #expect(item.title == "Call Tom")
         #expect(item.suggestedTags == ["tom"])
         #expect(item.reminder?.start.hasSuffix("T10:00:00") == true)
-        #expect(item.jobStatus == "completed")
+        #expect(item.jobStatus == .completed)
     }
 
     @Test func aTranslationIsAskedForAgain() async throws {
@@ -61,18 +60,18 @@ struct ProcessorTests {
     @Test func aLanguageTheModelDoesNotKnowIsKeptAsItIs() async throws {
         let item = try await put("Напомни завтра купить молоко", in: stack())
         #expect(item.title == "Напомни завтра купить молоко" && item.reminder == nil)
-        #expect(item.jobStatus == "completed" && item.missing == nil)
+        #expect(item.jobStatus == .completed && item.missing == nil)
         #expect(model.asked.isEmpty)
     }
 
     @Test func aNoteWaitsForTheModel() async throws {
         let item = try await put("buy milk", in: stack(ready: false))
-        #expect(item.jobStatus == "failed" && item.missing != nil)
+        #expect(item.jobStatus == .failed && item.missing != nil)
         model.cards = [.success(#"{"title":"Buy milk","description":"","tags":[]}"#)]
         let later = stack()
-        try later.core.run("requeue", ["error": Processor.modelMissing])
+        try later.storage.requeue(Processor.modelMissing)
         await later.processor.runAll()
-        #expect(later.items(in: .stack).first?.jobStatus == "completed")
+        #expect(later.items(in: .stack).first?.jobStatus == .completed)
     }
 
     @Test func whatWasHeardIsKeptWithoutTheModel() async throws {
@@ -83,7 +82,7 @@ struct ProcessorTests {
         // The card follows when the model is there.
         model.cards = [.success(#"{"title":"Call Tom","description":"","tags":[]}"#)]
         let later = stack(transcript: "not heard again")
-        try later.core.run("requeue", ["error": Processor.modelMissing])
+        try later.storage.requeue(Processor.modelMissing)
         await later.processor.runAll()
         #expect(later.items(in: .stack).first?.title == "Call Tom")
         #expect(later.items(in: .stack).first?.text == "call Tom about the contract")
@@ -102,8 +101,7 @@ struct ProcessorTests {
         model.cards = [.failure(CoreError(message: "busy"))]
         let stack = stack(picture: "Booking reference QX7L2M")
         let item = try await put(nil, .image, in: stack)
-        #expect(item.jobStatus == "pending")
-        let wait = try stack.core.ask("next_retry", as: Double.self)
-        #expect(try #require(wait) > 5)
+        #expect(item.jobStatus == .pending)
+        #expect(try #require(try stack.storage.nextRetry()).timeIntervalSinceNow > 5)
     }
 }

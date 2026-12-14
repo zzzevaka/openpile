@@ -36,4 +36,22 @@ struct MacTests {
         #expect(Hotkey(kVK_Space).shortcut == KeyboardShortcut(.space, modifiers: [.control, .option]))
         #expect(Hotkey(kVK_ANSI_T).shortcut?.key == "t")
     }
+
+    @Test func anAgentTakesATaskByTagAndMarksIt() throws {
+        let storage = try Storage(URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
+        let tool = CommandLineTool(storage: storage, files: URL(filePath: "/files"))
+        let build = try storage.create("fix the build", files: [.init(kind: .image, path: "a.png")]), milk = try storage.create("buy milk")
+        try storage.addTag("Agent", to: build)
+        func list(_ options: String...) throws -> CommandLineTool.List { try #require(try tool.answer(["list"] + options) as? CommandLineTool.List) }
+        func note(_ arguments: String...) throws -> CommandLineTool.Note { try #require(try tool.answer(arguments) as? CommandLineTool.Note) }
+        #expect(try list().notes.map(\.id) == [milk, build] && list("--limit", "1").moreAvailable)
+        #expect(try list("--tag", "agent").notes.map(\.id) == [build] && list("--query", "milk").notes.map(\.id) == [milk])
+        try storage.move(milk, to: .permanent)
+        #expect(try list("--place", "permanent").notes.map(\.id) == [milk])
+        #expect(try note("show", build).attachments[0].file == "/files/a.png")
+        #expect(try note("untag", build, "#agent").tags.isEmpty && note("tag", build, "done").tags == ["done"])
+        for wrong in [["show", "x"], ["untag", build, "no"], ["list", "--place", "shelf"], ["list", "--tag"], ["mcp"]] {
+            #expect(throws: (any Error).self, "\(wrong)") { try tool.answer(wrong) }
+        }
+    }
 }

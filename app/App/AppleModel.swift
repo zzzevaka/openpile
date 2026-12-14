@@ -1,13 +1,13 @@
+import Foundation
 import FoundationModels
-import NaturalLanguage
 
-/// One conversation with a language model. The answers are JSON, the core checks them.
+/// One conversation with a language model. The answers are JSON, checked in `Prompts` and `Spoken`.
 protocol CardModel {
     func card(_ message: String) async throws -> String
     func reminder(_ message: String) async throws -> String
 }
 
-/// The system's own language model, with the prompts of crates/prompts.
+/// The system's own language model, with the prompts of `Prompts`.
 struct AppleModel: CardModel {
     static var isReady: Bool { SystemLanguageModel.default.isAvailable }
 
@@ -49,7 +49,7 @@ struct AppleModel: CardModel {
     @Generable
     enum Day: String { case none, today, tomorrow, aftertomorrow, monday, tuesday, wednesday, thursday, friday, saturday, sunday, date }
 
-    /// Explained in crates/prompts/prompts/reminder.md. The quotes come first:
+    /// Explained in `Prompts.reminder`. The quotes come first:
     /// without them the model invents the rest.
     @Generable
     struct ReminderAnswer {
@@ -65,29 +65,6 @@ struct AppleModel: CardModel {
         var unit: Unit
         var every: Int
         var everyUnit: Unit
-    }
-
-    /// False if the text is clearly in a language that the model does not know: such a note is kept
-    /// as it is. Asked anyway, the model answers some of them, with wrong reminders.
-    static func knowsLanguage(of text: String) -> Bool {
-        let recognizer = NLLanguageRecognizer()
-        recognizer.processString(text)
-        let known = Set(SystemLanguageModel.default.supportedLanguages.compactMap(\.languageCode))
-        // Together, since of two or three words it cannot tell Russian from Kazakh, or Polish from Croatian.
-        let unknown = recognizer.languageHypotheses(withMaximum: 3).filter { language, _ in
-            !known.contains { $0 == Locale.Language(identifier: language.rawValue).languageCode }
-        }
-        return unknown.values.reduce(0, +) <= 0.8
-    }
-
-    /// English name of the language of a text, also a short one: it is one of those that the
-    /// model knows. Told its name, the model translates less.
-    static func language(of text: String) -> String? {
-        let recognizer = NLLanguageRecognizer()
-        recognizer.languageConstraints = [.english, .spanish, .french, .german, .italian, .portuguese]
-        recognizer.languageHints = [.english: 0.5, .spanish: 0.3]
-        recognizer.processString(text)
-        return recognizer.dominantLanguage.flatMap { Locale(identifier: "en").localizedString(forLanguageCode: $0.rawValue) }
     }
 
     func card(_ message: String) async throws -> String {

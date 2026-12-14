@@ -2,8 +2,8 @@ import UserNotifications
 
 /// Keeps the system's pending notifications equal to the reminders in storage.
 enum Notifications {
-    static func update(_ core: Core) {
-        guard let planned = try? core.ask("notifications", as: [String: Planned].self) else { return }
+    static func update(_ storage: Storage) {
+        guard let planned = try? Planned.all(for: storage.itemsToRemind()) else { return }
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
         for (id, p) in planned {
@@ -11,15 +11,15 @@ enum Notifications {
             content.title = p.title
             content.body = p.body
             content.sound = .default
-            let wait = max(1, Date(ms: p.at).timeIntervalSinceNow)
+            let wait = max(1, p.at.timeIntervalSinceNow)
             center.add(UNNotificationRequest(identifier: id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
         }
     }
 
     /// Asks for permission when a reminder is set, so the question has an obvious reason.
-    static func allow(_ core: Core) async {
+    static func allow(_ storage: Storage) async {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-        update(core)
+        update(storage)
     }
 }
 

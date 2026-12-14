@@ -16,26 +16,23 @@ struct AppTests {
         try Inbox.put(text: "first", folder: inbox)
         Thread.sleep(forTimeInterval: 0.01)
         try Inbox.put(text: nil, pictures: [(Data([1, 2]), "png"), (Data([3]), "jpg")], folder: inbox)
-        // Left by the version before several pictures.
-        try Data([4, 5, 6]).write(to: inbox.appending(path: "old.png"))
-        try Data(#"{"kind":"screenshot","file":"old.png","at":1}"#.utf8).write(to: inbox.appending(path: "old.json"))
         // What cannot be stored stays for the next time.
         Inbox.takeAll(folder: inbox) { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
         var taken: [(String?, [Int])] = []
         Inbox.takeAll(folder: inbox) { capture, files in
             taken.append((capture.text, try files.map { try Data(contentsOf: $0).count }))
         }
-        #expect(taken.map(\.0) == [nil, "first", nil])
-        #expect(taken.map(\.1) == [[3], [], [2, 1]])
+        #expect(taken.map(\.0) == ["first", nil])
+        #expect(taken.map(\.1) == [[], [2, 1]])
         Inbox.takeAll(folder: inbox) { _, _ in Issue.record("taken twice") }
     }
 
     @Test func notesAreEditedTaggedAndDeleted() throws {
         let stack = Stack(data: try folder(), services: Services(modelReady: { false }, remindersChanged: { _, _ in }))
-        try stack.core.run("create", ["text": "buy milk"])
+        try stack.storage.create("buy milk")
         stack.reload()
         let item = try #require(stack.items(in: .stack).first)
-        stack.set("title", of: item, to: "Milk")
+        stack.set(.title, of: item, to: "Milk")
         stack.addTag("Shop", to: item)
         try stack.remind(item, at: .now.addingTimeInterval(3600), repeating: Repeat(every: 2, unit: .day))
         let changed = try #require(stack.items(in: .stack).first)
@@ -134,13 +131,13 @@ struct AppTests {
     }
 
     @Test func shortNotesHaveALanguage() {
-        #expect(AppleModel.language(of: "buy milk") == "English")
-        #expect(AppleModel.language(of: "Comprar pan y leche") == "Spanish")
+        #expect(NoteLanguage.name(of: "buy milk") == "English")
+        #expect(NoteLanguage.name(of: "Comprar pan y leche") == "Spanish")
         for known in ["buy milk", "Email Tom", "ok", "4471", "Llamar a Carlos", "Call Мария about the contract", "买牛奶"] {
-            #expect(AppleModel.knowsLanguage(of: known), "\(known)")
+            #expect(NoteLanguage.isKnown(known), "\(known)")
         }
         for unknown in ["купить молоко", "проверить логи в Grafana", "Zadzwonić do mamy jutro rano"] {
-            #expect(!AppleModel.knowsLanguage(of: unknown), "\(unknown)")
+            #expect(!NoteLanguage.isKnown(unknown), "\(unknown)")
         }
     }
 

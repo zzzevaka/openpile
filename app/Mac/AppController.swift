@@ -32,7 +32,7 @@ final class AppController {
             // the next reminders are handed over to the system.
             for tick in 1... {
                 try? await Task.sleep(for: .seconds(2))
-                let now = try? stack.core.ask("version", as: Int.self)
+                let now = try? stack.storage.dataVersion()
                 if tick % 300 == 0 { stack.activate() } else if now != version { stack.reload() }
                 version = now
             }

@@ -14,6 +14,3 @@ INFOPLIST_KEY_LSUIElement = YES
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.productivity
 INFOPLIST_KEY_NSMicrophoneUsageDescription = Voice notes are recorded and turned into text on this Mac.
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks
-SWIFT_OBJC_BRIDGING_HEADER = ../crates/ffi/include/putonstack.h
-LIBRARY_SEARCH_PATHS = $(DERIVED_FILE_DIR)
-OTHER_LDFLAGS = -lputonstack_ffi

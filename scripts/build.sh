@@ -6,8 +6,6 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 [[ -d "$ROOT/app/Frameworks/PosWhisper.xcframework/macos-arm64" ]] || zsh "$ROOT/scripts/whisper.sh"
 zsh "$ROOT/scripts/speech-model.sh"
-# Keep the build machine's home directory out of the binary.
-export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 settings=()
 [[ -n "${1:-}" ]] && settings+=("MARKETING_VERSION=$1")
 # The hardened runtime would not load the app's own framework without a team.

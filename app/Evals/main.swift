@@ -1,5 +1,4 @@
-// Cards and reminders of Apple's model for a person to judge, like `cargo run --example
-// cards|reminders` for the Mac's. Run by scripts/ios-evals.sh on a Mac with Apple Intelligence.
+// Cards and reminders of Apple's model. Run by scripts/evals.sh on a Mac with Apple Intelligence.
 import Foundation
 
 let notes = [
@@ -25,48 +24,57 @@ let notes = [
     "купить молоко",
 ]
 
-struct Checked: Decodable {
-    var card: Card?
-    var again: String?
+/// The reminder that the note asks for, as the app would set it.
+func reminder(_ note: String, said: Date) async throws -> (answer: String, reminder: (LocalTime, Repeat?)?) {
+    guard let question = Prompts.reminder(note) else { return ("", nil) }
+    let answer = try await AppleModel(instructions: question.system).reminder(question.user)
+    return (answer, Spoken(try Prompts.parse(answer, as: Spoken.Answer.self), in: note).resolve(said: said, in: .current))
 }
 
-let core = try Core(database: URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
-if CommandLine.arguments.dropFirst().first == "--answers" {
-    // For crates/mobile/examples/reminders.rs: an answer per line.
-    for note in CommandLine.arguments.dropFirst(2) {
-        let question = try core.ask("ask_reminder", ["text": note], as: Question.self)
-        let answer: String? = if let question { try? await AppleModel(instructions: question.system).reminder(question.user) } else { nil }
-        print((answer ?? "").replacingOccurrences(of: "\n", with: " "))
+func text(_ repeating: Repeat?) -> String { repeating.map { " \($0.every) \($0.unit)" } ?? "" }
+
+let arguments = CommandLine.arguments.dropFirst()
+if arguments.first == "--count" {
+    // A file with the expected reminder and the note in each line, said on Saturday, 12 December 2026, at 21:40.
+    let said = LocalTime("2026-12-12T21:40")!.moment(in: .current)
+    var right = 0, all = 0
+    for line in try String(contentsOfFile: arguments.last!, encoding: .utf8).split(separator: "\n") {
+        let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+        guard parts.count == 2, NoteLanguage.isKnown(parts[1]) else { continue }
+        let note = parts[1].replacing("\\n", with: "\n")
+        let (answer, found) = (try? await reminder(note, said: said)) ?? ("no answer", nil)
+        let next = found.flatMap { Reminder($0.0.text, $0.1, now: said)?.nextAt }.map { String(LocalTime($0, in: .current).text.prefix(16)) }
+        let got = next.map { $0 + text(found?.1) } ?? "none"
+        all += 1
+        if got == parts[0] { right += 1 } else { print("WRONG \(note)\n   want \(parts[0])\n   got  \(got)\n   \(answer)") }
     }
+    print("\(right) of \(all) right")
     exit(0)
 }
 print("model ready: \(AppleModel.isReady)")
-for note in CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : notes {
+for note in arguments.isEmpty ? notes : Array(arguments) {
     print("\n\(note)")
-    try core.run("create", ["text": note])
-    guard let job = try core.ask("claim", as: Job.self),
-          let question = try core.ask("ask_card", ["job": job, "fallback_lang": "English", "language": AppleModel.language(of: note)], as: Question.self) else { continue }
-    guard AppleModel.knowsLanguage(of: note) else { print("   kept as it is"); continue }
+    guard NoteLanguage.isKnown(note) else { print("   kept as it is"); continue }
     let started = Date.now
+    let job = Job(id: "", item: "", attempts: 0, text: note, attachments: [])
     do {
+        let question = Prompts.card(for: job, tags: [])
         let model = AppleModel(instructions: question.system)
-        var answer = try await model.card(question.user)
+        var message = question.user
         for retried in [false, true] {
-            let checked = try core.ask("check_card", ["job": job, "answer": answer, "retried": retried], as: Checked.self)
-            if let card = checked?.card {
+            switch try Prompts.check(try await model.card(message), for: job, retried: retried) {
+            case .keep(let card):
                 print("   \(card.title) | \(card.description) | \(card.tags.joined(separator: ", "))\(retried ? " (asked again)" : "")")
-                break
+            case .askAgain(let again):
+                message = again
+                continue
             }
-            answer = try await model.card(checked?.again ?? "")
+            break
         }
     } catch { print("   no card, final \(AppleModel.isFinal(error)): \(error)") }
     do {
-        if let question = try core.ask("ask_reminder", ["text": note], as: Question.self) {
-            let answer = try await AppleModel(instructions: question.system).reminder(question.user)
-            try core.run("check_reminder", ["id": job.itemId, "text": note, "answer": answer])
-            let set = try core.ask("get", ["id": job.itemId], as: Item.self)?.reminder
-            print("   \(answer)\n   reminder: \(set.map { "\($0.start) \($0.repeat.map { "every \($0.every) \($0.unit)" } ?? "once")" } ?? "none")")
-        }
+        let (answer, found) = try await reminder(note, said: .now)
+        if !answer.isEmpty { print("   \(answer)\n   reminder: \(found.map { $0.0.text + text($0.1) } ?? "none")") }
     } catch { print("   no reminder: \(error)") }
     print(String(format: "   %.1f s", -started.timeIntervalSinceNow))
 }
