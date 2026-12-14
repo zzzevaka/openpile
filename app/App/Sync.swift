@@ -1,4 +1,5 @@
 import CloudKit
+import os
 
 /// Carries the changes of the notes between the devices of one Apple Account, through the user's
 /// own iCloud. What is sent and which version wins: see `Replica`.
@@ -11,6 +12,8 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
 
     private static let zone = CKRecordZone.ID(zoneName: "Notes")
     private static let type = "Record"
+    /// Without what is in the notes: log show --info --predicate 'subsystem == "app.putonstack"'
+    private static let log = Logger(subsystem: "app.putonstack", category: "sync")
 
     /// Nil in a build without iCloud, see docs/DEVELOPMENT.md: CloudKit would end the app.
     init?(storage: Storage, files: URL, changed: @escaping @MainActor ([String]) -> Void) {
@@ -33,12 +36,17 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
     }
 
     /// Asks now, without waiting for a word from the server.
-    func fetch() { Task { try? await engine.fetchChanges() } }
+    func fetch() {
+        Task {
+            do { try await engine.fetchChanges() } catch { Self.log.error("fetch: \(error, privacy: .public)") }
+        }
+    }
 
     // MARK: CKSyncEngineDelegate
 
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine _: CKSyncEngine) async {
         do {
+            if case .stateUpdate = event {} else { Self.log.info("\(event, privacy: .public)") }
             switch event {
             case .stateUpdate(let update):
                 try storage.setState("engine", String(decoding: try JSONEncoder().encode(update.stateSerialization), as: UTF8.self))
@@ -54,12 +62,13 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
                 }
             case .fetchedRecordZoneChanges(let changes): try await take(changes)
             case .sentDatabaseChanges(let sent):
+                for failed in sent.failedZoneSaves { Self.log.error("zone: \(failed.error, privacy: .public)") }
                 if sent.savedZones.contains(where: { $0.zoneID == Self.zone }) { try storage.setState("zone", "saved") }
             case .sentRecordZoneChanges(let sent): try await finish(sent)
             default: break
             }
         } catch {
-            print("sync: \(error)")
+            Self.log.error("\(error, privacy: .public)")
         }
     }
 
@@ -101,7 +110,7 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
             case .serverRecordChanged: if let theirs = failed.error.serverRecord { try receive(theirs) }
             case .unknownItem: gone += try storage.receiveDeletion(of: failed.record.recordID.recordName)
             case .zoneNotFound, .userDeletedZone: lost = true
-            default: print("sync: \(failed.record.recordID.recordName): \(failed.error)") // the engine tries again
+            default: Self.log.error("\(failed.record.recordID.recordName, privacy: .public): \(failed.error, privacy: .public)") // the engine tries again
             }
         }
         if lost { try sendEverything() }
