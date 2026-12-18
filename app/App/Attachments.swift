@@ -90,6 +90,11 @@ struct AlbumPicture: View {
     let file: URL?
     @State private var image: CGImage?
 
+    init(file: URL?) {
+        self.file = file
+        _image = State(initialValue: Pictures.loaded(file, pixels: 1200))
+    }
+
     var body: some View {
         Color.secondary.opacity(0.15)
             .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } }

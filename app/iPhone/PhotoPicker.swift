@@ -4,6 +4,8 @@ import SwiftUI
 /// The system's window for choosing photos, `PHPickerViewController`. Not linked: PhotosUI brings some thousand
 /// libraries with it, which would be loaded whenever the app starts. So it is asked for by name, when it is needed.
 enum PhotoPicker {
+    /// `PHPickerConfigurationAssetRepresentationModeCurrent`.
+    private static let current = 1
     private static let framework = Bundle(path: "/System/Library/Frameworks/PhotosUI.framework")
 
     /// Takes a second, so before the user asks for it.
@@ -19,6 +21,8 @@ enum PhotoPicker {
         let configuration = configurations.init()
         configuration.setValue(0, forKey: "selectionLimit") // as many as wanted
         configuration.setValue(images, forKey: "filter")
+        // As they are, without making JPEGs of them first, which took seconds.
+        configuration.setValue(PhotoPicker.current, forKey: "preferredAssetRepresentationMode")
         let allocated = (pickers as AnyObject).perform(NSSelectorFromString("alloc"))?.takeUnretainedValue()
         guard let picker = allocated?.perform(NSSelectorFromString("initWithConfiguration:"), with: configuration)?.takeRetainedValue() as? UIViewController else { return nil }
         let delegate = Delegate(done: done)

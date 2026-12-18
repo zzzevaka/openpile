@@ -81,7 +81,7 @@ struct StackWindow: View {
                 } detail: {
                     Group {
                         if let id = app.selected {
-                            NoteView(id: id).id(id)
+                            NoteView(id: id)
                         } else {
                             ContentUnavailableView("No note selected", systemImage: "square.stack.3d.up")
                         }

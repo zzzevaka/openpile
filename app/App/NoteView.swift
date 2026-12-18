@@ -6,6 +6,7 @@ struct NoteView: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var reminding = false
+    @State private var scrolled = ScrollPosition(edge: .top)
 
     var body: some View {
         if let item = stack.places.lazy.flatMap(stack.items).first(where: { $0.id == id }) ?? stack.item(id) {
@@ -36,7 +37,11 @@ struct NoteView: View {
             }
             .padding(Self.margin)
             .frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            // Another note gets fields of its own. The scroll view stays: making it again took a noticeable moment.
+            .id(item.id)
         }
+        .scrollPosition($scrolled)
+        .onChange(of: item.id) { scrolled.scrollTo(edge: .top) }
         .scrollDismissesKeyboard(.interactively)
         .inlineTitle()
         .toolbar {
