@@ -4,10 +4,12 @@ import SwiftUI
 /// switcher. A window of its own, to be above everything that is open.
 @MainActor
 final class Cover {
+    /// That of the window that it hides.
+    weak var scene: UIWindowScene?
     private var window: UIWindow?
 
     func show() {
-        guard window == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        guard window == nil, let scene else { return }
         let cover = UIWindow(windowScene: scene)
         cover.windowLevel = .alert + 1
         cover.rootViewController = UIHostingController(rootView: Image(systemName: "lock").font(.largeTitle).foregroundStyle(.secondary)
@@ -17,4 +19,27 @@ final class Cover {
     }
 
     func hide() { window = nil }
+}
+
+/// Finds the scene of the window that a view is in.
+struct SceneReader: UIViewRepresentable {
+    let found: (UIWindowScene) -> Void
+
+    final class Marker: UIView {
+        var found: (UIWindowScene) -> Void = { _ in }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let scene = window?.windowScene { found(scene) }
+        }
+    }
+
+    func makeUIView(context _: Context) -> Marker {
+        let marker = Marker()
+        marker.isUserInteractionEnabled = false
+        marker.found = found
+        return marker
+    }
+
+    func updateUIView(_: Marker, context _: Context) {}
 }

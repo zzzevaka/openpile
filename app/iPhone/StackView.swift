@@ -1,28 +1,54 @@
 import SwiftUI
 
+/// On a narrow screen, the list, and an open note in its place. On a wide one (an iPad, an unfolded iPhone Duo)
+/// the list on the left and the open note on the right, as in the window of the Mac. Both show `Stack.path`,
+/// so a note that is open stays open when the screen changes its width.
 struct StackView: View {
     @Environment(Stack.self) private var stack
     @Environment(Lock.self) private var lock
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var width
     @State private var composing = false
     @State private var cover = Cover()
+    @State private var columns = NavigationSplitViewVisibility.all
     private let launcher = Launcher.shared
+
+    private var isWide: Bool { width == .regular }
 
     var body: some View {
         @Bindable var stack = stack
         Group {
-            NavigationStack(path: $stack.path) {
-                PlaceView(place: .stack)
-                    .navigationTitle("OpenPile")
-                    .navigationDestination(for: Stack.Screen.self) { screen in
-                        switch screen {
-                        case .note(let id): NoteView(id: id)
-                        case .place(let place): PlaceView(place: place).navigationTitle(stack.name(of: place)).toolbar { tools }
-                        }
+            if isWide {
+                NavigationSplitView(columnVisibility: $columns) {
+                    PlaceView(place: place, selection: selection)
+                        .id(place)
+                        .navigationTitle(place == .stack ? "OpenPile" : stack.name(of: place))
+                        .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
+                        .toolbar { wideTools }
+                } detail: {
+                    if let id = selection.wrappedValue {
+                        NoteView(id: id)
+                    } else {
+                        ContentUnavailableView("No note selected", systemImage: "square.stack.3d.up").pageBackground()
                     }
-                    .toolbar { tools }
+                }
+                .navigationSplitViewStyle(.balanced)
+                .onChange(of: stack.items(in: place).map(\.id)) { old, new in selectNext(old, new) }
+            } else {
+                NavigationStack(path: $stack.path) {
+                    PlaceView(place: .stack)
+                        .navigationTitle("OpenPile")
+                        .navigationDestination(for: Stack.Screen.self) { screen in
+                            switch screen {
+                            case .note(let id): NoteView(id: id)
+                            case .place(let place): PlaceView(place: place).navigationTitle(stack.name(of: place)).toolbar { tools }
+                            }
+                        }
+                        .toolbar { tools }
+                }
             }
         }
+        .background(SceneReader { cover.scene = $0 })
         .onChange(of: launcher.newNote, initial: true) {
             guard launcher.newNote else { return }
             (composing, launcher.newNote) = (true, false)
@@ -64,14 +90,40 @@ struct StackView: View {
         return .stack
     }
 
-    @ToolbarContentBuilder private var tools: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            PlacesMenu(current: place) { stack.path = $0 == .stack ? [] : [.place($0)] }
+    /// The open note, on a wide screen.
+    private var selection: Binding<String?> {
+        Binding {
+            if case .note(let id) = stack.path.last { id } else { nil }
+        } set: { id in
+            stack.path = (place == .stack ? [] : [.place(place)]) + (id.map { [.note($0)] } ?? [])
         }
+    }
+
+    /// When the open note leaves the list (deleted, moved), the next one takes its place, as on the Mac.
+    private func selectNext(_ old: [String], _ new: [String]) {
+        guard let selected = selection.wrappedValue, old.contains(selected), !new.contains(selected) else { return }
+        // Still there, only not found by the search.
+        if stack.item(selected)?.place == place { return }
+        selection.wrappedValue = new.isEmpty ? nil : new[min(old.firstIndex(of: selected) ?? 0, new.count - 1)]
+    }
+
+    private func open(_ place: Place) { stack.path = place == .stack ? [] : [.place(place)] }
+
+    private var newNote: some View {
+        Button("New note", systemImage: "square.and.pencil") { composing = true }.keyboardShortcut("n")
+    }
+
+    @ToolbarContentBuilder private var tools: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { PlacesMenu(current: place, open: open) }
         DefaultToolbarItem(kind: .search, placement: .bottomBar)
         ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) {
-            Button("New note", systemImage: "square.and.pencil") { composing = true }
+        ToolbarItem(placement: .bottomBar) { newNote }
+    }
+
+    @ToolbarContentBuilder private var wideTools: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            PlacesMenu(current: place, open: open)
+            newNote
         }
     }
 }
@@ -87,6 +139,8 @@ private struct PlaceView: View {
     @State private var moved = 0
     @State private var made = 0
     let place: Place
+    /// The open note, when it is shown beside the list.
+    var selection: Binding<String?>?
 
     private var editing: Bool { mode.isEditing }
     /// A locked folder that has not been opened yet.
@@ -95,13 +149,13 @@ private struct PlaceView: View {
     private var canReorder: Bool { stack.reorder(in: place) != nil && items.count > 1 }
 
     var body: some View {
-        List {
-            if place == .stack { Missing().listRowBackground(Color.clear) }
-            ForEach(items) { item in
-                NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }.modifier(NoteActions(item: item, menu: !editing))
+        Group {
+            if let selection {
+                // Not while the notes are put in order.
+                List(selection: editing ? .constant(nil) : selection) { rows }
+            } else {
+                List { rows }
             }
-            .onMove(perform: closed ? nil : stack.reorder(in: place).map { reorder in { reorder($0, $1); moved += 1 } })
-            .listRowBackground(Color.clear)
         }
         .scrollContentBackground(.hidden)
         .pageBackground()
@@ -130,5 +184,31 @@ private struct PlaceView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: stack.search(in: place))
+    }
+
+    @ViewBuilder private var rows: some View {
+        if place == .stack { Missing().listRowBackground(Color.clear) }
+        ForEach(items) { item in
+            Group {
+                if selection != nil {
+                    Row(item: item)
+                } else {
+                    NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }
+                }
+            }
+            .tag(item.id)
+            .modifier(NoteActions(item: item, menu: !editing))
+            .listRowBackground(Selected(on: selection?.wrappedValue == item.id))
+        }
+        .onMove(perform: closed ? nil : stack.reorder(in: place).map { reorder in { reorder($0, $1); moved += 1 } })
+    }
+}
+
+/// The row of the open note, beside it.
+private struct Selected: View {
+    let on: Bool
+
+    var body: some View {
+        if on { RoundedRectangle(cornerRadius: 12).fill(.tint.opacity(0.18)).padding(.horizontal, 8) } else { Color.clear }
     }
 }
