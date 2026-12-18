@@ -76,12 +76,16 @@ final class Storage: @unchecked Sendable {
         }
         try db.transaction {
             try db.script("""
-                CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, norm TEXT NOT NULL UNIQUE);
+                CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, norm TEXT NOT NULL UNIQUE, locked INTEGER NOT NULL DEFAULT 0);
                 -- author NULL: the user
                 CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
                   created_at INTEGER NOT NULL, author TEXT, text TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS comments_item ON comments(item_id, created_at);
                 """)
+            // Folders of before they could be locked; the trigger is made again below, for that column too.
+            if try db.rows("SELECT 1 FROM pragma_table_info('folders') WHERE name='locked'", map: { _ in }).isEmpty {
+                try db.script("ALTER TABLE folders ADD COLUMN locked INTEGER NOT NULL DEFAULT 0; DROP TRIGGER IF EXISTS sync_folders_update;")
+            }
             let first = try db.rows("SELECT 1 FROM sqlite_master WHERE name='sync_pending'", map: { _ in }).isEmpty
             try db.script(Self.replicaSchema)
             if first { try queueEverything() }
@@ -231,7 +235,7 @@ final class Storage: @unchecked Sendable {
     // MARK: Folders
 
     func folders() throws -> [Folder] {
-        try read { try db.rows("SELECT id, name FROM folders") { Folder(id: $0.text(0)!, name: $0.text(1)!) } }
+        try read { try db.rows("SELECT id, name, locked FROM folders") { Folder(id: $0.text(0)!, name: $0.text(1)!, locked: $0.int(2) == 1) } }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -246,6 +250,10 @@ final class Storage: @unchecked Sendable {
             try db.run("INSERT INTO folders(id, name, norm) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET name=?2, norm=?3", folder.id, folder.name, key)
         }
         return folder
+    }
+
+    func lockFolder(_ id: String, _ locked: Bool) throws {
+        try write { try change("UPDATE folders SET locked=?1 WHERE id=?2", locked, id) }
     }
 
     /// Its notes go back to the stack.
@@ -342,12 +350,14 @@ final class Storage: @unchecked Sendable {
         try write { try change("DELETE FROM comments WHERE id=?1", id) }
     }
 
-    /// Those in use, wherever the notes are, the most used first.
-    func tags() throws -> [(name: String, notes: Int)] {
+    /// Those in use, wherever the notes are, the most used first. `hidingLocked`: not counting the notes of locked folders.
+    func tags(hidingLocked: Bool = false) throws -> [(name: String, notes: Int)] {
         try read {
-            try db.rows("SELECT t.name, COUNT(*) FROM tags t JOIN item_tags it ON it.tag_id=t.id GROUP BY t.id ORDER BY COUNT(*) DESC, t.name") {
-                ($0.text(0)!, $0.int(1)!)
-            }
+            try db.rows("""
+                SELECT t.name, COUNT(*) FROM tags t JOIN item_tags it ON it.tag_id=t.id JOIN items i ON i.id=it.item_id
+                WHERE ?1 = 0 OR i.place NOT IN (SELECT id FROM folders WHERE locked=1)
+                GROUP BY t.id ORDER BY COUNT(*) DESC, t.name
+                """, hidingLocked) { ($0.text(0)!, $0.int(1)!) }
         }
     }
 

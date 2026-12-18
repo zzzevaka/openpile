@@ -11,27 +11,23 @@ struct StackView: View {
     var body: some View {
         @Bindable var stack = stack
         Group {
-            if lock.isLocked {
-                LockView()
-            } else {
-                NavigationStack(path: $stack.path) {
-                    PlaceView(place: .stack)
-                        .navigationTitle("OpenPile")
-                        .navigationDestination(for: Stack.Screen.self) { screen in
-                            switch screen {
-                            case .note(let id): NoteView(id: id)
-                            case .place(let place): PlaceView(place: place).navigationTitle(stack.name(of: place)).toolbar { tools }
-                            }
+            NavigationStack(path: $stack.path) {
+                PlaceView(place: .stack)
+                    .navigationTitle("OpenPile")
+                    .navigationDestination(for: Stack.Screen.self) { screen in
+                        switch screen {
+                        case .note(let id): NoteView(id: id)
+                        case .place(let place): PlaceView(place: place).navigationTitle(stack.name(of: place)).toolbar { tools }
                         }
-                        .toolbar { tools }
-                }
+                    }
+                    .toolbar { tools }
             }
         }
         .onChange(of: launcher.newNote, initial: true) {
             guard launcher.newNote else { return }
             (composing, launcher.newNote) = (true, false)
         }
-        // Here, so that a note that is being written stays when the others are locked.
+        // Here, so that a note that is being written stays when a folder is locked.
         .sheet(isPresented: $composing) { ComposeView(place: place) }
         .modifier(FolderNaming())
         .alert("Error", isPresented: .init(get: { stack.error != nil }, set: { if !$0 { stack.error = nil } })) {} message: {
@@ -41,16 +37,24 @@ struct StackView: View {
             switch phase {
             case .active:
                 cover.hide()
-                // Not over a new note, which needs none of the others. A widget has opened it by now.
-                if !composing { Task { await lock.unlock(byItself: true) } }
             case .background: lock.lock()
             default: break
             }
-            if phase != .active, lock.isOn { cover.show() }
+            if phase != .active, showsLocked { cover.show() }
         }
         .onChange(of: composing) {
             // The Action button opens it only after the question.
-            if composing { lock.stopAsking() } else { Task { await lock.unlock(byItself: true) } }
+            if composing { lock.stopAsking() }
+        }
+    }
+
+    /// A locked folder or one of its notes is open: the app switcher's picture of the app must not show it.
+    private var showsLocked: Bool {
+        stack.path.contains { screen in
+            switch screen {
+            case .place(let place): stack.isLocked(place)
+            case .note(let id): stack.item(id).map { stack.isLocked($0.place) } ?? false
+            }
         }
     }
 
@@ -77,6 +81,7 @@ struct StackView: View {
 /// and dragging after it worked only now and then.
 private struct PlaceView: View {
     @Environment(Stack.self) private var stack
+    @Environment(Lock.self) private var lock
     @State private var mode = EditMode.inactive
     /// A list in which notes were moved kept its handles after Done: it is made again.
     @State private var moved = 0
@@ -84,15 +89,18 @@ private struct PlaceView: View {
     let place: Place
 
     private var editing: Bool { mode.isEditing }
-    private var canReorder: Bool { stack.reorder(in: place) != nil && stack.items(in: place).count > 1 }
+    /// A locked folder that has not been opened yet.
+    private var closed: Bool { lock.isLocked && stack.isLocked(place) }
+    private var items: [Item] { closed ? [] : stack.items(in: place) }
+    private var canReorder: Bool { stack.reorder(in: place) != nil && items.count > 1 }
 
     var body: some View {
         List {
             if place == .stack { Missing().listRowBackground(Color.clear) }
-            ForEach(stack.items(in: place)) { item in
+            ForEach(items) { item in
                 NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }.modifier(NoteActions(item: item, menu: !editing))
             }
-            .onMove(perform: stack.reorder(in: place).map { reorder in { reorder($0, $1); moved += 1 } })
+            .onMove(perform: closed ? nil : stack.reorder(in: place).map { reorder in { reorder($0, $1); moved += 1 } })
             .listRowBackground(Color.clear)
         }
         .scrollContentBackground(.hidden)
@@ -113,7 +121,13 @@ private struct PlaceView: View {
         .onChange(of: canReorder) { if !canReorder { mode = .inactive } }
         .onChange(of: editing) { if !editing { made = moved } }
         .listStyle(.plain)
-        .overlay { EmptyList(place: place) }
+        .overlay {
+            if closed {
+                LockView().task { await lock.unlock(byItself: true) }
+            } else {
+                EmptyList(place: place)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: stack.search(in: place))
     }

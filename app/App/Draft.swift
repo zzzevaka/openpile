@@ -260,17 +260,19 @@ struct RecordingPill: View {
     }
 }
 
-/// Where the note goes, to choose another folder. Not there without folders, or while their names are locked.
+/// Where the note goes, to choose another folder. Not there without folders; locked ones only while they are open.
 struct DraftPlace: View {
     @Environment(Stack.self) private var stack
     @Environment(Lock.self) private var lock
     @Bindable var draft: Draft
 
     var body: some View {
-        if !stack.folders.isEmpty, !lock.isLocked {
+        if !stack.folders.isEmpty {
             Menu(stack.name(of: draft.place), systemImage: draft.place.symbol) {
                 Picker("Folder", selection: $draft.place) {
-                    ForEach(stack.places.filter { $0 != .archive }, id: \.self) { Label(stack.name(of: $0), systemImage: $0.symbol).tag($0) }
+                    ForEach(stack.places.filter { $0 != .archive && !(lock.isLocked && stack.isLocked($0)) || $0 == draft.place }, id: \.self) {
+                        Label(stack.name(of: $0), systemImage: stack.isLocked($0) ? "lock" : $0.symbol).tag($0)
+                    }
                 }
                 .pickerStyle(.inline).labelsHidden()
             }

@@ -38,9 +38,11 @@ Voice: whisper.cpp with large-v3-turbo, 574 MB that are part of the app. It work
 a quicker pass over half of Whisper's 30 seconds. Text in pictures: Vision.
 
 ## Lock
-`Lock` shows the notes only after Face ID, Touch ID or the password, if the user wants it. It locks on the iPhone when the app goes to the
-background, on the Mac when the window is closed or the Mac is locked or sleeps. New notes do not need it: hotkeys, the widget, the share sheet
-and Siri go on adding them. It hides and does not encrypt: the command `openpile` and the SQLite file are as open as before.
+A folder can be locked (in the menu of folders, on all devices of the user): `Lock` shows it and its notes only after Face ID, Touch ID or
+the password, and opens all locked folders at once until the iPhone app goes to the background, or the Mac's window is closed or the Mac
+is locked or sleeps. The stack, other folders and new notes never need it. Locking a folder or ending that asks too; a locked folder that
+is not open cannot be renamed or deleted. The command `openpile` never shows locked folders, their notes or the tags only they have. It
+hides and does not encrypt: the SQLite file is as open as before.
 
 ## Sync
 The notes of the devices with the same Apple Account are kept equal through the user's own iCloud: `Sync` carries the changes with

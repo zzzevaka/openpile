@@ -43,6 +43,12 @@ final class Stack {
     }
 
     func items(in place: Place) -> [Item] { lists[place] ?? [] }
+
+    /// A folder that opens only after Face ID, Touch ID or the password.
+    func isLocked(_ place: Place) -> Bool {
+        guard case .folder(let id) = place else { return false }
+        return folders.first { $0.id == id }?.locked ?? false
+    }
     func query(in place: Place) -> String { queries[place] ?? "" }
     func search(in place: Place) -> Binding<String> { Binding { self.query(in: place) } set: { self.queries[place] = $0 } }
 
@@ -202,6 +208,8 @@ final class Stack {
         }
         if naming.item != nil { remindersChanged() } // it may come from the archive
     }
+
+    func lock(_ folder: Folder, _ locked: Bool) { change { try storage.lockFolder(folder.id, locked) } }
 
     /// Its notes go back to the stack.
     func delete(_ folder: Folder) {

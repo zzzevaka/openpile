@@ -16,7 +16,6 @@ struct SettingsView: View {
                 ForEach(Language.allCases, id: \.self) { Text(verbatim: $0.name).tag(Language?.some($0)) }
             }
             .onChange(of: language) { Language.choose(language) }
-            LockToggle()
             Section {
                 ForEach(Hotkeys.Action.allCases, id: \.self) { action in
                     LabeledContent(action.label) {
