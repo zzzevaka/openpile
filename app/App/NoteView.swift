@@ -43,6 +43,7 @@ struct NoteView: View {
         .scrollPosition($scrolled)
         .onChange(of: item.id) { scrolled.scrollTo(edge: .top) }
         .scrollDismissesKeyboard(.interactively)
+        .pageBackground()
         .inlineTitle()
         .toolbar {
             // The archive does not remind.

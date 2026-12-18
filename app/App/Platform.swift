@@ -126,7 +126,23 @@ private extension NSItemProvider {
 }
 #endif
 
+#if os(iOS)
+extension Color {
+    /// Behind the lists and notes: in the dark the gray of a new note's window rather than black.
+    static let page = Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .systemBackground })
+}
+#endif
+
 extension View {
+    /// The background of a whole screen.
+    func pageBackground() -> some View {
+        #if os(macOS)
+        self
+        #else
+        background(Color.page)
+        #endif
+    }
+
     func inlineTitle() -> some View {
         #if os(macOS)
         self

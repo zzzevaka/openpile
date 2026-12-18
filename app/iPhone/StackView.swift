@@ -88,12 +88,15 @@ private struct PlaceView: View {
 
     var body: some View {
         List {
-            if place == .stack { Missing() }
+            if place == .stack { Missing().listRowBackground(Color.clear) }
             ForEach(stack.items(in: place)) { item in
                 NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }.modifier(NoteActions(item: item, menu: !editing))
             }
             .onMove(perform: stack.reorder(in: place).map { reorder in { reorder($0, $1); moved += 1 } })
+            .listRowBackground(Color.clear)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .id(made)
         .environment(\.editMode, $mode)
         .toolbar {
