@@ -58,6 +58,23 @@ struct StorageTests {
         #expect(try s.db.rows("SELECT 1 FROM comments") { _ in }.isEmpty)
     }
 
+    @Test func notesOfLockedOrUnknownFoldersCanBeHidden() throws {
+        let s = try Storage(URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
+        let secret = try s.setFolder(name: "Secret"), home = try s.setFolder(name: "Home")
+        let hidden = try s.create("salary", in: secret.place), shown = try s.create("milk", in: home.place), stacked = try s.create("call")
+        try s.lockFolder(secret.id, true)
+        // A note whose folder has not come from another device yet: on the stack, but it may be a locked one.
+        let stranger = try s.create("letter")
+        _ = try s.db.run("UPDATE items SET place='unknown' WHERE id=?1", stranger)
+        #expect(try s.folders(hidingLocked: true).map(\.name) == ["Home"] && s.folders().count == 2)
+        #expect(try Set(s.items(in: .stack).map(\.id)) == [stacked, stranger])
+        #expect(try s.items(in: .stack, hidingLocked: true).map(\.id) == [stacked])
+        #expect(try s.items(in: secret.place, hidingLocked: true).isEmpty && s.items(in: home.place, hidingLocked: true).map(\.id) == [shown])
+        #expect(throws: CoreError.notFound) { try s.item(hidden, hidingLocked: true) }
+        #expect(throws: CoreError.notFound) { try s.item(stranger, hidingLocked: true) }
+        #expect(try s.item(shown, hidingLocked: true).id == shown && s.item(hidden).id == hidden)
+    }
+
     @Test func typedTagsAreCompleted() {
         let names = ["work", "Bug", "ai-auto", "Работа", "home work", "bugfix"]
         #expect(TagName.completions(of: "b", among: names, besides: []) == ["Bug", "bugfix"])

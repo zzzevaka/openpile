@@ -98,7 +98,7 @@ struct MacTests {
         try storage.lockFolder(secret.id, false)
         #expect(try note("show", hidden).folder == "Secret")
         for wrong in [["show", "x"], ["untag", build, "no"], ["list", "--folder", "shelf"], ["list", "--tag"], ["mcp"],
-                      ["comment", build, " "], ["comment", build, "x", "--by", "me"], ["uncomment", build, "none"]] {
+                      ["comment", build, " "], ["comment", build, "x", "--by", "me"], ["comment", build, "x", "--author", " "], ["uncomment", build, "none"]] {
             #expect(throws: (any Error).self, "\(wrong)") { try tool.answer(wrong) }
         }
     }

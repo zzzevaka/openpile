@@ -56,6 +56,9 @@ final class Stack {
     let files: URL
     private let services: Services
     @ObservationIgnored private var sync: Sync?
+    /// The tags in use, read when a tag is typed and again after a change.
+    @ObservationIgnored private var tagNames: [String]?
+    @ObservationIgnored private var openTagNames: [String]?
     @ObservationIgnored private(set) lazy var processor = Processor(stack: self, services: services)
 
     init(data: URL, services: Services = Services()) {
@@ -90,6 +93,7 @@ final class Stack {
 
     func reload() {
         sync?.push()
+        (tagNames, openTagNames) = (nil, nil)
         do {
             folders = try storage.folders()
             var new: [Place: [Item]] = [:]
@@ -233,8 +237,14 @@ final class Stack {
     func delete(_ comment: Comment) { change { try storage.deleteComment(comment.id) } }
 
     /// While a tag is typed.
-    func tags(completing typed: String, for item: Item) -> [String] {
-        TagName.completions(of: typed, among: ((try? storage.tags()) ?? []).map(\.name), besides: item.tags.map(\.name))
+    /// `hidingLocked`: not the tags that only notes of locked folders have.
+    func tags(completing typed: String, for item: Item, hidingLocked: Bool) -> [String] {
+        guard TagName.key(typed) != nil else { return [] }
+        if tagNames == nil {
+            tagNames = ((try? storage.tags()) ?? []).map(\.name)
+            openTagNames = ((try? storage.tags(hidingLocked: true)) ?? []).map(\.name)
+        }
+        return TagName.completions(of: typed, among: (hidingLocked ? openTagNames : tagNames) ?? [], besides: item.tags.map(\.name))
     }
 
     func addTag(_ name: String, to item: Item) { change { try storage.addTag(name, to: item.id) } }

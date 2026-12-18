@@ -18,7 +18,7 @@ struct MacApp: App {
 
     var body: some Scene {
         Window("OpenPile", id: "stack") {
-            if !AppDelegate.isTesting { LockedWindow().environment(Stack.shared).environment(app).environment(Lock.shared) }
+            if !AppDelegate.isTesting { MainWindow().environment(Stack.shared).environment(app).environment(Lock.shared) }
         }
         .defaultSize(width: 980, height: 680)
         .defaultLaunchBehavior(AppDelegate.isTesting ? .suppressed : .presented)
@@ -31,7 +31,7 @@ struct MacApp: App {
         } label: {
             MenuBarIcon().environment(app)
         }
-        Settings { SettingsView().environment(app).environment(Lock.shared) }
+        Settings { SettingsView().environment(app) }
     }
 }
 
