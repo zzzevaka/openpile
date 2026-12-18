@@ -75,7 +75,13 @@ final class Storage: @unchecked Sendable {
             try db.script("PRAGMA user_version=\(Self.version)")
         }
         try db.transaction {
-            try db.script("CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, norm TEXT NOT NULL UNIQUE);")
+            try db.script("""
+                CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, norm TEXT NOT NULL UNIQUE);
+                -- author NULL: the user
+                CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                  created_at INTEGER NOT NULL, author TEXT, text TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS comments_item ON comments(item_id, created_at);
+                """)
             let first = try db.rows("SELECT 1 FROM sqlite_master WHERE name='sync_pending'", map: { _ in }).isEmpty
             try db.script(Self.replicaSchema)
             if first { try queueEverything() }
@@ -315,6 +321,27 @@ final class Storage: @unchecked Sendable {
         }
     }
 
+    // MARK: Comments
+
+    /// `author`: nil for the user. Returns its id.
+    @discardableResult
+    func addComment(_ text: String, author: String? = nil, to id: String, at: Date = .now) throws -> String {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let author = author?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { throw CoreError.emptyComment }
+        return try write {
+            _ = try load(id)
+            let comment = Self.newId()
+            try db.run("INSERT INTO comments(id, item_id, created_at, author, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+                       comment, id, at, author?.isEmpty == false ? author : nil, text)
+            return comment
+        }
+    }
+
+    func deleteComment(_ id: String) throws {
+        try write { try change("DELETE FROM comments WHERE id=?1", id) }
+    }
+
     /// Those in use, wherever the notes are, the most used first.
     func tags() throws -> [(name: String, notes: Int)] {
         try read {
@@ -480,10 +507,11 @@ final class Storage: @unchecked Sendable {
             return (item, own: row.text(3), title: (row.text(4), row.text(6)), text: (row.text(5), row.text(7)))
         }
         let ids = found.map(\.0.id)
-        let tags = try tags(of: ids), attachments = try attachments(of: ids)
+        let tags = try tags(of: ids), attachments = try attachments(of: ids), comments = try comments(of: ids)
         return found.map { item, own, title, text in
             var item = item
             item.attachments = attachments[item.id] ?? []
+            item.comments = comments[item.id] ?? []
             item.tags = tags[item.id] ?? []
             let words = Words.own(own, item.attachments)
             (item.title, item.titleSource) = Self.resolve(title, else: Words.title(words))
@@ -525,6 +553,13 @@ final class Storage: @unchecked Sendable {
             """, ids) {
             Attachment(id: $0.text(1)!, kind: AttachmentKind(rawValue: $0.text(2)!) ?? .image, path: $0.text(3), text: $0.text(4), inText: $0.int(5) == 1)
         }
+    }
+
+    private func comments(of ids: [String]) throws -> [String: [Comment]] {
+        try byItem("""
+            SELECT item_id, id, created_at, author, text FROM comments
+            WHERE item_id IN (SELECT value FROM json_each(?1)) ORDER BY created_at, rowid
+            """, ids) { Comment(id: $0.text(1)!, createdAt: $0.date(2)!, author: $0.text(3), text: $0.text(4)!) }
     }
 
     /// Rebuilds the search row of a note from what it shows.

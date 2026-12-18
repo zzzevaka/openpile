@@ -22,7 +22,8 @@ The only dependency is whisper.cpp. SQLite is the system's.
 Do not import PhotosUI on the iPhone: linked, it took more than a second of every start in the simulator. `PhotoPicker` loads it when needed.
 
 ## A note
-A note has a title, a text, tags, perhaps a reminder, and attachments: pictures and recordings, each with the text read or heard
+A note has a title, a text, tags, perhaps a reminder, comments (by the user or by an agent through the command line; added and deleted,
+never changed, so that two devices can merge them), and attachments: pictures and recordings, each with the text read or heard
 in it. Its text is the user's own, typed or said, until the model writes another one; then the user's words are shown as an
 attachment of the kind `original`, which is worked out and not stored. An edit by the user always wins.
 
@@ -95,9 +96,9 @@ blocks the first start until System Settings > Privacy & Security > Open Anyway.
   gets it; with the app's name ("… in OpenPile") there is no doubt. "Save to OpenPile" asks for a text
 
 ## Command line
-Started with a command, the Mac app does not open but answers in JSON: `list` (by place, tag, text), `show`, `tags`, `tag`, `untag`;
-`openpile help` explains them. It shares only the database with the app, works while the app is closed, and cannot edit or delete
-notes. README.md says how to put it on the path.
+Started with a command, the Mac app does not open but answers in JSON: `list` (by place, tag, text), `show`, `tags`, `tag`, `untag`,
+`comment`, `uncomment`; `openpile help` explains them. It shares only the database with the app, works while the app is closed, and cannot
+edit or delete notes. A note can be a task for an agent: it comments with its name, the user answers under the note. README.md says how to put it on the path.
 
 ## Tests
 ```bash

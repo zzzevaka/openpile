@@ -43,6 +43,21 @@ struct StorageTests {
         #expect(TagName.clean("  ##  Мой   тег ") == "Мой тег")
     }
 
+    @Test func commentsAreAddedInOrderAndDeleted() throws {
+        let s = try Storage(URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
+        let id = try s.create("task")
+        let question = try s.addComment(" which branch? ", author: "Claude", to: id, at: Date(timeIntervalSince1970: 1))
+        try s.addComment("main", author: " ", to: id, at: Date(timeIntervalSince1970: 2))
+        let comments = try s.item(id).comments
+        #expect(comments.map(\.text) == ["which branch?", "main"] && comments.map(\.author) == ["Claude", nil])
+        #expect(throws: CoreError.emptyComment) { try s.addComment("  ", to: id) }
+        #expect(throws: CoreError.notFound) { try s.addComment("x", to: "none") }
+        try s.deleteComment(question)
+        #expect(try s.item(id).comments.map(\.text) == ["main"])
+        _ = try s.delete(id)
+        #expect(try s.db.rows("SELECT 1 FROM comments") { _ in }.isEmpty)
+    }
+
     @Test func typedTagsAreCompleted() {
         let names = ["work", "Bug", "ai-auto", "Работа", "home work", "bugfix"]
         #expect(TagName.completions(of: "b", among: names, besides: []) == ["Bug", "bugfix"])

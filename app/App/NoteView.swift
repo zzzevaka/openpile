@@ -34,6 +34,7 @@ struct NoteView: View {
                 EditableField(placeholder: item.isProcessing ? "…" : String(localized: "Text"), saved: item.text, lines: true) { stack.set(.text, of: item, to: $0) }
                 Tags(item: item)
                 Attachments(item: item)
+                Comments(item: item)
             }
             .padding(Self.margin)
             .frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
@@ -170,6 +171,43 @@ struct Tags: View {
 
     private func add(_ name: String) {
         if !name.trimmingCharacters(in: .whitespaces).isEmpty { stack.addTag(name, to: item) }
+        new = ""
+    }
+}
+
+/// What the user and agents have said about the note, in small type, and a field for one more.
+struct Comments: View {
+    @Environment(Stack.self) private var stack
+    let item: Item
+    @State private var new = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(item.comments) { comment in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(comment.author ?? String(localized: "Me")) · \(comment.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(comment.text).font(.subheadline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .contextMenu {
+                    Button("Copy text", systemImage: "doc.on.doc") { Pasteboard.copy(comment.text) }
+                    Button("Delete comment", systemImage: "trash", role: .destructive) { stack.delete(comment) }
+                }
+            }
+            TextField("Comment", text: $new, axis: .vertical)
+                .font(.subheadline).textFieldStyle(.plain)
+                .submitLabel(.send)
+                .onSubmit(add)
+                // Return sends: a field of several lines might start a new one instead.
+                .onChange(of: new) { if new.hasSuffix("\n") { add() } }
+        }
+        .padding(.top, item.comments.isEmpty ? 0 : 6)
+    }
+
+    private func add() {
+        if !new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { stack.addComment(new, to: item) }
         new = ""
     }
 }

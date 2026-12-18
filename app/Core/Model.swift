@@ -5,6 +5,15 @@ struct Tag: Codable, Hashable, Identifiable {
     var name: String
 }
 
+/// Said about a note: by the user, or by an agent through the command line, when a note is a task.
+struct Comment: Hashable, Identifiable {
+    var id: String
+    var createdAt: Date
+    /// Nil: the user.
+    var author: String?
+    var text: String
+}
+
 /// Something that belongs to a note beside its text.
 struct Attachment: Hashable, Identifiable {
     var id: String
@@ -69,6 +78,8 @@ struct Item: Hashable, Identifiable {
     var jobStatus: JobStatus
     var jobError: String?
     var reminder: Reminder?
+    /// The oldest first.
+    var comments: [Comment] = []
 
     var isProcessing: Bool { jobStatus == .pending || jobStatus == .running }
 }
@@ -123,6 +134,7 @@ struct CoreError: LocalizedError, Equatable {
     static let emptyNote = CoreError(message: "empty_note")
     static let badTag = CoreError(message: "tag_invalid")
     static let badFolder = CoreError(message: "folder_invalid")
+    static let emptyComment = CoreError(message: "empty_comment")
 
     var errorDescription: String? {
         switch self {
@@ -132,6 +144,7 @@ struct CoreError: LocalizedError, Equatable {
         case .emptyNote: String(localized: "The note is empty.")
         case .badTag: String(localized: "A tag has 1 to 40 characters.")
         case .badFolder: String(localized: "A folder needs a name of its own, with 1 to 40 characters.")
+        case .emptyComment: String(localized: "The comment is empty.")
         default: message
         }
     }

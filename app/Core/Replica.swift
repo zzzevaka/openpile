@@ -32,6 +32,8 @@ extension Storage {
             ("items", "UPDATE", "OF place, moved_at, position, own_text, title_user, text_user, title_ai, text_ai, suggested_tags, remind_start, repeat_every, repeat_unit", "note", "new.id"),
             ("item_tags", "INSERT", "", "note", "new.item_id"),
             ("item_tags", "DELETE", "", "note", "old.item_id"),
+            ("comments", "INSERT", "", "note", "new.item_id"),
+            ("comments", "DELETE", "", "note", "old.item_id"),
             ("attachments", "INSERT", "", "attachment", "new.id"),
             ("attachments", "DELETE", "", "attachment", "old.id"),
             ("attachments", "UPDATE", "OF text, in_text", "attachment", "new.id"),
@@ -194,7 +196,8 @@ extension Storage {
         var merged: Content = [:]
         for key in Set(mine.keys).union(theirs.keys) {
             let (m, t, b) = (mine[key], theirs[key], base[key])
-            merged[key] = if m == b { t } else if t == b { m } else if key == "tags" { mergeTags(m, t, b) } else { mineIsLater ? m : t }
+            merged[key] = if m == b { t } else if t == b { m } else if key == "tags" { mergeTags(m, t, b) }
+                else if key == "comments" { mergeComments(m, t, b) } else { mineIsLater ? m : t }
         }
         return merged
     }
@@ -205,6 +208,34 @@ extension Storage {
         let kept = mine.filter { tag in TagName.key(tag).map { theirKeys.contains($0) || !before.contains($0) } ?? false }
         let added = theirs.filter { tag in TagName.key(tag).map { !mineKeys.contains($0) && !before.contains($0) } ?? false }
         return encodeList(kept + added)
+    }
+
+    /// Comments are only added and deleted: what either side has added stays, what either has deleted goes.
+    private static func mergeComments(_ mine: String?, _ theirs: String?, _ base: String?) -> String? {
+        let mine = decodeComments(mine), theirs = decodeComments(theirs), before = Set(decodeComments(base).map(\.id))
+        let mineIds = Set(mine.map(\.id)), theirIds = Set(theirs.map(\.id))
+        let kept = mine.filter { theirIds.contains($0.id) || !before.contains($0.id) }
+        let added = theirs.filter { !mineIds.contains($0.id) && !before.contains($0.id) }
+        return encodeComments(kept + added)
+    }
+
+    /// As a record has them. `at`: ms UTC.
+    private struct SharedComment: Codable {
+        var id: String
+        var at: Int
+        var author: String?
+        var text: String
+    }
+
+    private static func encodeComments(_ comments: [SharedComment]) -> String? {
+        guard !comments.isEmpty else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try! encoder.encode(comments.sorted { ($0.at, $0.id) < ($1.at, $1.id) }), as: UTF8.self)
+    }
+
+    private static func decodeComments(_ text: String?) -> [SharedComment] {
+        text.flatMap { try? JSONDecoder().decode([SharedComment].self, from: Data($0.utf8)) } ?? []
     }
 
     // MARK: -
@@ -248,6 +279,9 @@ extension Storage {
         if record.kind == .note {
             let tags = try db.rows("SELECT t.name FROM item_tags it JOIN tags t ON t.id=it.tag_id WHERE it.item_id=?1", record.id) { $0.text(0)! }
             found["tags"] = Self.encodeList(tags)
+            found["comments"] = Self.encodeComments(try db.rows("SELECT id, created_at, author, text FROM comments WHERE item_id=?1", record.id) {
+                SharedComment(id: $0.text(0)!, at: $0.int(1)!, author: $0.text(2), text: $0.text(3)!)
+            })
         }
         // Every device has its own name for the file.
         if let path = found["type"] { found["type"] = path.split(separator: ".").last.map(String.init) }
@@ -277,6 +311,11 @@ extension Storage {
                 try db.run("INSERT OR IGNORE INTO item_tags(item_id, tag_id) SELECT ?1, id FROM tags WHERE norm=?2", id, key)
             }
             try dropUnusedTags()
+            try db.run("DELETE FROM comments WHERE item_id=?1", id)
+            for comment in Self.decodeComments(content["comments"]) {
+                try db.run("INSERT OR REPLACE INTO comments(id, item_id, created_at, author, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+                           comment.id, id, comment.at, comment.author, comment.text)
+            }
             for waiting in try db.rows("SELECT id FROM sync_waiting WHERE item_id=?1 ORDER BY rowid", id, map: { $0.text(0)! }) {
                 try db.run("INSERT INTO attachments(id, item_id, kind, path, text, in_text) SELECT id, item_id, kind, path, text, in_text FROM sync_waiting WHERE id=?1", waiting)
                 try db.run("DELETE FROM sync_waiting WHERE id=?1", waiting)
@@ -324,7 +363,7 @@ private struct RecordName {
             }
         }
 
-        var keys: Set<String> { Set(columns + (self == .note ? ["tags"] : [])) }
+        var keys: Set<String> { Set(columns + (self == .note ? ["tags", "comments"] : [])) }
     }
 
     var kind: Kind
