@@ -176,4 +176,14 @@ enum TagName {
         guard 1...40 ~= name.count else { return nil }
         return name.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
     }
+
+    /// The tags in use that a word of begins with what is typed, in their order; not those the note has, nor the one typed.
+    static func completions(of typed: String, among names: [String], besides assigned: [String], limit: Int = 5) -> [String] {
+        guard let typed = key(typed) else { return [] }
+        let skipped = Set(assigned.compactMap(key) + [typed])
+        return Array(names.filter { name in
+            guard let name = key(name), !skipped.contains(name) else { return false }
+            return name.hasPrefix(typed) || name.contains(" " + typed) || name.contains("-" + typed)
+        }.prefix(limit))
+    }
 }

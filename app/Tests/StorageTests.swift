@@ -43,6 +43,18 @@ struct StorageTests {
         #expect(TagName.clean("  ##  Мой   тег ") == "Мой тег")
     }
 
+    @Test func typedTagsAreCompleted() {
+        let names = ["work", "Bug", "ai-auto", "Работа", "home work", "bugfix"]
+        #expect(TagName.completions(of: "b", among: names, besides: []) == ["Bug", "bugfix"])
+        #expect(TagName.completions(of: "#BU", among: names, besides: ["bug"]) == ["bugfix"])
+        #expect(TagName.completions(of: "bug", among: names, besides: []) == ["bugfix"], "not the one typed")
+        #expect(TagName.completions(of: "wo", among: names, besides: []) == ["work", "home work"])
+        #expect(TagName.completions(of: "auto", among: names, besides: []) == ["ai-auto"])
+        #expect(TagName.completions(of: "раб", among: names, besides: []) == ["Работа"])
+        #expect(TagName.completions(of: "or", among: names, besides: []).isEmpty, "only the starts of words")
+        #expect(TagName.completions(of: " ", among: names, besides: []).isEmpty)
+    }
+
     @Test func notesAreWhereTheyHaveBeenDragged() throws {
         func titles(_ place: Place = .stack) throws -> String { try s.items(in: place).map(\.title).joined() }
         let a = try s.create("a"), b = try s.create("b"), c = try s.create("c")

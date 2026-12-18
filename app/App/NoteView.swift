@@ -127,31 +127,48 @@ struct Tags: View {
     let item: Item
     @State private var new = ""
 
+    private var completions: [String] { stack.tags(completing: new, for: item) }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                ForEach(item.tags) { tag in
-                    Button { stack.removeTag(tag, from: item) } label: {
-                        HStack(spacing: 4) {
-                            Text(tag.name)
-                            Image(systemName: "xmark").imageScale(.small)
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(item.tags) { tag in
+                        Button { stack.removeTag(tag, from: item) } label: {
+                            HStack(spacing: 4) {
+                                Text(tag.name)
+                                Image(systemName: "xmark").imageScale(.small)
+                            }
+                        }
+                        .accessibilityLabel("Remove tag \(tag.name)")
+                    }
+                    ForEach(item.suggestedTags, id: \.self) { name in
+                        Button("+ \(name)") { stack.addTag(name, to: item) }.tint(.accentColor)
+                    }
+                    TextField("+ tag", text: $new)
+                        .frame(minWidth: 80)
+                        .lowercaseInput().autocorrectionDisabled().textFieldStyle(.plain)
+                        .onSubmit { add(new) }
+                }
+            }
+            .scrollClipDisabled()
+            // The tags in use, below: at the end of the row they could be out of sight.
+            if !completions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(completions, id: \.self) { name in
+                            Button(name) { add(name) }.tint(.accentColor)
                         }
                     }
-                    .accessibilityLabel("Remove tag \(tag.name)")
                 }
-                ForEach(item.suggestedTags, id: \.self) { name in
-                    Button("+ \(name)") { stack.addTag(name, to: item) }.tint(.accentColor)
-                }
-                TextField("+ tag", text: $new)
-                    .frame(minWidth: 80)
-                    .lowercaseInput().textFieldStyle(.plain)
-                    .onSubmit {
-                        if !new.trimmingCharacters(in: .whitespaces).isEmpty { stack.addTag(new, to: item) }
-                        new = ""
-                    }
+                .scrollClipDisabled()
             }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
         }
-        .scrollClipDisabled()
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
+    }
+
+    private func add(_ name: String) {
+        if !name.trimmingCharacters(in: .whitespaces).isEmpty { stack.addTag(name, to: item) }
+        new = ""
     }
 }
