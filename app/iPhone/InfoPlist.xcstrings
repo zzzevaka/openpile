@@ -7,19 +7,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows your notes only to you."
+            "value": "Opens your locked folders only for you."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra tus notas solo a ti."
+            "value": "Abre tus carpetas bloqueadas solo para ti."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Чтобы показывать заметки только вам."
+            "value": "Чтобы закрытые папки открывались только вам."
           }
         }
       }

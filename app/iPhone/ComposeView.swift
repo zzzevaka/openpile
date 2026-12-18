@@ -69,7 +69,7 @@ struct ComposeView: View {
             }
         } label: { SourceIcon(symbol: "checkmark") }
             .buttonStyle(.borderedProminent)
-            .disabled(draft.isEmpty)
+            .disabled(draft.isEmpty || draft.transcribing)
             .accessibilityLabel("Save")
     }
 }

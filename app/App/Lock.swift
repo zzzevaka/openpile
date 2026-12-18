@@ -32,6 +32,9 @@ final class Lock {
         return answer == .yes || answer == .impossible && !locking
     }
 
+    /// A locked folder that has not been opened yet: it and its notes are not shown.
+    func keepsClosed(_ place: Place, of stack: Stack) -> Bool { isLocked && stack.isLocked(place) }
+
     func lock() {
         guard !isLocked else { return }
         (isLocked, asked) = (true, false)
@@ -104,9 +107,17 @@ final class Lock {
     }()
 }
 
-/// In place of the notes.
+/// In place of the notes. It asks by itself only while the app is in front: locking happens when the app goes to the
+/// background or the Mac is locked, and a question then would fail and not come again by itself.
 struct LockView: View {
     @Environment(Lock.self) private var lock
+    #if os(macOS)
+    @Environment(\.controlActiveState) private var state
+    private var inFront: Bool { state == .key }
+    #else
+    @Environment(\.scenePhase) private var phase
+    private var inFront: Bool { phase == .active }
+    #endif
 
     var body: some View {
         ContentUnavailableView {
@@ -115,5 +126,6 @@ struct LockView: View {
             Button("Unlock") { Task { await lock.unlock() } }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: inFront, initial: true) { if inFront { Task { await lock.unlock(byItself: true) } } }
     }
 }

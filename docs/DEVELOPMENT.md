@@ -41,7 +41,8 @@ a quicker pass over half of Whisper's 30 seconds. Text in pictures: Vision.
 A folder can be locked (in the menu of folders, on all devices of the user): `Lock` shows it and its notes only after Face ID, Touch ID or
 the password, and opens all locked folders at once until the iPhone app goes to the background, or the Mac's window is closed or the Mac
 is locked or sleeps. The stack, other folders and new notes never need it. Locking a folder or ending that asks too; a locked folder that
-is not open cannot be renamed or deleted. The command `openpile` never shows locked folders, their notes or the tags only they have. It
+is not open cannot be renamed or deleted. The command `openpile` never shows locked folders, their notes or the tags only they have,
+nor notes of a folder that has not come from another device yet (`Storage`, `hidingLocked`). It
 hides and does not encrypt: the SQLite file is as open as before.
 
 ## Sync
@@ -54,11 +55,6 @@ The notes of the devices with the same Apple Account are kept equal through the 
   A new key needs no change of the schema in iCloud, and older versions of the app keep it
 - The device where a note was made also makes its card
 - Off unless `app/Config/Local.xcconfig` has `ICLOUD = -iCloud` and `ICLOUD_CONTAINER = <container>`, which need a paid account
-
-## Command line
-The Mac app is also the command `openpile`, see `openpile --help`. When it starts from Applications, it puts a link into
-`/usr/local/bin`, or else into Homebrew's `/opt/homebrew/bin`, whichever it may write to (`ShellCommand`). Where neither is possible
-without an administrator's password, Settings has a button for it. A link or program of the same name that is not ours is left alone.
 
 ## App Store
 Both apps have the bundle id `app.putonstack.ios`, to be one app there. `zsh scripts/store.sh` builds them, `zsh scripts/store.sh upload`
@@ -101,6 +97,10 @@ blocks the first start until System Settings > Privacy & Security > Open Anyway.
 Started with a command, the Mac app does not open but answers in JSON: `list` (by place, tag, text), `show`, `tags`, `tag`, `untag`,
 `comment`, `uncomment`; `openpile help` explains them. It shares only the database with the app, works while the app is closed, and cannot
 edit or delete notes. A note can be a task for an agent: it comments with its name, the user answers under the note. README.md says how to put it on the path.
+
+The Mac app is also the command `openpile`, see `openpile --help`. When it starts from Applications, it puts a link into
+`/usr/local/bin`, or else into Homebrew's `/opt/homebrew/bin`, whichever it may write to (`ShellCommand`). Where neither is possible
+without an administrator's password, Settings has a button for it. A link or program of the same name that is not ours is left alone.
 
 ## Tests
 ```bash
