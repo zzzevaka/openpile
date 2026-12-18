@@ -152,6 +152,23 @@ struct ReplicaTests {
         #expect(try b.item(id).comments.first { $0.text == "thanks" }?.author == nil)
     }
 
+    @Test func aLockedFolderIsLockedEverywhere() throws {
+        let secret = try a.setFolder(name: "Secret")
+        try sync()
+        try a.lockFolder(secret.id, true)
+        try b.setFolder(secret.id, name: "Private")
+        try sync()
+        try same()
+        #expect(try b.folders() == [Folder(id: secret.id, name: "Private", locked: true)])
+        // Made on both before they met: one folder, locked if either was.
+        let twinA = try a.setFolder(name: "Work"), twinB = try b.setFolder(name: "work")
+        try b.lockFolder(twinB.id, true)
+        _ = twinA
+        try sync()
+        try same()
+        #expect(try a.folders().filter { TagName.key($0.name) == "work" }.map(\.locked) == [true])
+    }
+
     @Test func notesDraggedOnBothDevicesAreInTheSameOrder() throws {
         func titles(_ s: Storage) throws -> String { try s.items(in: .stack).map(\.title).joined() }
         let n = try "abcde".map { letter in

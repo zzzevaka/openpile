@@ -39,7 +39,7 @@ extension Storage {
             ("attachments", "UPDATE", "OF text, in_text", "attachment", "new.id"),
             ("folders", "INSERT", "", "folder", "new.id"),
             ("folders", "DELETE", "", "folder", "old.id"),
-            ("folders", "UPDATE", "OF name", "folder", "new.id"),
+            ("folders", "UPDATE", "OF name, locked", "folder", "new.id"),
         ].map { table, event, columns, kind, id in
             """
             CREATE TRIGGER IF NOT EXISTS sync_\(table)_\(event.lowercased()) AFTER \(event) \(columns) ON \(table) BEGIN
@@ -270,7 +270,7 @@ extension Storage {
             created_at, place, moved_at, own_text, title_user, text_user, title_ai, text_ai, NULLIF(suggested_tags, '[]'),
             remind_start || '|' || COALESCE(repeat_every, '') || '|' || COALESCE(repeat_unit, ''), position FROM items
             """
-        case .folder: "name FROM folders"
+        case .folder: "name, NULLIF(locked, 0) FROM folders"
         case .attachment: "item_id, kind, text, NULLIF(in_text, 0), path FROM attachments"
         }
         guard var found = try db.rows("SELECT \(columns) WHERE id=?1", record.id, map: { row in
@@ -324,14 +324,20 @@ extension Storage {
             try reindex(id)
         case .folder:
             guard let name = content["name"], let key = TagName.key(name) else { return false }
-            // The same name on two devices: one folder, the one with the smaller id on both.
-            if let twin = try db.rows("SELECT id FROM folders WHERE norm=?1 AND id<>?2", key, id, map: { $0.text(0)! }).first {
-                let (kept, dropped) = twin < id ? (twin, id) : (id, twin)
+            var locked = content["locked"] == "1"
+            // The same name on two devices: one folder, the one with the smaller id on both. Locked if either was.
+            if let twin = try db.rows("SELECT id, locked FROM folders WHERE norm=?1 AND id<>?2", key, id, map: { ($0.text(0)!, $0.int(1) == 1) }).first {
+                let (kept, dropped) = twin.0 < id ? (twin.0, id) : (id, twin.0)
+                locked = locked || twin.1
                 try db.run("DELETE FROM folders WHERE id=?1", dropped)
                 try db.run("UPDATE items SET place=?1 WHERE place=?2", kept, dropped)
-                if dropped == id { return false }
+                if dropped == id {
+                    if locked { try db.run("UPDATE folders SET locked=1 WHERE id=?1", kept) }
+                    return false
+                }
             }
-            try db.run("INSERT INTO folders(id, name, norm) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET name=?2, norm=?3", id, name, key)
+            try db.run("INSERT INTO folders(id, name, norm, locked) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name=?2, norm=?3, locked=?4",
+                       id, name, key, locked)
         case .attachment:
             let inText = content["inText"] == "1", text = content["text"]
             try db.run("UPDATE sync_waiting SET text=?1, in_text=?2 WHERE id=?3", text, inText, id)
@@ -358,7 +364,7 @@ private struct RecordName {
         var columns: [String] {
             switch self {
             case .note: ["created", "place", "moved", "words", "title", "text", "titleAI", "textAI", "suggested", "reminder", "position"]
-            case .folder: ["name"]
+            case .folder: ["name", "locked"]
             case .attachment: ["note", "kind", "text", "inText", "type"]
             }
         }

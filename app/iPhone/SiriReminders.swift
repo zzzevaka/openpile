@@ -97,12 +97,12 @@ struct ReminderEntity {
 @available(iOS 27.0, *)
 struct ReminderQuery: EntityStringQuery {
     @MainActor func entities(for identifiers: [String]) async throws -> [ReminderEntity] {
-        identifiers.compactMap(Stack.shared.item).map(ReminderEntity.init)
+        // Not those of locked folders, which Siri would read out.
+        identifiers.compactMap(Stack.shared.item).filter { !Stack.shared.isLocked($0.place) }.map(ReminderEntity.init)
     }
 
     @MainActor func entities(matching string: String) async throws -> [ReminderEntity] {
-        // Siri would read them out.
-        if Lock.shared.isOn { return [] }
+        // Only the stack, never a locked folder.
         return Stack.shared.find(string).filter { $0.reminder != nil }.map(ReminderEntity.init)
     }
 }

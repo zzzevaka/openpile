@@ -13,29 +13,29 @@ extension Place {
 /// What opens the stack, a folder or the archive, and changes the folders.
 struct PlacesMenu: View {
     @Environment(Stack.self) private var stack
+    @Environment(Lock.self) private var lock
     let current: Place
     let open: (Place) -> Void
     @State private var deleting: Folder?
 
-    private var folder: Folder? { stack.folders.first { $0.place == current } }
+    /// The open one. A locked folder that is not open yet cannot be changed: deleted, its notes would be on the stack.
+    private var folder: Folder? { stack.folders.first { $0.place == current && !($0.locked && lock.isLocked) } }
 
     var body: some View {
-        Menu("Folders", systemImage: current == .stack ? "folder" : current.symbol) {
+        Menu("Folders", systemImage: current == .stack ? "folder" : stack.isLocked(current) ? "lock" : current.symbol) {
             Picker("Folders", selection: Binding { current } set: { open($0) }) {
-                ForEach(stack.places, id: \.self) { Label(stack.name(of: $0), systemImage: $0.symbol).tag($0) }
+                ForEach(stack.places, id: \.self) { Label(stack.name(of: $0), systemImage: stack.isLocked($0) ? "lock" : $0.symbol).tag($0) }
             }
             .pickerStyle(.inline).labelsHidden()
             Divider()
             Button("New folder…", systemImage: "folder.badge.plus") { stack.naming = .init() }
             if let folder {
                 Button("Rename folder…", systemImage: "pencil") { stack.naming = .init(folder: folder) }
+                Toggle(Lock.name, systemImage: "lock", isOn: Binding { folder.locked } set: { on in
+                    Task { if await lock.allow(locking: on) { stack.lock(folder, on) } }
+                })
                 Button("Delete folder…", systemImage: "trash", role: .destructive) { deleting = folder }
             }
-            #if os(iOS)
-            // The Mac has settings.
-            Divider()
-            LockToggle()
-            #endif
         }
         .help("Folders")
         .confirmationDialog("Delete the folder?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { folder in

@@ -834,23 +834,6 @@
         }
       }
     },
-    "lock your notes": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "bloquear tus notas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "закрывать ваши заметки"
-          }
-        }
-      }
-    },
     "Locked": {
       "extractionState": "manual",
       "localizations": {
@@ -1752,23 +1735,6 @@
         }
       }
     },
-    "show your notes": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "mostrar tus notas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "показать ваши заметки"
-          }
-        }
-      }
-    },
     "Standard": {
       "extractionState": "manual",
       "localizations": {
@@ -1782,23 +1748,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Обычный"
-          }
-        }
-      }
-    },
-    "stop locking your notes": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "dejar de bloquear tus notas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "больше не закрывать ваши заметки"
           }
         }
       }
@@ -2705,6 +2654,23 @@
         }
       }
     },
+    "lock the folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bloquear la carpeta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "закрыть папку"
+          }
+        }
+      }
+    },
     "minutes": {
       "extractionState": "manual",
       "localizations": {
@@ -2752,6 +2718,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "отключено"
+          }
+        }
+      }
+    },
+    "open the locked folders": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "abrir las carpetas bloqueadas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "открыть закрытые папки"
+          }
+        }
+      }
+    },
+    "stop locking the folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dejar de bloquear la carpeta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "больше не закрывать папку"
           }
         }
       }

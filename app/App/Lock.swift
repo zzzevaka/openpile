@@ -1,18 +1,17 @@
 import LocalAuthentication
 import SwiftUI
 
-/// Shows the notes only after Face ID, Touch ID or the password of the device. Off unless the user wants it, on each
-/// device by itself. It hides the notes, it does not encrypt them: new ones can be added without it.
+/// Locked folders open only after Face ID, Touch ID or the password of the device. Once it has been given, they stay open
+/// until the iPhone app goes to the background, or the Mac's window is closed or the Mac is locked or sleeps. It hides
+/// the notes, it does not encrypt them; the command line never shows them.
 @MainActor @Observable
 final class Lock {
     static let shared = Lock()
 
-    private(set) var isOn: Bool
-    private(set) var isLocked: Bool
+    private(set) var isLocked = true
     /// The question comes by itself once, then only from the button: an answer may bring the app to the front again.
     @ObservationIgnored private var asked = false
     @ObservationIgnored private var asking = false
-    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let authenticate: (_ reason: String) async -> Answer
 
     enum Answer { case yes, no
@@ -20,25 +19,21 @@ final class Lock {
         case impossible
     }
 
-    private static let key = "lock"
-
-    init(defaults: UserDefaults = .standard, authenticate: @escaping (String) async -> Answer = Lock.ask) {
-        (self.defaults, self.authenticate) = (defaults, authenticate)
-        let on = defaults.bool(forKey: Self.key)
-        (isOn, isLocked) = (on, on)
+    init(authenticate: @escaping (String) async -> Answer = Lock.ask) {
+        self.authenticate = authenticate
     }
 
-    /// Both take the user's finger, face or password.
-    func set(_ on: Bool) async {
-        guard on != isOn, !asking else { return }
-        let answer = await question(on ? String(localized: "lock your notes") : String(localized: "stop locking your notes"))
-        guard answer == .yes || answer == .impossible && !on else { return }
-        (isOn, isLocked) = (on, false)
-        defaults.set(on, forKey: Self.key)
+    /// Locking a folder or ending that takes the user's finger, face or password, too. Without a password there is
+    /// nothing to lock with.
+    func allow(locking: Bool) async -> Bool {
+        guard !asking else { return false }
+        let answer = await question(locking ? String(localized: "lock the folder") : String(localized: "stop locking the folder"))
+        if answer == .yes { isLocked = false }
+        return answer == .yes || answer == .impossible && !locking
     }
 
     func lock() {
-        guard isOn, !isLocked else { return }
+        guard !isLocked else { return }
         (isLocked, asked) = (true, false)
     }
 
@@ -47,7 +42,7 @@ final class Lock {
         guard isLocked, !asking, !(byItself && asked) else { return }
         asked = true
         // A password that is gone must not keep the user from the notes for ever.
-        if await question(String(localized: "show your notes")) != .no { isLocked = false }
+        if await question(String(localized: "open the locked folders")) != .no { isLocked = false }
     }
 
     /// The user wants something else. The next time it asks by itself again.
@@ -107,14 +102,6 @@ final class Lock {
         default: "Require password"
         }
     }()
-}
-
-struct LockToggle: View {
-    @Environment(Lock.self) private var lock
-
-    var body: some View {
-        Toggle(Lock.name, systemImage: "lock", isOn: Binding { lock.isOn } set: { on in Task { await lock.set(on) } })
-    }
 }
 
 /// In place of the notes.

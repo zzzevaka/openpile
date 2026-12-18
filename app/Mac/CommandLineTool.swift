@@ -13,7 +13,7 @@ struct CommandLineTool {
               Notes in the user's order, at most 50. Without a folder those on the stack, which are to be
               dealt with. "archive" has what is done with.
           openpile folders
-              The folders of the user.
+              The folders of the user. Those that the user has locked are not shown here, nor their notes.
           openpile show ID
               A whole note: its text and its attachments (images, recordings, the original text), each
               with its text and its file.
@@ -100,29 +100,41 @@ struct CommandLineTool {
         var notes: Int
     }
 
+    /// The folders that are not locked: the others are not there for the command line, neither their names nor their notes.
+    private func folders() throws -> [Folder] { try storage.folders().filter { !$0.locked } }
+
+    /// A note that may be shown. One in a locked folder is "not found", as if it did not exist.
+    private func item(_ id: String) throws -> Item {
+        let item = try storage.item(id)
+        if case .folder(let folder) = item.place, try !folders().contains(where: { $0.id == folder }) { throw CoreError.notFound }
+        return item
+    }
+
     func answer(_ arguments: [String]) throws -> any Encodable {
         let rest = Array(arguments.dropFirst())
         switch (arguments.first, rest.count) {
         case ("list", _): return try list(rest)
-        case ("show", 1): return try note(try storage.item(rest[0]))
-        case ("folders", 0): return try storage.folders().map(\.name)
-        case ("tags", 0): return try storage.tags().map { TagCount(name: $0.name, notes: $0.notes) }
+        case ("show", 1): return try note(try item(rest[0]))
+        case ("folders", 0): return try folders().map(\.name)
+        case ("tags", 0): return try storage.tags(hidingLocked: true).map { TagCount(name: $0.name, notes: $0.notes) }
         case ("tag", 2):
+            _ = try item(rest[0])
             try storage.addTag(rest[1], to: rest[0])
-            return try note(try storage.item(rest[0]))
+            return try note(try item(rest[0]))
         case ("untag", 2):
-            guard let tag = try storage.item(rest[0]).tags.first(where: { TagName.key($0.name) == TagName.key(rest[1]) })
+            guard let tag = try item(rest[0]).tags.first(where: { TagName.key($0.name) == TagName.key(rest[1]) })
             else { throw Mistake("the note does not have this tag") }
             try storage.removeTag(tag.id, from: rest[0])
-            return try note(try storage.item(rest[0]))
+            return try note(try item(rest[0]))
         case ("comment", 2), ("comment", 4):
             if rest.count == 4, rest[2] != "--author" { throw Mistake("there is no \(rest[2]); see: openpile help") }
+            _ = try item(rest[0])
             try storage.addComment(rest[1], author: rest.count == 4 ? rest[3] : "agent", to: rest[0])
-            return try note(try storage.item(rest[0]))
+            return try note(try item(rest[0]))
         case ("uncomment", 2):
-            guard try storage.item(rest[0]).comments.contains(where: { $0.id == rest[1] }) else { throw Mistake("the note does not have this comment") }
+            guard try item(rest[0]).comments.contains(where: { $0.id == rest[1] }) else { throw Mistake("the note does not have this comment") }
             try storage.deleteComment(rest[1])
-            return try note(try storage.item(rest[0]))
+            return try note(try item(rest[0]))
         default: throw Mistake("cannot do \"\(arguments.joined(separator: " "))\"; see: openpile help")
         }
     }
@@ -138,7 +150,7 @@ struct CommandLineTool {
                 case "stack": place = .stack
                 case "archive": place = .archive
                 case let key:
-                    guard let folder = try storage.folders().first(where: { TagName.key($0.name) == key }) else { throw Mistake("no such folder; see: openpile folders") }
+                    guard let folder = try folders().first(where: { TagName.key($0.name) == key }) else { throw Mistake("no such folder; see: openpile folders") }
                     place = folder.place
                 }
             case "--tag": tag = value

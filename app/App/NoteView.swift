@@ -3,6 +3,7 @@ import SwiftUI
 /// An open note.
 struct NoteView: View {
     @Environment(Stack.self) private var stack
+    @Environment(Lock.self) private var lock
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var reminding = false
@@ -10,7 +11,11 @@ struct NoteView: View {
 
     var body: some View {
         if let item = stack.places.lazy.flatMap(stack.items).first(where: { $0.id == id }) ?? stack.item(id) {
-            content(item)
+            if lock.isLocked, stack.isLocked(item.place) {
+                LockView().task { await lock.unlock(byItself: true) }
+            } else {
+                content(item)
+            }
         } else {
             ContentUnavailableView("Deleted", systemImage: "trash")
         }

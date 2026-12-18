@@ -49,6 +49,8 @@ enum Place: Hashable {
 struct Folder: Hashable, Identifiable {
     var id: String
     var name: String
+    /// Opens only after Face ID, Touch ID or the password; the command line never shows it.
+    var locked = false
 
     var place: Place { .folder(id) }
 }

@@ -84,6 +84,19 @@ struct MacTests {
         let reply = try note("comment", build, "which branch?", "--author", "Claude").comments
         #expect(reply.map(\.author) == ["agent", "Claude"] && reply[1].text == "which branch?")
         #expect(try note("uncomment", build, reply[0].id).comments.map(\.text) == ["which branch?"])
+        // A locked folder is not there for the command line, nor its notes and their tags.
+        let secret = try storage.setFolder(name: "Secret")
+        let hidden = try storage.create("salary", in: secret.place)
+        try storage.addTag("money", to: hidden)
+        try storage.lockFolder(secret.id, true)
+        #expect(try (tool.answer(["folders"]) as? [String]) == ["Home"])
+        #expect(try (tool.answer(["tags"]) as? [CommandLineTool.TagCount])?.contains { $0.name == "money" } == false)
+        for wrong in [["show", hidden], ["tag", hidden, "x"], ["comment", hidden, "x"], ["untag", hidden, "money"], ["list", "--folder", "secret"]] {
+            #expect(throws: (any Error).self, "\(wrong)") { try tool.answer(wrong) }
+        }
+        #expect(try storage.item(hidden).tags.map(\.name) == ["money"] && storage.item(hidden).comments.isEmpty, "nothing was changed")
+        try storage.lockFolder(secret.id, false)
+        #expect(try note("show", hidden).folder == "Secret")
         for wrong in [["show", "x"], ["untag", build, "no"], ["list", "--folder", "shelf"], ["list", "--tag"], ["mcp"],
                       ["comment", build, " "], ["comment", build, "x", "--by", "me"], ["uncomment", build, "none"]] {
             #expect(throws: (any Error).self, "\(wrong)") { try tool.answer(wrong) }

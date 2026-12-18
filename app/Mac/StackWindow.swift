@@ -1,20 +1,12 @@
 import SwiftUI
 
-/// The window of the stack, if need be behind a lock. It locks when it is closed and when the Mac is left alone.
+/// The window of the stack. Locked folders lock again when it is closed and when the Mac is left alone.
 struct LockedWindow: View {
     @Environment(Lock.self) private var lock
     @Environment(AppController.self) private var app
-    @Environment(\.controlActiveState) private var active
 
     var body: some View {
-        Group {
-            if lock.isLocked {
-                LockView().navigationTitle("OpenPile").frame(minWidth: 400, minHeight: 440)
-                    .onChange(of: active, initial: true) { if active == .key { Task { await lock.unlock(byItself: true) } } }
-            } else {
-                StackWindow()
-            }
-        }
+        StackWindow()
         .background(OnThisDesktop { app.window = $0 })
         .onDisappear { lock.lock() }
         .onReceive(DistributedNotificationCenter.default().publisher(for: .init("com.apple.screenIsLocked"))) { _ in lock.lock() }
@@ -50,10 +42,13 @@ struct OnThisDesktop: NSViewRepresentable {
 struct StackWindow: View {
     @Environment(Stack.self) private var stack
     @Environment(AppController.self) private var app
+    @Environment(Lock.self) private var lock
     @FocusState private var listed: Bool
     @State private var isNarrow = false
 
-    private var items: [Item] { stack.items(in: app.place) }
+    /// A locked folder that has not been opened yet.
+    private var closed: Bool { lock.isLocked && stack.isLocked(app.place) }
+    private var items: [Item] { closed ? [] : stack.items(in: app.place) }
 
     var body: some View {
         @Bindable var app = app
@@ -120,7 +115,7 @@ struct StackWindow: View {
         List(selection: Binding { app.selected } set: { choose($0) }) {
             if app.place == .stack { Missing() }
             ForEach(items) { item in Row(item: item).modifier(NoteActions(item: item)) }
-                .onMove(perform: stack.reorder(in: app.place))
+                .onMove(perform: closed ? nil : stack.reorder(in: app.place))
         }
         // Not the title of the open note, which a key would replace.
         .focused($listed)
@@ -131,7 +126,13 @@ struct StackWindow: View {
             app.path = [id]
             return .handled
         }
-        .overlay { EmptyList(place: app.place) }
+        .overlay {
+            if closed {
+                LockView().task { await lock.unlock(byItself: true) }
+            } else {
+                EmptyList(place: app.place)
+            }
+        }
         .toolbar {
             if isNarrow { title }
             ToolbarItemGroup {
