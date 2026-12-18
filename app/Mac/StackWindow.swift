@@ -47,8 +47,12 @@ struct StackWindow: View {
     @State private var isNarrow = false
 
     /// A locked folder that has not been opened yet.
-    private var closed: Bool { lock.isLocked && stack.isLocked(app.place) }
-    private var items: [Item] { closed ? [] : stack.items(in: app.place) }
+    /// The place whose notes the list shows. It follows `app.place` a moment later, see `switchPlace`.
+    @State private var shown: Place?
+    @State private var fading = false
+    private var listPlace: Place { shown ?? app.place }
+    private var closed: Bool { lock.isLocked && stack.isLocked(listPlace) }
+    private var items: [Item] { closed ? [] : stack.items(in: listPlace) }
 
     var body: some View {
         @Bindable var app = app
@@ -89,6 +93,7 @@ struct StackWindow: View {
         .navigationTitle(app.place == .stack ? "OpenPile" : stack.name(of: app.place))
         .toolbar(removing: .title)
         .onChange(of: items.map(\.id), initial: true) { old, new in select(old, new) }
+        .onChange(of: app.place) { switchPlace() }
         .onChange(of: isNarrow) {
             if isNarrow { return app.selected = app.path.last }
             app.selected = app.path.last ?? app.selected ?? items.first?.id
@@ -113,10 +118,11 @@ struct StackWindow: View {
 
     private var list: some View {
         List(selection: Binding { app.selected } set: { choose($0) }) {
-            if app.place == .stack { Missing() }
+            if listPlace == .stack { Missing() }
             ForEach(items) { item in Row(item: item).modifier(NoteActions(item: item)) }
-                .onMove(perform: closed ? nil : stack.reorder(in: app.place))
+                .onMove(perform: closed ? nil : stack.reorder(in: listPlace))
         }
+        .opacity(fading ? 0.4 : 1)
         // Not the title of the open note, which a key would replace.
         .focused($listed)
         .onAppear { focusList() }
@@ -130,7 +136,7 @@ struct StackWindow: View {
             if closed {
                 LockView().task { await lock.unlock(byItself: true) }
             } else {
-                EmptyList(place: app.place)
+                EmptyList(place: listPlace)
             }
         }
         .toolbar {
@@ -155,6 +161,17 @@ struct StackWindow: View {
         ToolbarSpacer(.flexible)
     }
 
+    /// Making the list of another place takes a moment that the eye notices. The name on top changes at once and the
+    /// list fades a little, so the click is answered; then the new list fades in. The fading runs while the list is made.
+    private func switchPlace() {
+        withAnimation(.easeOut(duration: 0.1)) { fading = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(30)) // a frame or two of the fading first
+            shown = app.place
+            withAnimation(.easeIn(duration: 0.15)) { fading = false }
+        }
+    }
+
     private func focusList() { DispatchQueue.main.async { listed = true } }
 
     /// In a narrow window a click opens the note. The arrow keys only go through the list, Return opens.
@@ -168,7 +185,7 @@ struct StackWindow: View {
         guard !isNarrow else { return }
         guard let selected = app.selected else { return app.selected = new.first }
         // Still there, only not found by the search.
-        if new.contains(selected) || stack.item(selected)?.place == app.place { return }
+        if new.contains(selected) || stack.item(selected)?.place == listPlace { return }
         app.selected = new.isEmpty ? nil : new[min(old.firstIndex(of: selected) ?? 0, new.count - 1)]
     }
 }
