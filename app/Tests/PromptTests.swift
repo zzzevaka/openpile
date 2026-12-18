@@ -45,6 +45,18 @@ struct PromptTests {
         #expect(throws: (any Error).self) { try Prompts.check("I cannot", for: note, retried: false) }
     }
 
+    @Test func aCardAboutSomethingElseIsDropped() throws {
+        // Seen on an iPhone: the model copied an example of its instructions.
+        #expect(try Prompts.check(answer("Call the barber", "name: john", tags: ["work"]), for: job("Hey pal"), retried: false) == .keep(Card()))
+        #expect(try Prompts.check(answer("Hey pal", "name: john"), for: job("Hey pal"), retried: false) == .keep(Card(title: "Hey pal")))
+        #expect(try Prompts.check(answer("Calling Mom about contracts", tags: ["family"]), for: job("call mom about the contract"), retried: false)
+            == .keep(Card(title: "Calling Mom about contracts", tags: ["family"])))
+        #expect(try Prompts.check(answer("Покупка молока"), for: job("купить молоко и хлеб"), retried: false) == .keep(Card(title: "Покупка молока")))
+        #expect(try Prompts.check(answer("Pay invoice 4471"), for: job("pay by Friday", seen: "Invoice 4471, total 148 EUR"), retried: false)
+            == .keep(Card(title: "Pay invoice 4471")))
+        #expect(Prompts.grounded("", in: "x") && Prompts.grounded("OK", in: "fine") && !Prompts.grounded("Call the barber", in: "Hey pal"))
+    }
+
     @Test func cardsAreTidy() throws {
         let long = Card(title: String(repeating: "t", count: 500), description: String(repeating: "d", count: 5000), tags: (0..<10).map { "tag\($0)" }).normalized
         #expect(long.title.count == 120 && long.description.count == 1000 && long.tags.count == 4)

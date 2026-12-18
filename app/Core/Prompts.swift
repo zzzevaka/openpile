@@ -73,9 +73,24 @@ enum Prompts {
             (card.title, card.description) = ("", "")
             card.tags.removeAll { !NoteLanguage.sameScript(source, $0) }
         }
+        // With little to go on, a small model writes about something else, taken from an example it once read.
+        let said = "\(words) \(seen)"
+        if !grounded(card.title, in: said) { card = Card() }
+        if !grounded(card.description, in: said) { card.description = "" }
         // The card shows the note itself: a description that only repeats it says nothing.
         if Words.same(card.description, words) || Words.same(card.description, card.title) { card.description = "" }
         return .keep(card)
+    }
+
+    /// Whether a text of the model shares a word with what the user captured, or has none to share. Words are
+    /// compared by their start, so that "звонок" goes with "позвонить" only if a stem is the same: "call" and
+    /// "calling", "contract" and "contracts" are alike, "barber" and "pal" are not.
+    static func grounded(_ text: String, in source: String) -> Bool {
+        func stems(_ text: String) -> Set<String> {
+            Set(text.lowercased().split { !$0.isWordPart }.filter { $0.count >= 3 }.map { String($0.prefix(4)) })
+        }
+        let mine = stems(text)
+        return mine.isEmpty || !mine.isDisjoint(with: stems(source))
     }
 
     /// The JSON in an answer; a model may put words or ``` around it.
@@ -88,7 +103,7 @@ enum Prompts {
         #"""
         You turn a quick personal capture (a note, a screenshot or a voice memo transcript) into an inbox card.
 
-        Use only what the capture says or shows. Never add a reason, a purpose, a person, a date or any other detail that is not there: a note about calling the barber says nothing about confirming an appointment. When in doubt, leave it out.
+        Use only what the capture says or shows. Never add a reason, a purpose, a person, a name, a date or any other detail that is not there. A capture that says little gets a card that says little: a greeting stays a greeting. When in doubt, leave it out.
 
         Return JSON only, following the schema:
         - "title": a short, specific title, at most 8 words. No quotes, no trailing period. Name the concrete subject (what app, what topic, what task), not the medium ("Screenshot of…" is bad). For a task, the task itself in the user's words.
