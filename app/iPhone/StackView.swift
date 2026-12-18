@@ -73,18 +73,42 @@ struct StackView: View {
 }
 
 /// The stack, a folder or the archive.
+/// The order is changed as in the system's apps: Edit, then the handles. A long press opens the menu of a note,
+/// and dragging after it worked only now and then.
 private struct PlaceView: View {
     @Environment(Stack.self) private var stack
+    @State private var mode = EditMode.inactive
+    /// A list in which notes were moved kept its handles after Done: it is made again.
+    @State private var moved = 0
+    @State private var made = 0
     let place: Place
+
+    private var editing: Bool { mode.isEditing }
+    private var canReorder: Bool { stack.reorder(in: place) != nil && stack.items(in: place).count > 1 }
 
     var body: some View {
         List {
             if place == .stack { Missing() }
             ForEach(stack.items(in: place)) { item in
-                NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }.modifier(NoteActions(item: item))
+                NavigationLink(value: Stack.Screen.note(item.id)) { Row(item: item) }.modifier(NoteActions(item: item, menu: !editing))
             }
-            .onMove(perform: stack.reorder(in: place))
+            .onMove(perform: stack.reorder(in: place).map { reorder in { reorder($0, $1); moved += 1 } })
         }
+        .id(made)
+        .environment(\.editMode, $mode)
+        .toolbar {
+            if canReorder || editing {
+                ToolbarItem(placement: .topBarLeading) {
+                    if editing {
+                        Button("Done", systemImage: "checkmark") { withAnimation { mode = .inactive } }.buttonStyle(.glassProminent)
+                    } else {
+                        Button("Edit") { withAnimation { mode = .active } }
+                    }
+                }
+            }
+        }
+        .onChange(of: canReorder) { if !canReorder { mode = .inactive } }
+        .onChange(of: editing) { if !editing { made = moved } }
         .listStyle(.plain)
         .overlay { EmptyList(place: place) }
         .navigationBarTitleDisplayMode(.inline)

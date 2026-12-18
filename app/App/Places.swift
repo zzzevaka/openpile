@@ -89,6 +89,8 @@ struct MoveButtons: View {
 struct NoteActions: ViewModifier {
     @Environment(Stack.self) private var stack
     let item: Item
+    /// Off while the notes are put in order: a long press would open it instead of lifting the note.
+    var menu = true
 
     func body(content: Content) -> some View {
         content
@@ -101,9 +103,11 @@ struct NoteActions: ViewModifier {
                 .tint(.indigo)
             }
             .contextMenu {
-                MoveButtons(item: item)
-                Divider()
-                delete
+                if menu {
+                    MoveButtons(item: item)
+                    Divider()
+                    delete
+                }
             }
     }
 
