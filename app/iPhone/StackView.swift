@@ -22,9 +22,10 @@ struct StackView: View {
                 NavigationSplitView(columnVisibility: $columns) {
                     PlaceView(place: place, selection: selection)
                         .id(place)
-                        .navigationTitle(place == .stack ? "OpenPile" : stack.name(of: place))
+                        .navigationTitle(stack.name(of: place))
                         .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
                         .toolbar { wideTools }
+                        .toolbar { logo }
                 } detail: {
                     if let id = selection.wrappedValue {
                         NoteView(id: id)
@@ -37,7 +38,7 @@ struct StackView: View {
             } else {
                 NavigationStack(path: $stack.path) {
                     PlaceView(place: .stack)
-                        .navigationTitle("OpenPile")
+                        .navigationTitle(stack.name(of: .stack))
                         .navigationDestination(for: Stack.Screen.self) { screen in
                             switch screen {
                             case .note(let id): NoteView(id: id)
@@ -45,6 +46,7 @@ struct StackView: View {
                             }
                         }
                         .toolbar { tools }
+                        .toolbar { logo }
                 }
             }
         }
@@ -120,6 +122,14 @@ struct StackView: View {
         ToolbarItem(placement: .bottomBar) { newNote }
     }
 
+    /// Where the stack begins; the title says which place is open.
+    @ToolbarContentBuilder private var logo: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Image("Logo").resizable().frame(width: 32, height: 32).clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+
     @ToolbarContentBuilder private var wideTools: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             PlacesMenu(current: place, open: open)
@@ -129,51 +139,29 @@ struct StackView: View {
 }
 
 /// The stack, a folder or the archive.
-/// The order is changed as in the system's apps: Edit, then the handles. A long press opens the menu of a note,
-/// and dragging after it worked only now and then.
+/// A long press lifts a note to put it elsewhere in the order: there is no menu of a note in the list, which took the
+/// long press. Swipes delete and archive, the open note's menu moves it to a folder.
 private struct PlaceView: View {
     @Environment(Stack.self) private var stack
     @Environment(Lock.self) private var lock
-    @State private var mode = EditMode.inactive
-    /// A list in which notes were moved kept its handles after Done: it is made again.
-    @State private var moved = 0
-    @State private var made = 0
     let place: Place
     /// The open note, when it is shown beside the list.
     var selection: Binding<String?>?
 
-    private var editing: Bool { mode.isEditing }
     /// A locked folder that has not been opened yet.
     private var closed: Bool { lock.isLocked && stack.isLocked(place) }
     private var items: [Item] { closed ? [] : stack.items(in: place) }
-    private var canReorder: Bool { stack.reorder(in: place) != nil && items.count > 1 }
 
     var body: some View {
         Group {
             if let selection {
-                // Not while the notes are put in order.
-                List(selection: editing ? .constant(nil) : selection) { rows }
+                List(selection: selection) { rows }
             } else {
                 List { rows }
             }
         }
         .scrollContentBackground(.hidden)
         .pageBackground()
-        .id(made)
-        .environment(\.editMode, $mode)
-        .toolbar {
-            if canReorder || editing {
-                ToolbarItem(placement: .topBarLeading) {
-                    if editing {
-                        Button("Done", systemImage: "checkmark") { withAnimation { mode = .inactive } }.buttonStyle(.glassProminent)
-                    } else {
-                        Button("Edit") { withAnimation { mode = .active } }
-                    }
-                }
-            }
-        }
-        .onChange(of: canReorder) { if !canReorder { mode = .inactive } }
-        .onChange(of: editing) { if !editing { made = moved } }
         .listStyle(.plain)
         .overlay {
             if closed {
@@ -197,10 +185,10 @@ private struct PlaceView: View {
                 }
             }
             .tag(item.id)
-            .modifier(NoteActions(item: item, menu: !editing))
+            .modifier(NoteActions(item: item))
             .listRowBackground(Selected(on: selection?.wrappedValue == item.id))
         }
-        .onMove(perform: closed ? nil : stack.reorder(in: place).map { reorder in { reorder($0, $1); moved += 1 } })
+        .onMove(perform: closed ? nil : stack.reorder(in: place))
     }
 }
 
