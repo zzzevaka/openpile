@@ -100,15 +100,11 @@ struct CommandLineTool {
         var notes: Int
     }
 
-    /// The folders that are not locked: the others are not there for the command line, neither their names nor their notes.
-    private func folders() throws -> [Folder] { try storage.folders().filter { !$0.locked } }
+    /// Locked folders are not there for the command line, neither their names nor their notes and tags.
+    private func folders() throws -> [Folder] { try storage.folders(hidingLocked: true) }
 
-    /// A note that may be shown. One in a locked folder is "not found", as if it did not exist.
-    private func item(_ id: String) throws -> Item {
-        let item = try storage.item(id)
-        if case .folder(let folder) = item.place, try !folders().contains(where: { $0.id == folder }) { throw CoreError.notFound }
-        return item
-    }
+    /// One in a locked folder is "not found", as if it did not exist.
+    private func item(_ id: String) throws -> Item { try storage.item(id, hidingLocked: true) }
 
     func answer(_ arguments: [String]) throws -> any Encodable {
         let rest = Array(arguments.dropFirst())
@@ -128,6 +124,8 @@ struct CommandLineTool {
             return try note(try item(rest[0]))
         case ("comment", 2), ("comment", 4):
             if rest.count == 4, rest[2] != "--author" { throw Mistake("there is no \(rest[2]); see: openpile help") }
+            // Without an author it would be the user's own.
+            if rest.count == 4, rest[3].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw Mistake("the author needs a name") }
             _ = try item(rest[0])
             try storage.addComment(rest[1], author: rest.count == 4 ? rest[3] : "agent", to: rest[0])
             return try note(try item(rest[0]))
@@ -162,14 +160,14 @@ struct CommandLineTool {
             }
         }
         // One more than asked, to tell whether there are others.
-        let items = try storage.items(in: place, query: query, tag: tag, limit: limit + 1)
+        let items = try storage.items(in: place, query: query, tag: tag, limit: limit + 1, hidingLocked: true)
         return List(notes: try items.prefix(limit).map(note), moreAvailable: items.count > limit)
     }
 
     private func note(_ item: Item) throws -> Note {
         let folder = switch item.place {
         case .stack, .archive: item.place.key
-        case .folder(let id): try storage.folders().first { $0.id == id }?.name ?? ""
+        case .folder(let id): try folders().first { $0.id == id }?.name ?? ""
         }
         return Note(
             id: item.id, title: item.title, text: item.text, folder: folder, tags: item.tags.map(\.name),

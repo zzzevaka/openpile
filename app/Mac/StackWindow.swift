@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The window of the stack. Locked folders lock again when it is closed and when the Mac is left alone.
-struct LockedWindow: View {
+/// The window of the stack, on the desktop where the user is. Locked folders lock again when it is closed and when the
+/// Mac is left alone.
+struct MainWindow: View {
     @Environment(Lock.self) private var lock
     @Environment(AppController.self) private var app
 
@@ -51,7 +52,7 @@ struct StackWindow: View {
     @State private var shown: Place?
     @State private var fading = false
     private var listPlace: Place { shown ?? app.place }
-    private var closed: Bool { lock.isLocked && stack.isLocked(listPlace) }
+    private var closed: Bool { lock.keepsClosed(listPlace, of: stack) }
     private var items: [Item] { closed ? [] : stack.items(in: listPlace) }
 
     var body: some View {
@@ -134,7 +135,7 @@ struct StackWindow: View {
         }
         .overlay {
             if closed {
-                LockView().task { await lock.unlock(byItself: true) }
+                LockView()
             } else {
                 EmptyList(place: listPlace)
             }

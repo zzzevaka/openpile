@@ -132,12 +132,22 @@ final class Storage: @unchecked Sendable {
         }
     }
 
-    func item(_ id: String) throws -> Item { try read { try load(id) } }
+    /// `hidingLocked`: one in a locked folder, or in one that this device does not know yet, is not found.
+    func item(_ id: String, hidingLocked: Bool = false) throws -> Item {
+        try read {
+            guard let item = try load(where: "i.id=?1" + (hidingLocked ? " AND \(Self.notLocked)" : ""), [id]).first else { throw CoreError.notFound }
+            return item
+        }
+    }
+
+    /// Notes that are on the stack, in the archive or in a folder that is not locked. Not those in a folder that has not
+    /// come from another device yet: it may be a locked one.
+    private static let notLocked = "(i.place IN ('stack', 'archive') OR i.place IN (SELECT id FROM folders WHERE locked=0))"
 
     /// Newest first, unless the user has put them in another order; in the archive what has been put there last. `query` searches titles, texts
-    /// and tags, `tag` is a tag name.
-    func items(in place: Place, query: String = "", tag: String? = nil, limit: Int = 500) throws -> [Item] {
-        var filter = Self.isIn(place), arguments: [Any?] = [place.key]
+    /// and tags, `tag` is a tag name. `hidingLocked`: not the notes of locked folders.
+    func items(in place: Place, query: String = "", tag: String? = nil, limit: Int = 500, hidingLocked: Bool = false) throws -> [Item] {
+        var filter = Self.isIn(place) + (hidingLocked ? " AND \(Self.notLocked)" : ""), arguments: [Any?] = [place.key]
         func add(_ condition: String, _ argument: String) {
             arguments.append(argument)
             filter += " AND i.id IN (\(condition.replacing("?", with: "?\(arguments.count)")))"
@@ -234,8 +244,9 @@ final class Storage: @unchecked Sendable {
 
     // MARK: Folders
 
-    func folders() throws -> [Folder] {
-        try read { try db.rows("SELECT id, name, locked FROM folders") { Folder(id: $0.text(0)!, name: $0.text(1)!, locked: $0.int(2) == 1) } }
+    /// `hidingLocked`: not the locked ones.
+    func folders(hidingLocked: Bool = false) throws -> [Folder] {
+        try read { try db.rows("SELECT id, name, locked FROM folders" + (hidingLocked ? " WHERE locked=0" : "")) { Folder(id: $0.text(0)!, name: $0.text(1)!, locked: $0.int(2) == 1) } }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

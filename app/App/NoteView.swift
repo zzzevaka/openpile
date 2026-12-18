@@ -11,8 +11,8 @@ struct NoteView: View {
 
     var body: some View {
         if let item = stack.places.lazy.flatMap(stack.items).first(where: { $0.id == id }) ?? stack.item(id) {
-            if lock.isLocked, stack.isLocked(item.place) {
-                LockView().task { await lock.unlock(byItself: true) }
+            if lock.keepsClosed(item.place, of: stack) {
+                LockView()
             } else {
                 content(item)
             }
@@ -131,12 +131,13 @@ struct EditableField: View {
 
 struct Tags: View {
     @Environment(Stack.self) private var stack
+    @Environment(Lock.self) private var lock
     let item: Item
     @State private var new = ""
 
-    private var completions: [String] { stack.tags(completing: new, for: item) }
-
     var body: some View {
+        // Locked folders, as long as they are not open, do not show their tags either.
+        let completions = stack.tags(completing: new, for: item, hidingLocked: lock.isLocked)
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {

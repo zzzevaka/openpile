@@ -19,7 +19,7 @@ struct PlacesMenu: View {
     @State private var deleting: Folder?
 
     /// The open one. A locked folder that is not open yet cannot be changed: deleted, its notes would be on the stack.
-    private var folder: Folder? { stack.folders.first { $0.place == current && !($0.locked && lock.isLocked) } }
+    private var folder: Folder? { stack.folders.first { $0.place == current && !lock.keepsClosed($0.place, of: stack) } }
 
     var body: some View {
         Menu("Folders", systemImage: current == .stack ? "folder" : stack.isLocked(current) ? "lock" : current.symbol) {

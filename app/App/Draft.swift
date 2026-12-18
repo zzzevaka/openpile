@@ -270,7 +270,7 @@ struct DraftPlace: View {
         if !stack.folders.isEmpty {
             Menu(stack.name(of: draft.place), systemImage: draft.place.symbol) {
                 Picker("Folder", selection: $draft.place) {
-                    ForEach(stack.places.filter { $0 != .archive && !(lock.isLocked && stack.isLocked($0)) || $0 == draft.place }, id: \.self) {
+                    ForEach(stack.places.filter { $0 != .archive && !lock.keepsClosed($0, of: stack) || $0 == draft.place }, id: \.self) {
                         Label(stack.name(of: $0), systemImage: stack.isLocked($0) ? "lock" : $0.symbol).tag($0)
                     }
                 }

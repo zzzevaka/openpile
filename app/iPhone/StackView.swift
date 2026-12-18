@@ -71,7 +71,7 @@ struct StackView: View {
             if phase != .active, showsLocked { cover.show() }
         }
         .onChange(of: composing) {
-            // The Action button opens it only after the question.
+            // A question about the locked folders is not wanted over a new note.
             if composing { lock.stopAsking() }
         }
     }
@@ -149,7 +149,7 @@ private struct PlaceView: View {
     var selection: Binding<String?>?
 
     /// A locked folder that has not been opened yet.
-    private var closed: Bool { lock.isLocked && stack.isLocked(place) }
+    private var closed: Bool { lock.keepsClosed(place, of: stack) }
     private var items: [Item] { closed ? [] : stack.items(in: place) }
 
     var body: some View {
@@ -165,7 +165,7 @@ private struct PlaceView: View {
         .listStyle(.plain)
         .overlay {
             if closed {
-                LockView().task { await lock.unlock(byItself: true) }
+                LockView()
             } else {
                 EmptyList(place: place)
             }
