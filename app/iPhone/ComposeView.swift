@@ -25,14 +25,6 @@ struct ComposeView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) { DraftPlace(draft: draft) }
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark") {
-                        Task {
-                            if await draft.save(to: stack) { dismiss() }
-                        }
-                    }
-                    .disabled(draft.isEmpty || draft.transcribing)
-                }
             }
         }
         .fullScreenCover(isPresented: $photographing) {
@@ -70,5 +62,14 @@ struct ComposeView: View {
                 .accessibilityLabel("Take a photo")
         }
         Spacer()
+        // Down here, where the thumb is: the top of a large screen is far.
+        Button {
+            Task {
+                if await draft.save(to: stack) { dismiss() }
+            }
+        } label: { SourceIcon(symbol: "checkmark") }
+            .buttonStyle(.borderedProminent)
+            .disabled(draft.isEmpty)
+            .accessibilityLabel("Save")
     }
 }

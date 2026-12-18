@@ -66,7 +66,7 @@ struct ReplicaTests {
         let folders = try s.folders()
         return try folders.map { "\($0)" } + ([.stack, .archive] + folders.map(\.place)).flatMap { place in
             try s.items(in: place).map { i in
-                "\(place) \(i.id) \(i.createdAt) \(i.title) | \(i.text) | \(i.tags.map(\.name).sorted()) \(i.suggestedTags) \(String(describing: i.reminder)) \(i.attachments.map { "\($0.kind) \($0.id) \($0.text ?? "-")" }.sorted())"
+                "\(place) \(i.id) \(i.createdAt) \(i.title) | \(i.text) | \(i.tags.map(\.name).sorted()) \(i.suggestedTags) \(String(describing: i.reminder)) \(i.attachments.map { "\($0.kind) \($0.id) \($0.text ?? "-")" }.sorted()) \(i.comments)"
             }
         }.sorted()
     }
@@ -134,6 +134,22 @@ struct ReplicaTests {
         try same()
         let item = try a.item(id)
         #expect(item.title == "Tom" && item.place == home.place && item.reminder != nil && Set(item.tags.map(\.name)) == ["two", "three"])
+    }
+
+    @Test func commentsOfBothDevicesAreKeptAndDeletionsStay() throws {
+        let id = try a.create("fix the build")
+        let first = try a.addComment("on it", author: "agent", to: id)
+        try sync()
+        try same()
+        #expect(try b.item(id).comments.map(\.author) == ["agent"])
+        // At the same time: an answer on one device, a new comment and a deletion on the other.
+        try b.addComment("thanks", to: id)
+        try a.addComment("done", author: "agent", to: id)
+        try a.deleteComment(first)
+        try sync()
+        try same()
+        #expect(try a.item(id).comments.map(\.text).sorted() == ["done", "thanks"])
+        #expect(try b.item(id).comments.first { $0.text == "thanks" }?.author == nil)
     }
 
     @Test func notesDraggedOnBothDevicesAreInTheSameOrder() throws {

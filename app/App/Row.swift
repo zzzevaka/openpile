@@ -43,7 +43,8 @@ struct Thumbnail: View {
 
     var body: some View {
         Group {
-            if let image {
+            // Shown before: no wait for the task.
+            if let image = image ?? Pictures.loaded(picture.flatMap(stack.url), pixels: 264) {
                 Image(decorative: image, scale: 1).resizable().scaledToFill()
             } else {
                 Image(systemName: item.has(.image) ? "photo" : item.has(.audio) ? "mic" : "textformat")

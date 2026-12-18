@@ -59,6 +59,13 @@ struct AppTests {
         #expect(Pictures.file(of: jpeg as Data)?.url.pathExtension == "jpeg")
     }
 
+    @Test func aPictureShownOnceIsThereAtOnce() async throws {
+        let file = try picture().url
+        #expect(Pictures.loaded(file, pixels: 100) == nil)
+        let image = try #require(await Pictures.load(file, pixels: 100))
+        #expect(Pictures.loaded(file, pixels: 100) === image && Pictures.loaded(file, pixels: 50) == nil)
+    }
+
     /// A small picture that can be read.
     func picture() throws -> Stack.NewFile {
         let context = try #require(CGContext(data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),

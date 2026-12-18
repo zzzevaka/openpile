@@ -5,6 +5,15 @@ struct Tag: Codable, Hashable, Identifiable {
     var name: String
 }
 
+/// Said about a note: by the user, or by an agent through the command line, when a note is a task.
+struct Comment: Hashable, Identifiable {
+    var id: String
+    var createdAt: Date
+    /// Nil: the user.
+    var author: String?
+    var text: String
+}
+
 /// Something that belongs to a note beside its text.
 struct Attachment: Hashable, Identifiable {
     var id: String
@@ -69,6 +78,8 @@ struct Item: Hashable, Identifiable {
     var jobStatus: JobStatus
     var jobError: String?
     var reminder: Reminder?
+    /// The oldest first.
+    var comments: [Comment] = []
 
     var isProcessing: Bool { jobStatus == .pending || jobStatus == .running }
 }
@@ -123,6 +134,7 @@ struct CoreError: LocalizedError, Equatable {
     static let emptyNote = CoreError(message: "empty_note")
     static let badTag = CoreError(message: "tag_invalid")
     static let badFolder = CoreError(message: "folder_invalid")
+    static let emptyComment = CoreError(message: "empty_comment")
 
     var errorDescription: String? {
         switch self {
@@ -132,6 +144,7 @@ struct CoreError: LocalizedError, Equatable {
         case .emptyNote: String(localized: "The note is empty.")
         case .badTag: String(localized: "A tag has 1 to 40 characters.")
         case .badFolder: String(localized: "A folder needs a name of its own, with 1 to 40 characters.")
+        case .emptyComment: String(localized: "The comment is empty.")
         default: message
         }
     }
@@ -175,5 +188,15 @@ enum TagName {
         let name = clean(name)
         guard 1...40 ~= name.count else { return nil }
         return name.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
+    }
+
+    /// The tags in use that a word of begins with what is typed, in their order; not those the note has, nor the one typed.
+    static func completions(of typed: String, among names: [String], besides assigned: [String], limit: Int = 5) -> [String] {
+        guard let typed = key(typed) else { return [] }
+        let skipped = Set(assigned.compactMap(key) + [typed])
+        return Array(names.filter { name in
+            guard let name = key(name), !skipped.contains(name) else { return false }
+            return name.hasPrefix(typed) || name.contains(" " + typed) || name.contains("-" + typed)
+        }.prefix(limit))
     }
 }

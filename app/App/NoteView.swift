@@ -6,6 +6,7 @@ struct NoteView: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var reminding = false
+    @State private var scrolled = ScrollPosition(edge: .top)
 
     var body: some View {
         if let item = stack.places.lazy.flatMap(stack.items).first(where: { $0.id == id }) ?? stack.item(id) {
@@ -33,11 +34,17 @@ struct NoteView: View {
                 EditableField(placeholder: item.isProcessing ? "…" : String(localized: "Text"), saved: item.text, lines: true) { stack.set(.text, of: item, to: $0) }
                 Tags(item: item)
                 Attachments(item: item)
+                Comments(item: item)
             }
             .padding(Self.margin)
             .frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            // Another note gets fields of its own. The scroll view stays: making it again took a noticeable moment.
+            .id(item.id)
         }
+        .scrollPosition($scrolled)
+        .onChange(of: item.id) { scrolled.scrollTo(edge: .top) }
         .scrollDismissesKeyboard(.interactively)
+        .pageBackground()
         .inlineTitle()
         .toolbar {
             // The archive does not remind.
@@ -122,31 +129,85 @@ struct Tags: View {
     let item: Item
     @State private var new = ""
 
+    private var completions: [String] { stack.tags(completing: new, for: item) }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                ForEach(item.tags) { tag in
-                    Button { stack.removeTag(tag, from: item) } label: {
-                        HStack(spacing: 4) {
-                            Text(tag.name)
-                            Image(systemName: "xmark").imageScale(.small)
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(item.tags) { tag in
+                        Button { stack.removeTag(tag, from: item) } label: {
+                            HStack(spacing: 4) {
+                                Text(tag.name)
+                                Image(systemName: "xmark").imageScale(.small)
+                            }
+                        }
+                        .accessibilityLabel("Remove tag \(tag.name)")
+                    }
+                    ForEach(item.suggestedTags, id: \.self) { name in
+                        Button("+ \(name)") { stack.addTag(name, to: item) }.tint(.accentColor)
+                    }
+                    TextField("+ tag", text: $new)
+                        .frame(minWidth: 80)
+                        .lowercaseInput().autocorrectionDisabled().textFieldStyle(.plain)
+                        .onSubmit { add(new) }
+                }
+            }
+            .scrollClipDisabled()
+            // The tags in use, below: at the end of the row they could be out of sight.
+            if !completions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(completions, id: \.self) { name in
+                            Button(name) { add(name) }.tint(.accentColor)
                         }
                     }
-                    .accessibilityLabel("Remove tag \(tag.name)")
                 }
-                ForEach(item.suggestedTags, id: \.self) { name in
-                    Button("+ \(name)") { stack.addTag(name, to: item) }.tint(.accentColor)
-                }
-                TextField("+ tag", text: $new)
-                    .frame(minWidth: 80)
-                    .lowercaseInput().textFieldStyle(.plain)
-                    .onSubmit {
-                        if !new.trimmingCharacters(in: .whitespaces).isEmpty { stack.addTag(new, to: item) }
-                        new = ""
-                    }
+                .scrollClipDisabled()
             }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
         }
-        .scrollClipDisabled()
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
+    }
+
+    private func add(_ name: String) {
+        if !name.trimmingCharacters(in: .whitespaces).isEmpty { stack.addTag(name, to: item) }
+        new = ""
+    }
+}
+
+/// What the user and agents have said about the note, in small type, and a field for one more.
+struct Comments: View {
+    @Environment(Stack.self) private var stack
+    let item: Item
+    @State private var new = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(item.comments) { comment in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(comment.author ?? String(localized: "Me")) · \(comment.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(comment.text).font(.subheadline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .contextMenu {
+                    Button("Copy text", systemImage: "doc.on.doc") { Pasteboard.copy(comment.text) }
+                    Button("Delete comment", systemImage: "trash", role: .destructive) { stack.delete(comment) }
+                }
+            }
+            TextField("Comment", text: $new, axis: .vertical)
+                .font(.subheadline).textFieldStyle(.plain)
+                .submitLabel(.send)
+                .onSubmit(add)
+                // Return sends: a field of several lines might start a new one instead.
+                .onChange(of: new) { if new.hasSuffix("\n") { add() } }
+        }
+        .padding(.top, item.comments.isEmpty ? 0 : 6)
+    }
+
+    private func add() {
+        if !new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { stack.addComment(new, to: item) }
+        new = ""
     }
 }

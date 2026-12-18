@@ -80,7 +80,12 @@ struct MacTests {
         #expect(try list("--folder", "home").notes.map(\.id) == [milk] && note("show", milk).folder == "Home")
         #expect(try note("show", build).attachments[0].file == "/files/a.png")
         #expect(try note("untag", build, "#agent").tags.isEmpty && note("tag", build, "done").tags == ["done"])
-        for wrong in [["show", "x"], ["untag", build, "no"], ["list", "--folder", "shelf"], ["list", "--tag"], ["mcp"]] {
+        #expect(try note("comment", build, "on it").comments.map(\.author) == ["agent"])
+        let reply = try note("comment", build, "which branch?", "--author", "Claude").comments
+        #expect(reply.map(\.author) == ["agent", "Claude"] && reply[1].text == "which branch?")
+        #expect(try note("uncomment", build, reply[0].id).comments.map(\.text) == ["which branch?"])
+        for wrong in [["show", "x"], ["untag", build, "no"], ["list", "--folder", "shelf"], ["list", "--tag"], ["mcp"],
+                      ["comment", build, " "], ["comment", build, "x", "--by", "me"], ["uncomment", build, "none"]] {
             #expect(throws: (any Error).self, "\(wrong)") { try tool.answer(wrong) }
         }
     }

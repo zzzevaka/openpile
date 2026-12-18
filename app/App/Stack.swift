@@ -221,6 +221,14 @@ final class Stack {
         process()
     }
 
+    func addComment(_ text: String, to item: Item) { change { try storage.addComment(text, to: item.id) } }
+    func delete(_ comment: Comment) { change { try storage.deleteComment(comment.id) } }
+
+    /// While a tag is typed.
+    func tags(completing typed: String, for item: Item) -> [String] {
+        TagName.completions(of: typed, among: ((try? storage.tags()) ?? []).map(\.name), besides: item.tags.map(\.name))
+    }
+
     func addTag(_ name: String, to item: Item) { change { try storage.addTag(name, to: item.id) } }
     func removeTag(_ tag: Tag, from item: Item) { change { try storage.removeTag(tag.id, from: item.id) } }
 

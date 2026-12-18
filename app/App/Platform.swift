@@ -18,9 +18,22 @@ enum Pasteboard {
 }
 
 enum Pictures {
+    /// What has been shown, so that it is there at once when a note is opened again. A file never changes, its name is new.
+    nonisolated(unsafe) private static let shown: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 200 << 20 // bytes
+        return cache
+    }()
+
+    private static func key(_ file: URL, _ pixels: Int) -> NSString { "\(pixels) \(file.path)" as NSString }
+
+    /// Shown before, so it need not wait.
+    static func loaded(_ file: URL?, pixels: Int) -> CGImage? { file.flatMap { shown.object(forKey: key($0, pixels)) } }
+
     /// Decoded off the main thread, and no larger than needed.
     static func load(_ file: URL, pixels: Int) async -> CGImage? {
-        await Task.detached {
+        if let image = loaded(file, pixels: pixels) { return image }
+        let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
             return CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -28,6 +41,8 @@ enum Pictures {
                 kCGImageSourceThumbnailMaxPixelSize: pixels,
             ] as CFDictionary)
         }.value
+        if let image { shown.setObject(image, forKey: key(file, pixels), cost: image.bytesPerRow * image.height) }
+        return image
     }
 
     /// Width to height, from the header of the file.
@@ -73,9 +88,14 @@ struct PicturePicker<Label: View>: View {
                     choosing = false
                     guard !photos.isEmpty else { return }
                     Task {
-                        var files: [Stack.NewFile] = []
-                        for photo in photos {
-                            if let data = await photo.image(), let file = Pictures.file(of: data) { files.append(file) }
+                        // All at once: a photo may have to come from iCloud first.
+                        let files = await withTaskGroup(of: (Int, Stack.NewFile?).self) { group in
+                            for (i, photo) in photos.enumerated() {
+                                group.addTask { (i, await photo.image().flatMap(Pictures.file)) }
+                            }
+                            var files: [(Int, Stack.NewFile?)] = []
+                            for await file in group { files.append(file) }
+                            return files.sorted { $0.0 < $1.0 }.compactMap(\.1)
                         }
                         add(files)
                     }
@@ -106,7 +126,23 @@ private extension NSItemProvider {
 }
 #endif
 
+#if os(iOS)
+extension Color {
+    /// Behind the lists and notes: in the dark the gray of a new note's window rather than black.
+    static let page = Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .systemBackground })
+}
+#endif
+
 extension View {
+    /// The background of a whole screen.
+    func pageBackground() -> some View {
+        #if os(macOS)
+        self
+        #else
+        background(Color.page)
+        #endif
+    }
+
     func inlineTitle() -> some View {
         #if os(macOS)
         self
