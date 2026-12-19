@@ -6,6 +6,25 @@ import AppKit
 import UIKit
 #endif
 
+#if os(macOS)
+extension NSWindow {
+    /// In front and the one that takes the keys. The system may refuse a menu bar app at first, or put another app in front a
+    /// moment later, as after the question for Touch ID or when the Mac has just woken up: it is asked again for a while.
+    func comeForward() async {
+        for wait in [0, 100, 250, 500] {
+            try? await Task.sleep(for: .milliseconds(wait))
+            if NSApp.isActive, isVisible, isKeyWindow { continue }
+            if !isOnSomeScreen { center() } // its screen is gone, as after the Mac slept with another display
+            NSApp.activate()
+            orderFrontRegardless()
+            makeKey()
+        }
+    }
+
+    private var isOnSomeScreen: Bool { NSScreen.screens.contains { $0.visibleFrame.intersects(frame) } }
+}
+#endif
+
 enum Pasteboard {
     static func copy(_ text: String) {
         #if os(macOS)
