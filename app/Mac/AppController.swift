@@ -68,6 +68,11 @@ final class AppController {
         if let front = NSWorkspace.shared.frontmostApplication, front != .current { before = front }
         openWindow?(id: "stack")
         NSApp.activate()
+        // A window that is opened for the first time is there only a moment later.
+        Task { @MainActor in
+            await Task.yield()
+            await window?.comeForward()
+        }
     }
 
     func show(note: String) {

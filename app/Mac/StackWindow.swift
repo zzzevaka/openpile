@@ -47,7 +47,6 @@ struct StackWindow: View {
     @FocusState private var listed: Bool
     @State private var isNarrow = false
 
-    /// A locked folder that has not been opened yet.
     /// The place whose notes the list shows. It follows `app.place` a moment later, see `switchPlace`.
     @State private var shown: Place?
     @State private var fading = false
