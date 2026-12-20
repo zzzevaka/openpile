@@ -86,8 +86,12 @@ final class Stack {
             guard let self else { return }
             removeFiles(gone)
             reload()
-            // The permission is asked for here too: the reminder was set on another device.
-            remindersChanged(new: (try? !storage.itemsToRemind().isEmpty) ?? false)
+            // Waited for, not left to a task: woken in the background by iCloud, the app may be suspended right
+            // after, and a note archived or deleted on another device would go on reminding here.
+            await services.remindersChanged(storage, false)
+            // The permission is asked for here too: the reminder was set on another device. Not waited for: the
+            // question may wait for the user.
+            if (try? !storage.itemsToRemind().isEmpty) ?? false { remindersChanged(new: true) }
         }
     }
 
@@ -106,6 +110,13 @@ final class Stack {
 
     /// Any note, also one that a search has filtered out.
     func item(_ id: String) -> Item? { try? storage.item(id) }
+
+    /// Whether a notification of the note is still wanted: it may have been archived, deleted or its reminder
+    /// removed on another device before this one has heard of it.
+    func reminds(_ id: String) -> Bool {
+        guard let item = item(id) else { return false }
+        return item.place != .archive && item.reminder != nil
+    }
 
     func find(_ query: String) -> [Item] { (try? storage.items(in: .stack, query: query)) ?? [] }
 

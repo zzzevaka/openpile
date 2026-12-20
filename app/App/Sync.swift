@@ -6,8 +6,8 @@ import os
 final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
     private let storage: Storage
     private let files: URL
-    /// Something has come in. Files to remove.
-    private let changed: @MainActor ([String]) -> Void
+    /// Something has come in. Files to remove. Waited for: iOS may suspend the app as soon as a push is handled.
+    private let changed: @MainActor ([String]) async -> Void
     private let database: CKDatabase
     private var engine: CKSyncEngine!
 
@@ -17,7 +17,7 @@ final class Sync: CKSyncEngineDelegate, @unchecked Sendable {
     private static let log = Logger(subsystem: "app.putonstack", category: "sync")
 
     /// Nil in a build without iCloud, see docs/DEVELOPMENT.md: CloudKit would end the app.
-    init?(storage: Storage, files: URL, changed: @escaping @MainActor ([String]) -> Void) {
+    init?(storage: Storage, files: URL, changed: @escaping @MainActor ([String]) async -> Void) {
         guard let container = Bundle.main.object(forInfoDictionaryKey: "ICloudContainer") as? String, !container.isEmpty,
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return nil }
         (self.storage, self.files, self.changed) = (storage, files, changed)

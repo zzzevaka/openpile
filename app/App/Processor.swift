@@ -12,7 +12,7 @@ struct Services {
     var readPicture: (URL) async throws -> String = { try await ScreenText.read($0) }
     /// `new`: one has been set, which needs the permission to notify.
     var remindersChanged: @MainActor (_ storage: Storage, _ new: Bool) async -> Void = { storage, new in
-        if new { await Notifications.allow(storage) } else { Notifications.update(storage) }
+        if new { await Notifications.allow(storage) } else { await Notifications.update(storage) }
     }
 }
 
